@@ -33,10 +33,6 @@ export class Content {
     return this.linked;
   }
 
-  get frozen(): boolean {
-    return this.linked !== null;
-  }
-
   /** Resolve every reference, then freeze every registry. Throws naming the first unknown id. */
   freeze(): Links {
     if (this.linked) return this.linked;

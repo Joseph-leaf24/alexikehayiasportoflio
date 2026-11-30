@@ -1,6 +1,6 @@
 /**
  * The building types: materials, size, roof, windows, sign and awning, and the furniture on each
- * floor. level.ts builds them cut away, side-on, and maps the material names here to block kinds.
+ * floor. blocks.ts builds them cut away, side-on, and maps the material names here to block kinds.
  */
 import type { Backdrop } from "./themes";
 

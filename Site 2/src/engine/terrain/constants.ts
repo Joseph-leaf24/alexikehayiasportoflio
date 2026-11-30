@@ -1,5 +1,5 @@
 /**
- * Terrain layout, shared by every terrain file. The scale matches the old engine (`components/pixel/level.ts`), so
+ * Terrain layout, shared by every terrain file. The scale matches the level generator (`battle/level/blocks.ts`), so
  * its generator and art port unchanged: 8 px cells, 240 rows, a ring of 512 columns that scrolls endlessly right.
  */
 

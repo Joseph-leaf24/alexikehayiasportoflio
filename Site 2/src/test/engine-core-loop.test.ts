@@ -85,15 +85,16 @@ describe("frame loop", () => {
     expect(fake.listeners.length).toBe(0);
   });
 
-  it("with maxFps, waits on a timer until a frame is nearly due, then asks for an animation frame", () => {
+  it("with maxFps, sleeps on a timer until a frame is nearly due, then lands it on an animation frame", () => {
     const { fake, world, loop } = setup({ maxFps: 30 });
     loop.start();
-    expect(fake.frames.size).toBe(0);
-    expect(fake.timer()).toEqual([1000 / 30 - 6]);
-    expect(fake.frames.size).toBe(1);
+    // The first frame comes straight away
+    expect(fake.timers.size).toBe(0);
     fake.frame(0);
     for (let k = 1; k <= 30; k++) {
-      expect(fake.timer().length).toBe(1);
+      const waits = fake.timer();
+      expect(waits.length).toBe(1);
+      expect(waits[0]).toBeCloseTo(1000 / 30 - 6, 6);
       fake.frame((k * 1000) / 30);
     }
     expect(world.time.tick).toBe(30);
@@ -105,6 +106,27 @@ describe("frame loop", () => {
     expect(fake.timers.size).toBe(0);
     loop.stop();
     expect(fake.frames.size + fake.timers.size).toBe(0);
+  });
+
+  it("a cap follows the screen: every refresh when the screen is slower, at most the cap when it's faster", () => {
+    /** Frames drawn in one second of a `hz` screen with a `cap`. */
+    const drawn = (hz: number, cap: number) => {
+      const { fake, loop } = setup({ maxFps: cap });
+      loop.start();
+      for (let k = 0; k < hz; k++) {
+        fake.timer();
+        fake.frame((k * 1000) / hz);
+      }
+      loop.stop();
+      return loop.frames;
+    };
+    expect(drawn(60, 120)).toBe(60);
+    expect(drawn(120, 120)).toBe(120);
+    for (const hz of [144, 165, 240]) {
+      expect(drawn(hz, 120)).toBeGreaterThanOrEqual(118);
+      expect(drawn(hz, 120)).toBeLessThanOrEqual(121);
+    }
+    expect(drawn(144, 0)).toBe(144);
   });
 
   it("speed, slow motion and the hook scale simulation time", () => {

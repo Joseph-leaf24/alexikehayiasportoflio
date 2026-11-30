@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import * as old from "@/components/pixel/level";
-import { DEBRIS_COLOR } from "@/components/pixel/art";
+import * as old from "@/battle/level/blocks";
+import { DEBRIS_COLOR } from "@/battle/art/sprites";
 import * as M from "@/engine/terrain/materials";
 
 const { MATERIALS, OLD_KINDS, MATERIAL_COUNT } = M;

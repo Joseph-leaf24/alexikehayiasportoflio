@@ -1,5 +1,5 @@
 /**
- * The material table. Ids 0–91 are the old engine's block kinds (`components/pixel/level.ts`) with the same ids, hit
+ * The material table. Ids 0–91 are the level generator's block kinds (`battle/level/blocks.ts`) with the same ids, hit
  * points, solidity and looseness, so ported levels and art match; 92+ are new (acid, rubble).
  *
  * Each property is also a flat typed array of 256 entries indexed by material id, for the hot loops: any byte read

@@ -33,12 +33,12 @@ export interface SpatialOptions {
   rows?: number;
 }
 
-const grow64 = (a: Float64Array, n: number): Float64Array => {
+const grow64 = (a: Float64Array, n: number) => {
   const b = new Float64Array(n);
   b.set(a);
   return b;
 };
-const grow32 = (a: Int32Array, n: number): Int32Array => {
+const grow32 = (a: Int32Array, n: number) => {
   const b = new Int32Array(n);
   b.set(a);
   return b;

@@ -1,4 +1,4 @@
-/** The theme types and the defaults every theme spreads (ported from `components/pixel/themes.ts`). */
+/** The theme types and the defaults every theme spreads. */
 
 /** Set pieces the generator can place (the old `level.ts` builds each one in `feature`). */
 export type SetPiece =

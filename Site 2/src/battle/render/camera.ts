@@ -66,10 +66,6 @@ export class Camera {
     return x > this.left - margin && x < this.right + margin;
   }
 
-  inView(x: number, y: number, margin = 0): boolean {
-    return this.inViewX(x, margin) && y > this.top - margin && y < this.bottom + margin;
-  }
-
   /** Put the centre at (x, y) with no easing or interpolation smear. */
   place(x: number, y: number): void {
     this.x = this.prevX = x;

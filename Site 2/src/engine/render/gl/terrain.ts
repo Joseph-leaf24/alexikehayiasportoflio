@@ -51,12 +51,6 @@ export class TerrainPass {
     ]);
   }
 
-  /** Forgets the uploaded state, so the next `sync` re-uploads everything (after a resize of the ring or a new view). */
-  reset() {
-    this.view = null;
-    this.sheetVersion = -1;
-  }
-
   /** Brings the GPU copy up to date with the terrain: dirty chunks, column tops, tiles and the material table. */
   sync(view: TerrainView, atlas: Atlas) {
     const gl = this.gl;

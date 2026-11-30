@@ -10,7 +10,7 @@
  *
  * System: squad.barrels (death): fuses, mines underfoot, and placing the level's barrels.
  */
-import { drawTanker } from "@/components/pixel/art";
+import { drawTanker } from "@/battle/art/sprites";
 import { indexOf, PARTICLE_EMISSIVE, resource, TEAM_ALL, TILE, type System } from "@/engine";
 import { registerShapeArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";

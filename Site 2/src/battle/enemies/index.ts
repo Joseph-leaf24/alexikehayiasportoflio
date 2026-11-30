@@ -5,6 +5,7 @@
  * Systems: enemies.spawn (spawn, every 15 ticks), enemies.cull (late, every 30 ticks).
  */
 import { TILE } from "@/engine";
+import { FLOW } from "../flow";
 import type { BattleGame } from "../game/BattleGame";
 import { UNIT_COUNTED } from "../game/components";
 import { TEAM_SQUAD } from "../game/teams";
@@ -54,9 +55,11 @@ export function install(game: BattleGame): void {
           const i = idx[k];
           if (unit.flags[i] & UNIT_COUNTED && pos.x[i] > cam.left - 60) ahead++;
         }
+        // The level's intensity wave scales it (none during a finale)
+        const k = game.world.tryRes(FLOW)?.k ?? 1;
         const want = Math.min(
           game.budgets.maxEnemies,
-          Math.round(((cam.viewW / cam.zoom) * (opts.density ?? 2.5)) / 100)
+          Math.round(((cam.viewW / cam.zoom) * (opts.density ?? 2.5) * k) / 100)
         );
         if (ahead >= want || game.now < 1.5) return;
         const group = Math.min(want - ahead, 2 + r.int(3));

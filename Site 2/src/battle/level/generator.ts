@@ -1,5 +1,5 @@
 /**
- * The level generator: the old engine's own (`components/pixel/level.ts` `createLevel` and `extend`, which runs
+ * The level generator: the old game's own (`blocks.ts` `createLevel` and `extend`, which runs
  * `feature`), used read-only like the old painters, and copied column by column into `Terrain`. The engine keeps the
  * old block ids, so cells copy straight across. The old generator is stateful and only runs forward, which is how
  * `Terrain.ensure` asks for columns; it works in true columns (`col + origin.cols`), so an origin shift doesn't
@@ -15,15 +15,7 @@
  *   roofs, motorway decks) gets beams there: load-bearing cells that bodies and shots pass and blasts break.
  * - Cells that touch only at a corner (a ruin's slab over a wall stub, through a shell hole) are joined.
  */
-import {
-  cell,
-  createLevel,
-  extend,
-  groundOf,
-  type Level,
-  type LevelOptions,
-  type Spawn,
-} from "@/components/pixel/level";
+import { cell, createLevel, extend, groundOf, type Level, type LevelOptions, type Spawn } from "@/battle/level/blocks";
 import { F_STRUCTURAL, materials as M, ROWS, TILE, type Terrain, type TerrainGenerator } from "@/engine";
 import type { Theme } from "./themes";
 

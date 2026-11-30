@@ -1,5 +1,5 @@
 /**
- * Level themes, ported from `components/pixel/themes.ts` with the same keys and values: ground, buildings,
+ * Level themes, with the old game's keys and values: ground, buildings,
  * defenders, boss, sky, weather and how hard the air and artillery attacks come. The data lives in `themes/`;
  * levels draw themes from a deck, and the cave is kept for the 404 page.
  */

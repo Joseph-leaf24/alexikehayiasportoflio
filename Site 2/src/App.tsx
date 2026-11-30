@@ -3,7 +3,7 @@ import { HashRouter, Route, Routes } from "react-router-dom";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import ProjectDetails from "./pages/ProjectDetails";
-import PixelScene from "./components/pixel/PixelScene";
+import BattleScene from "./components/BattleScene";
 import Hud from "./components/chrome/Hud";
 import SceneControls from "./components/chrome/SceneControls";
 import Cursor from "./components/chrome/Cursor";
@@ -67,7 +67,7 @@ function Shell() {
       >
         Skip to content
       </a>
-      <PixelScene />
+      <BattleScene />
       <Hud />
       <SceneControls />
       <main id="main" tabIndex={-1} className="site-main">

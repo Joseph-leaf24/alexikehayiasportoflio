@@ -57,12 +57,6 @@ export class FrameBuilder {
     this.passes.sort((a, b) => a.order - b.order);
   }
 
-  remove(name: string): boolean {
-    const k = this.passes.findIndex((p) => p.name === name);
-    if (k >= 0) this.passes.splice(k, 1);
-    return k >= 0;
-  }
-
   build(game: BattleGame, frame: RenderFrame, alpha: number): void {
     const cam = game.camera;
     const v = this.view;

@@ -1,11 +1,11 @@
 /**
- * The squad's guns: the old `fire()` cases that launch shots (`components/pixel/game.ts`), with the old numbers
+ * The squad's guns: the old `fire()` cases that launch shots, with the old numbers
  * (cadence, bursts, spread, speeds, damage, pierce, life), and each shot kind as the old shots update and scene made
  * it: gravity (`SHOT_GRAV`), blasts (`BLAST_R`), saw blades ricocheting, the flame stream licking fire, rockets
  * speeding up in smoke, and the old tracers and streaks. Weapons with a light `flash` also get the old muzzle cross
  * in the player's colour (`physics/weapons.ts`).
  */
-import { disc, INK as INK_CSS } from "@/components/pixel/art";
+import { disc, INK as INK_CSS } from "@/battle/art/sprites";
 import { indexOf, INK, PARTICLE_ADDITIVE, PARTICLE_EMISSIVE } from "@/engine";
 import { registerShapeArt } from "../art";
 import type { Content } from "../game/content";

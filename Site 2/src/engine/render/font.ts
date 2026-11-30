@@ -3,7 +3,7 @@ import { makeCanvas } from "./canvas";
 import type { SpriteBuffer } from "./types";
 
 /**
- * The 3×5 pixel font, ported from the old engine's `pixelText` (`components/pixel/art.ts`): each glyph is five rows
+ * The 3×5 pixel font, ported from the old game's `pixelText`: each glyph is five rows
  * of three bits. The second block adds the symbols the HUD and debug overlay need.
  */
 export const GLYPHS: Readonly<Record<string, string>> = {

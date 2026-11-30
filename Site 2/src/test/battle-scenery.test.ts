@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { lightState as oldLightState } from "@/components/pixel/game";
 import { createFrame, materials, SPRITE_EMISSIVE, TILE, type SpriteList } from "@/engine";
 import { BattleGame, type Feature } from "@/battle";
 import { assetArt, install as art } from "@/battle/art";
 import { backdropLayers, install as level, LEVEL, type LevelSource } from "@/battle/level";
-import { signArt } from "@/battle/level/drawn";
+import { lightState, signArt } from "@/battle/level/drawn";
 import { THEMES } from "@/battle/level/themes";
 import { install as render, LAYER } from "@/battle/render";
 
@@ -202,7 +201,7 @@ describe("battle props", () => {
     // 15 s in half-second hops: past one 14 s cycle, so the short amber shows too
     for (let k = 0; k < 30; k++) {
       const s = draw();
-      const st = oldLightState(g.frames.view.time, p.x);
+      const st = lightState(g.frames.view.time, p.x);
       expect(placed(g, s, "shape.stoplight").filter(([lx]) => lx === x)).toEqual([[x, p.y, st]]);
       states.add(st);
       for (let n = 0; n < 15; n++) g.step(1 / 30);

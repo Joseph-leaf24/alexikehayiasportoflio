@@ -1,0 +1,195 @@
+/**
+ * The battle behind the site, on the new engine (`src/engine/` and `src/battle/`). It keeps the old scene's contract
+ * with the page (`sceneState` in `src/lib/store.ts`): the same canvas and pixel scale, zoom steps and the
+ * `scenezoom` event, a strike on a click and a barrage while held, pause, speed, a new level on a page change,
+ * endless mode, and the numbers the page reads back. It runs at the screen's refresh rate, up to 120 fps (or the
+ * Wallpaper's own cap). It's self-playing: visitors only
+ * watch. With reduced motion it shows one still frame; without WebGL2 or a 2D canvas it adds `no-canvas` to <html>
+ * and draws nothing.
+ */
+import { useEffect, useRef } from "react";
+import { createFrame, createRenderer, indexOf, Loop, type Renderer } from "@/engine";
+import { getQuality } from "@/lib/device";
+import { prefersReducedMotion } from "@/lib/smoothScroll";
+import { sceneState } from "@/lib/store";
+import { BattleGame, budgetsFromQuality, UNIT_DEAD } from "@/battle";
+import { FLOW, startFinale, startLevel } from "@/battle/flow";
+import { LEVEL } from "@/battle/level";
+import { SQUAD } from "@/battle/squad";
+
+/** About this many rows of scene pixels on any screen, as the old scene. */
+const TARGET_ROWS = 360;
+/** The most frames a second: the screen's refresh rate, up to this. */
+const MAX_FPS = 120;
+
+export default function BattleScene() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const quality = getQuality();
+    const reduced = prefersReducedMotion();
+    const params = new URLSearchParams(window.location.search);
+    let renderer: Renderer;
+    try {
+      renderer = createRenderer(canvas, {
+        pixelScale: 2,
+        quality: quality.tier,
+        maxSprites: 16384,
+        maxParticles: 16384,
+      });
+    } catch {
+      sceneState.canvas = false;
+      sceneState.ready = true;
+      document.documentElement.classList.add("no-canvas");
+      return;
+    }
+
+    let scale = 2;
+    let zoomed = -1;
+    let scaleK = -1;
+    /** Fit the pixel scale to the screen, the zoom steps and `scaleK`, as the old scene did. */
+    const resize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const base = Math.max(2, Math.round((window.innerHeight * dpr) / TARGET_ROWS));
+      const least = Math.max(1, Math.ceil((window.innerHeight * dpr) / 1000));
+      const steps = Math.max(0, Math.min(sceneState.zoom, base - least));
+      const want = Math.max(1, (base - steps) * sceneState.scaleK);
+      scale = Math.abs(want - Math.round(want)) < 0.12 ? Math.round(want) : want;
+      sceneState.zoom = zoomed = steps;
+      scaleK = sceneState.scaleK;
+      window.dispatchEvent(
+        new CustomEvent("scenezoom", {
+          detail: { pct: Math.round((scale / base) * 100), canIn: steps > 0, canOut: base - steps > least },
+        })
+      );
+      renderer.resize(window.innerWidth, window.innerHeight, dpr, scale);
+    };
+    resize();
+
+    const game = new BattleGame({
+      seed: 1 + Math.floor(Math.random() * 100000),
+      viewW: renderer.width,
+      viewH: renderer.height,
+      budgets: budgetsFromQuality(quality),
+      unattended: true,
+    });
+    game.paintArt(renderer.atlas);
+    if (params.has("finale")) game.at(3, (g) => startFinale(g));
+    const frame = createFrame();
+
+    /** The pointer (normalised -1..1) in world px, through the camera the last frame used. */
+    const pointerWorld = () => {
+      const v = game.frames.view;
+      const sx = ((sceneState.pointer.x + 1) / 2) * renderer.width;
+      const sy = ((1 - sceneState.pointer.y) / 2) * renderer.height;
+      return { x: v.left + sx / v.zoom, y: v.top + sy / v.zoom };
+    };
+
+    let lastOverride = sceneState.override;
+    let lastBurst = sceneState.burst;
+    let holdT = 0;
+    let strikeT = 0;
+    let shown = false;
+
+    /** Visitor input and page state, once per frame before the ticks. */
+    const steer = (dt: number) => {
+      if (sceneState.zoom !== zoomed || sceneState.scaleK !== scaleK) {
+        resize();
+        game.resize(renderer.width, renderer.height);
+      }
+      if (sceneState.override !== lastOverride) {
+        // A page change starts a new level behind the page transition
+        lastOverride = sceneState.override;
+        startLevel(game, game.level.no + 1, game.world.res(LEVEL).biome.name);
+      }
+      game.world.res(FLOW).endless = sceneState.endless;
+      if (sceneState.burst !== lastBurst) {
+        lastBurst = sceneState.burst;
+        const p = pointerWorld();
+        game.explode(p.x, p.y, { r: 22, power: 6 });
+      }
+      if (sceneState.press) {
+        holdT += dt;
+        if (holdT > 0.25 && (strikeT -= dt) <= 0) {
+          strikeT = 0.08 + game.rng.fx.next() * 0.07;
+          const p = pointerWorld();
+          game.explode(p.x + (game.rng.fx.next() - 0.5) * 60, p.y + (game.rng.fx.next() - 0.5) * 30, { r: 16 });
+        }
+      } else holdT = 0;
+    };
+
+    /** The numbers the page reads back, after each frame. */
+    const report = () => {
+      const v = game.frames.view;
+      sceneState.cam.x = Math.round(v.left);
+      sceneState.cam.y = Math.round(v.top);
+      sceneState.cam.z = scale;
+      sceneState.kills = game.stats.kills;
+      sceneState.booms = game.stats.booms;
+      sceneState.level = game.level.no;
+      sceneState.stage = game.level.name;
+      sceneState.white = reduced ? 0 : game.screen.white;
+      const intel = sceneState.intel;
+      intel.wave = game.world.res(FLOW).waveName;
+      intel.hostiles = game.stats.enemies;
+      intel.levelTime = game.level.t;
+      intel.uptime = game.now;
+      const sq = game.world.res(SQUAD);
+      const { player, unit } = game.c;
+      const { health } = game.core;
+      sq.players.forEach((id, p) => {
+        const i = indexOf(id);
+        const s = sceneState.players[p];
+        if (!s) return;
+        s.score = player.score[i];
+        s.hp = health.max[i] ? health.hp[i] / health.max[i] : 0;
+        s.alive = !(unit.flags[i] & UNIT_DEAD);
+      });
+      sceneState.frames++;
+      sceneState.ready = true;
+    };
+
+    let last = performance.now();
+    const loop = new Loop(game.world, {
+      maxFps: MAX_FPS,
+      slowmo: () => sceneState.speed,
+      sleep: () => sceneState.covered || sceneState.paused || (reduced && shown),
+      render(alpha) {
+        game.buildFrame(frame, alpha);
+        renderer.render(frame);
+        shown = true;
+      },
+      onFrame() {
+        const now = performance.now();
+        const dt = Math.min(0.25, (now - last) / 1000);
+        last = now;
+        steer(dt);
+        report();
+        sceneState.velocity *= Math.exp(-dt * 3);
+        loop.maxFps = sceneState.maxFps || MAX_FPS;
+      },
+    });
+    loop.start();
+
+    const onResize = () => {
+      resize();
+      game.resize(renderer.width, renderer.height);
+      loop.invalidate();
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      loop.stop();
+      window.removeEventListener("resize", onResize);
+      game.dispose();
+    };
+  }, []);
+
+  return (
+    <div className="pixel-stage" aria-hidden="true">
+      <canvas ref={canvasRef} className="pixel-canvas" />
+    </div>
+  );
+}

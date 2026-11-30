@@ -36,6 +36,9 @@ export class Squad {
   /** Supply crates waiting to be picked up: entity → a weapon number, or -1 for a jetpack; and seconds to the next. */
   readonly crates = new Map<number, number>();
   crateT = 5;
+  /** Entity id of the active transport jet (0 = none); its x position each tick. */
+  jetId = 0;
+  jetX = 0;
   /** Player colours as RGBA, for popups and tags. */
   readonly colors = PLAYER_COLORS.map((c) => ((parseInt(c.slice(1), 16) << 8) | 0xff) >>> 0);
 }
@@ -154,6 +157,8 @@ export function respawnSystem(game: BattleGame): System {
       }
       sq.dropT -= dt;
       if (sq.queue.length === 0 || sq.dropT > 0) return;
+      // Transport jet handles drops while active
+      if (sq.jetId !== 0) return;
       const p = sq.queue.shift() as number;
       sq.dropT = DROP_GAP;
       const x = Math.max(cam.left + 24, sq.advance + OFFSETS[p] * 0.5 + (game.rng.squad.next() - 0.5) * 30);

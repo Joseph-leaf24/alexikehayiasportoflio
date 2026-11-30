@@ -27,7 +27,7 @@ export { FrameBuilder, type RenderPass, type View } from "./extract";
 export { LAYER, TEXT_LAYER } from "./layers";
 export { artLookup } from "./passes";
 export { beam, BEAMS, Beams, muzzle, PLAYER_RGB, zap } from "./beams";
-export { humanoidPose, stillPose, twoFramePose, POSE_IDLE, POSE_JUMP, POSE_RUN } from "./poses";
+export { humanoidPose, POSE_IDLE, POSE_JUMP, POSE_RUN } from "./poses";
 export { emitDebris, emitDef, emitEffect, type EffectOptions } from "./effects";
 export { P_COLLIDE, P_FADE, P_POP, P_RAMP, Particles } from "./particles";
 export type { BackdropLayer, SkyLook } from "./sky";

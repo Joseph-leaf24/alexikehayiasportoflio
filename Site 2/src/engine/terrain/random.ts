@@ -11,10 +11,6 @@ export class TerrainRng {
     this.s = seed | 0;
   }
 
-  reseed(seed: number): void {
-    this.s = seed | 0;
-  }
-
   /** A uniform unsigned 32-bit integer. */
   u32(): number {
     let t = (this.s = (this.s + 0x6d2b79f5) | 0);

@@ -212,10 +212,6 @@ export class RngStreams {
     return r;
   }
 
-  has(name: string): boolean {
-    return this.map.has(name);
-  }
-
   /** Stream names in a stable order. */
   names(): string[] {
     return [...this.map.keys()].sort();

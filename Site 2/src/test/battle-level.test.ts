@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cell } from "@/components/pixel/level";
+import { cell } from "@/battle/level/blocks";
 import { F_STRUCTURAL, materials as M, ROWS, runHeadless, TILE, type Terrain } from "@/engine";
 import { BattleGame, type Feature } from "@/battle";
 import { install as art } from "@/battle/art";

@@ -11,7 +11,6 @@ import { install as level } from "../level";
 import { install as physics } from "../physics";
 import { install as render } from "../render";
 import { install as squad } from "../squad";
-import { install as world } from "../world";
 import type { Feature } from "./options";
 
 export const INSTALLS: readonly Feature[] = [
@@ -21,6 +20,5 @@ export const INSTALLS: readonly Feature[] = [
   { name: "level", install: level },
   { name: "squad", install: squad },
   { name: "enemies", install: enemies },
-  { name: "world", install: world },
   { name: "flow", install: flow },
 ];

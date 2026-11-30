@@ -179,16 +179,15 @@ test("unknown routes show the 404 page with a way home, and it passes axe", asyn
   await expectAccessible(page);
 });
 
-/** A fingerprint of what the battle's canvas shows right now; it changes whenever the picture does. */
-const frame = (page: Page) =>
-  page.evaluate(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>("canvas.pixel-canvas");
-    if (!canvas) return "no canvas";
-    const url = canvas.toDataURL("image/png");
-    let h = 0;
-    for (let i = 0; i < url.length; i += 3) h = (h * 31 + url.charCodeAt(i)) | 0;
-    return `${url.length}:${h}`;
-  });
+/** A fingerprint of what the scene's canvas shows. A screenshot, since a WebGL canvas reads back blank once shown. */
+const frame = async (page: Page) => {
+  const canvas = page.locator("canvas.pixel-canvas");
+  if ((await canvas.count()) === 0) return "no canvas";
+  const png = await canvas.screenshot({ animations: "allow" });
+  let h = 0;
+  for (let i = 0; i < png.length; i += 7) h = (h * 31 + png[i]) | 0;
+  return `${png.length}:${h}`;
+};
 
 test("the battle plays behind the page by itself, and a click on the scenery doesn't break it", async ({
   page,

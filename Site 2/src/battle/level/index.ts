@@ -6,7 +6,7 @@
  *
  * Systems: level.ambient (effects, every 2 ticks), level.weather (effects), level.biome (late).
  */
-import { BASE_ROW } from "@/components/pixel/level";
+import { BASE_ROW } from "@/battle/level/blocks";
 import { resource, TILE } from "@/engine";
 import { backdropArt, registerBackdropArt, registerTroopArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";

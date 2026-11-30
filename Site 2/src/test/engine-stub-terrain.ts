@@ -1,5 +1,4 @@
-import type { SpriteBuffer, TerrainView } from "../render/types";
-import type { DemoGround } from "./a2Ground";
+import type { SpriteBuffer, TerrainView } from "@/engine/render/types";
 
 /** The demo's materials (its own small table; the real ids come from `terrain/materials.ts`). */
 export const M = {
@@ -41,7 +40,7 @@ const noise = (x: number, seed: number) => {
  * A stand-in for A2's terrain: the same layout (8 px cells, 240 rows, a 512-column ring, 16×16 chunks), filled by a
  * procedural generator as the view moves right, with a crude carve for clicks.
  */
-export class StubTerrain implements TerrainView, DemoGround {
+export class StubTerrain implements TerrainView {
   readonly rows = ROWS;
   readonly ring = RING;
   readonly tile = 8;

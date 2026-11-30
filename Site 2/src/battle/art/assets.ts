@@ -1,8 +1,8 @@
 /**
  * The facts about every prop (size, debris colour, what lights up, burns or smokes) and which
- * backdrops use it. art.ts and catalog.ts paint them, level.ts places them, game.ts blows them up.
+ * backdrops use it. sprites.ts and catalog.ts paint them, and the level generator (blocks.ts) places them.
  */
-import type { Backdrop } from "./themes";
+import type { Backdrop } from "../level/themes";
 import { CATALOG } from "./catalog";
 
 export interface AssetDef {
@@ -103,7 +103,7 @@ const BASIC = {
   radiotower: { w: 14, h: 46, debris: "#5d6578", lights: [[7, 0, "#ff3b3b", 1]] },
 } satisfies Record<string, AssetDef>;
 
-/** Every prop: the basic set painted in art.ts, then the catalogue in catalog.ts. */
+/** Every prop: the basic set painted in sprites.ts, then the catalogue in catalog.ts. */
 export const ASSETS: Record<string, AssetDef> = { ...BASIC, ...CATALOG };
 export type AssetId = string;
 /** The definition of prop `id`. */

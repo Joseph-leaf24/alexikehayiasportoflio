@@ -34,11 +34,6 @@ export class Timing {
     }
     this.max = this.peak > this.prevPeak ? this.peak : this.prevPeak;
   }
-
-  reset(): void {
-    this.ms = this.last = this.max = this.peak = this.prevPeak = 0;
-    this.samples = 0;
-  }
 }
 
 export class SystemStat extends Timing {

@@ -5,4 +5,4 @@ export function getQuality(): Quality {
   return { ...qualityFor("mid"), enemies: 80, particles: 1200, clouds: 8 };
 }
 
-export { qualityFor };
+export { qualityFor, type Quality };

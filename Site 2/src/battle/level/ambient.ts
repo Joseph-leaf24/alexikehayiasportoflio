@@ -1,10 +1,10 @@
 /**
- * The level's ambient effects, as the end of the old `Game.ambient` made them (`components/pixel/game.ts`): flames over
+ * The level's ambient effects, as the old game's `ambient` made them: flames over
  * fires, braziers and the sprite props that burn (`asset(id).flames`), smoke from their `smoke`, and spray at a
  * waterfall's foot. The old ran every frame, about 60 times a second; this runs 15 times, so it makes four times as
  * much per run (two flames where the old made one at even odds, and so on).
  */
-import { asset } from "@/components/pixel/assets";
+import { asset } from "@/battle/art/assets";
 import { PARTICLE_ADDITIVE, PARTICLE_EMISSIVE, TILE, type System } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import type { Content } from "../game/content";

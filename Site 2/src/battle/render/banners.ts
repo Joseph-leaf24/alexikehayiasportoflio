@@ -63,11 +63,6 @@ export class Banners {
     const out = b.t - b.hold - BANNER_FADE;
     return out > 0 ? Math.max(0, 1 - out / BANNER_FADE) : 1;
   }
-
-  clear(): void {
-    this.current = null;
-    this.queue.length = 0;
-  }
 }
 
 /** Seconds a popup floats. */

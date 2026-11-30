@@ -23,10 +23,6 @@ export class ArtBook {
 
   constructor(private readonly registry: ReadonlyRegistry<ArtDef>) {}
 
-  get attached(): boolean {
-    return this.atlas !== null;
-  }
-
   /** Paint the eager sets and the terrain tiles into `atlas`; later lookups paint the rest on demand. */
   attach(atlas: AtlasBuilder, terrain?: Terrain): void {
     this.atlas = atlas;

@@ -21,11 +21,3 @@ export function humanoidPose(game: BattleGame, i: number): number {
   if (vx > 1 || vx < -1) return POSE_RUN + (Math.floor(unit.anim[i]) & 3);
   return POSE_IDLE;
 }
-
-/** One frame whatever the state (turrets, props). */
-export const stillPose = (): number => 0;
-
-/** Two frames alternating with the run clock (dogs, crawlers, heavy troopers). */
-export function twoFramePose(game: BattleGame, i: number): number {
-  return Math.floor(game.c.unit.anim[i]) & 1;
-}

@@ -185,7 +185,7 @@ namespace PixelBattle
     {
         public double Speed = 2;
         public int Zoom = 75;
-        public int Fps = 30;
+        public int Fps = 120;
         public bool AllScreens = false;
         public bool Clicks = true;
         // Off by default: on a laptop that is often unplugged the battle would rarely show.
@@ -642,8 +642,8 @@ namespace PixelBattle
             menu.Items.Add(Choice("Zoom", new[] { "100%", "75%", "50%" }, new double[] { 100, 75, 50 },
                 delegate { return settings.Zoom; },
                 delegate (double v) { settings.Zoom = (int)v; SettingsChanged(); }));
-            menu.Items.Add(Choice("Frame rate", new[] { "20 fps (lightest)", "30 fps", "60 fps (smoothest)" },
-                new double[] { 20, 30, 60 },
+            menu.Items.Add(Choice("Frame rate", new[] { "30 fps (lightest)", "60 fps", "120 fps (smoothest; at most your screen's rate)" },
+                new double[] { 30, 60, 120 },
                 delegate { return settings.Fps; },
                 delegate (double v) { settings.Fps = (int)v; SettingsChanged(); }));
             menu.Items.Add(Choice("Screens", new[] { "Main screen", "Every screen" }, new double[] { 0, 1 },

@@ -9,7 +9,7 @@
  *
  * System: level.weather (effects). Pass: weather (50), the bolts.
  */
-import { crustOf } from "@/components/pixel/level";
+import { crustOf } from "@/battle/level/blocks";
 import { hash2, PARTICLE_ADDITIVE, PARTICLE_EMISSIVE, SPRITE_EMISSIVE, TILE } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import type { EffectDef } from "../game/defs";

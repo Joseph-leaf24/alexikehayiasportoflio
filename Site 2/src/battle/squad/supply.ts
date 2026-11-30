@@ -5,7 +5,7 @@
  *
  * System: squad.supply (spawn).
  */
-import { INK } from "@/components/pixel/art";
+import { INK } from "@/battle/art/sprites";
 import { indexOf, PARTICLE_ADDITIVE, PARTICLE_EMISSIVE, type System } from "@/engine";
 import { registerShapeArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { playerSprite } from "@/components/pixel/art";
+import { playerSprite } from "@/battle/art/sprites";
 import { SQUAD } from "@/data/squad";
 import { cn } from "@/lib/utils";
 

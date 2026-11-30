@@ -61,10 +61,10 @@ export default defineConfig(() => ({
     sourcemap: false,
     rollupOptions: {
       output: {
-        // The game engine, the motion libraries and React each get a cacheable chunk; the engine
+        // The battle, the motion libraries and React each get a cacheable chunk; the battle
         // alone was most of a single 600 kB chunk
         manualChunks: {
-          pixel: [path.resolve(__dirname, "./src/components/pixel/PixelScene.tsx")],
+          battle: [path.resolve(__dirname, "./src/components/BattleScene.tsx")],
           motion: ["gsap", "lenis"],
           react: ["react", "react-dom", "react-router-dom"],
         },

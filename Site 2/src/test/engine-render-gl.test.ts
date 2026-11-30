@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { StubTerrain } from "@/engine/demo/stubTerrain";
+import { StubTerrain } from "./engine-stub-terrain";
 import { Atlas } from "@/engine/render/atlas";
 import { SpriteList } from "@/engine/render/buffers";
 import { createFrame } from "@/engine/render/frame";

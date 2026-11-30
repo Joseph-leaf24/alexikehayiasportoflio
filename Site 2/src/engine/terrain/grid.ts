@@ -186,11 +186,6 @@ export class Terrain implements TerrainView {
     return (col & MASK) * ROWS + row;
   }
 
-  /** Whether a column is stored (generated and not yet recycled). */
-  stored(col: number): boolean {
-    return col >= this.startCol && col < this.endCol;
-  }
-
   /** Absolute column of a ring column. */
   colOfRing(ringCol: number): number {
     return this.startCol + ((ringCol - this.startCol) & MASK);

@@ -35,11 +35,6 @@ export class Origin {
     this.fields.push({ comp, k });
   }
 
-  /** The true (unshifted) world x of a position. */
-  trueX(x: number): number {
-    return x + this.x;
-  }
-
   update(): void {
     const g = this.game;
     if (g.camera.x < this.threshold || g.terrain.structure.pending) return;

@@ -1,5 +1,5 @@
 /**
- * The old scene's hand-drawn props (`PixelScene` drawWorld's `switch (p.kind)`). Content is frozen after install but
+ * The hand-drawn props (the old scene's `switch (p.kind)`). Content is frozen after install but
  * props arrive as the level is generated, so every kind draws with art registered up front:
  * - things of any size (a leg, a cable, a rung) are runs of a strip: plain colour painted at every length from 1 to
  *   8 px, so a run of any length is whole pieces plus one;
@@ -11,9 +11,9 @@
  * To port another kind: declare its strips and shapes with the others (`strip`, `shape`), write its draw from the
  * old case (same colours and offsets; `x`, `y` are its world position), and add it to `DRAWN`.
  */
-import { INK, pixelText } from "@/components/pixel/art";
-import { BUILDINGS } from "@/components/pixel/buildings";
-import { STATIONS, type Level } from "@/components/pixel/level";
+import { INK, pixelText } from "@/battle/art/sprites";
+import { BUILDINGS } from "@/battle/level/buildings";
+import { STATIONS, type Level } from "@/battle/level/blocks";
 import { hash2, SPRITE_EMISSIVE, type RenderFrame } from "@/engine";
 import { registerShapeArt, registerStripArt, STRIP_PIECE, type ShapeSpec } from "../art";
 import type { BattleGame } from "../game/BattleGame";
@@ -220,7 +220,7 @@ const STOPLIGHT = shape("stoplight", {
   },
 });
 
-/** The old `lightState` (`game.ts`): a traffic light at true-column x at time t, 0 green, 1 amber, 2 red. */
+/** The old `lightState`: a traffic light at true-column x at time t, 0 green, 1 amber, 2 red. */
 export function lightState(t: number, x: number): number {
   const u = (((t / 14 + x * 0.00071) % 1) + 1) % 1;
   return u < 0.46 ? 0 : u < 0.54 ? 1 : 2;
@@ -332,7 +332,7 @@ const AWNINGS = new Map(
 const AWNING_EDGE = strip("awning.edge", "x", INK);
 
 /**
- * Signs: a shape per text, board and ink the old generator can place (`kind: "sign"` in `components/pixel/level.ts`):
+ * Signs: a shape per text, board and ink the old generator can place (`kind: "sign"` in `blocks.ts`):
  * the building specs' (with its defaults) and the station names, on the metro's board and the railway station's.
  */
 type SignLook = Pick<PropOf<"sign">, "text" | "board" | "ink">;

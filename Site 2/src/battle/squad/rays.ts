@@ -1,5 +1,5 @@
 /**
- * The squad's beam weapons, the old `fire()` cases that strike at once (`components/pixel/game.ts`), with the old
+ * The squad's beam weapons, the old `fire()` cases that strike at once, with the old
  * numbers: the laser (burns through every body up to the first wall), the tesla gun (lightning jumping from enemy to
  * enemy), the prism laser (splits into three where it strikes, `beamTo`) and the death ray (a held beam that swings
  * onto its target and cuts through cover and ground, `deathRay`). Each fires through `hitscan` and is drawn by

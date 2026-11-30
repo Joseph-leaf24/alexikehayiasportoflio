@@ -15,6 +15,7 @@ import { playerThink } from "./ai";
 import { equip, installArms } from "./arms";
 import { installBarrels } from "./barrels";
 import { drawJetpack, installSupply } from "./supply";
+import { installTransport } from "./transport";
 import {
   advanceSystem,
   OFFSETS,
@@ -49,15 +50,19 @@ export const PLAYER: UnitDef = {
   corpse: 0,
 };
 
-/** Bring the eight in over the landing zone, under parachutes, staggered so they land one after another. */
+/**
+ * Bring the eight in under parachutes, staggered so they land one after another: over the landing zone for the first
+ * level, and where the squad got to for each one after (the terrain runs on, so the next level is the ground ahead).
+ */
 function dropIn(game: BattleGame): void {
   const sq = game.world.res(SQUAD);
   const { player } = game.c;
-  sq.advance = START_X;
+  const x0 = sq.players.length === 0 ? START_X : Math.round(sq.advance);
+  sq.advance = x0;
   sq.holdT = 0;
   sq.queue.length = 0;
   for (let p = 0; p < SQUAD_SIZE; p++) {
-    const x = START_X + OFFSETS[p];
+    const x = x0 + OFFSETS[p];
     const ground = game.terrain.surfaceY(x, 0);
     const y = openAir(game, x, ground - 150 - p * 10, PLAYER.h);
     let id = sq.players[p];
@@ -72,7 +77,7 @@ function dropIn(game: BattleGame): void {
     } else place(game.world, id, x, y);
   }
   // Frame the landing zone straight away, then snap to the squad's framing on the first tick
-  game.camera.place(START_X + game.camera.halfW * 0.36, game.terrain.surfaceY(START_X, 0) - TILE * 4);
+  game.camera.place(x0 + game.camera.halfW * 0.36, game.terrain.surfaceY(x0, 0) - TILE * 4);
   game.camera.snap = true;
 }
 
@@ -82,6 +87,7 @@ export function install(game: BattleGame): void {
   game.content.units.register("squad.player", PLAYER);
   game.world.addSystem(advanceSystem(game));
   game.world.addSystem(respawnSystem(game));
+  installTransport(game);
   installSupply(game);
   installBarrels(game);
   game.camera.follow = squadCamera;

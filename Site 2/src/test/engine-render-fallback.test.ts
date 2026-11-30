@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StubTerrain } from "@/engine/demo/stubTerrain";
+import { StubTerrain } from "./engine-stub-terrain";
 import { createFrame, createRenderer, SPRITE_FLIP_X, SPRITE_SILHOUETTE } from "@/engine/render";
 import { chunkOf, columnTop, packCells } from "@/engine/render/tiles";
 import { chunkIndex as chunkOfCell } from "@/engine/terrain/constants";

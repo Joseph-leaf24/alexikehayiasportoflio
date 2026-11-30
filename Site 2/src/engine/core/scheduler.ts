@@ -99,10 +99,6 @@ export class Scheduler {
     return true;
   }
 
-  get(name: string): System | undefined {
-    return this.entries.find((e) => e.sys.name === name)?.sys;
-  }
-
   /** Switch a system off or on without losing its place; false when there is no such system. */
   setEnabled(name: string, enabled: boolean): boolean {
     const e = this.entries.find((x) => x.sys.name === name);

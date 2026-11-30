@@ -17,19 +17,12 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     css: false,
     restoreMocks: true,
+    // Some tests generate whole levels, which coverage's instrumentation slows well past the default 5 s
+    testTimeout: 30_000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      // The engine demo and the battle dev page are dev-only, exercised by hand rather than by unit tests
-      exclude: [
-        "src/test/**",
-        "src/**/*.test.{ts,tsx}",
-        "src/main.tsx",
-        "src/vite-env.d.ts",
-        "src/types/**",
-        "src/engine/demo/**",
-        "src/battle/dev/**",
-      ],
+      exclude: ["src/test/**", "src/**/*.test.{ts,tsx}", "src/main.tsx", "src/vite-env.d.ts", "src/types/**"],
       reporter: ["text-summary", "text", "json-summary"],
       reportsDirectory: "coverage",
       thresholds: {

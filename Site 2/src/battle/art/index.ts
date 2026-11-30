@@ -5,8 +5,8 @@
  * same way (`registerTroopArt` for another theme's uniforms, `registerStripArt` for runs of colour drawn at any size,
  * `registerShapeArt` for small shapes drawn by hand, or `game.content.art.register` for their own).
  */
-import { ASSETS } from "@/components/pixel/assets";
-import type { Backdrop } from "@/components/pixel/themes";
+import { ASSETS } from "@/battle/art/assets";
+import type { Backdrop } from "@/battle/level/themes";
 import { PLAYER_COLORS } from "@/data/squad";
 import type { BattleGame } from "../game/BattleGame";
 import type { Content } from "../game/content";

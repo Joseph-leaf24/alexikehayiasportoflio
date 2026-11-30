@@ -1,12 +1,12 @@
 /**
- * The night glows of the old scene's lighting pass (`PixelScene` drawLights, after the glowing blocks), drawn after
+ * The night glows of the old scene's lighting pass (after the glowing blocks), drawn after
  * each prop: lit lamps as emissive runs (they skip the dark and bloom), soft glows (a cone, a halo, a beam) as
  * additive emissive shapes faded by their tint, and the light they throw around with `pen.light`. Same colours and
  * offsets as the old; a kind is one draw function in `GLOWS`.
  */
-import { pixelText } from "@/components/pixel/art";
-import { ASSETS, asset } from "@/components/pixel/assets";
-import { BUILDINGS } from "@/components/pixel/buildings";
+import { pixelText } from "@/battle/art/sprites";
+import { ASSETS, asset } from "@/battle/art/assets";
+import { BUILDINGS } from "@/battle/level/buildings";
 import { hash2, SPRITE_ADDITIVE, SPRITE_EMISSIVE } from "@/engine";
 import { alpha, lightState, shape, strip, type Draw, type Pen, type Prop, type Shape } from "./drawn";
 

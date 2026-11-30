@@ -20,7 +20,7 @@ import {
 import { ArtBook } from "../art/ArtBook";
 import { explode } from "../physics/explosions";
 import { hurt, kill } from "../physics/damage";
-import { fireWeapon, shoot, type ShotOptions } from "../physics/weapons";
+import { shoot, type ShotOptions } from "../physics/weapons";
 import { spawnUnit, type SpawnOptions } from "../physics/spawn";
 import { Banners, Popups, type BannerOptions } from "../render/banners";
 import { Camera } from "../render/camera";
@@ -217,11 +217,6 @@ export class BattleGame {
   /** A projectile by def id or index; 0 when the projectile budget is full. */
   shoot(def: string | number, x: number, y: number, vx: number, vy: number, opts?: ShotOptions): number {
     return shoot(this, def, x, y, vx, vy, opts);
-  }
-
-  /** Fire a unit's weapon at a point now, ignoring its cooldown. */
-  fire(shooter: number, aimX: number, aimY: number): void {
-    fireWeapon(this, shooter, aimX, aimY);
   }
 
   /** Particles (and light) from an effect def. */

@@ -1,12 +1,11 @@
 import { createRoot } from "react-dom/client";
-import PixelScene from "@/components/pixel/PixelScene";
-import { canvasOptions } from "@/components/pixel/art";
+import BattleScene from "@/components/BattleScene";
 import { sceneState } from "@/lib/store";
 import "./wallpaper.css";
 
 /**
  * The Site 2 pixel battle on its own, full screen, as PixelBattle.exe shows it behind the desktop icons.
- * Settings arrive in the query string (?speed=2&zoom=75&fps=30) and later through `window.battle`.
+ * Settings arrive in the query string (?speed=2&zoom=75&fps=120) and later through `window.battle`.
  */
 const params = new URLSearchParams(window.location.search);
 const num = (key: string, fallback: number) => {
@@ -21,13 +20,7 @@ const settings = {
 };
 settings.speed(num("speed", 2));
 settings.zoom(num("zoom", 75));
-settings.fps(num("fps", 30));
-
-// A software canvas is cheaper than the GPU for a small canvas drawn in thousands of tiny pieces.
-if (!params.has("gpu")) canvasOptions.willReadFrequently = true;
-// Keep the full frame rate even when nobody has touched anything for a while.
-sceneState.watching = true;
-sceneState.stops = [{ y: -1e9, layout: "watch" }];
+settings.fps(num("fps", 120));
 
 // A click calls in a blast; holding the button for 450 ms turns it into a barrage until release.
 const BARRAGE_DELAY_MS = 450;
@@ -92,4 +85,4 @@ if (webview && params.has("report")) {
   }, REPORT_MS);
 }
 
-createRoot(document.getElementById("root")!).render(<PixelScene />);
+createRoot(document.getElementById("root")!).render(<BattleScene />);

@@ -1,11 +1,11 @@
 /**
  * Level generator for the pixel run-and-gun: a side-scrolling grid of 8×8 blocks built a feature at
  * a time ahead of the camera from seeded noise. Columns live in a ring buffer, so memory stays fixed
- * however long a level runs. Pure data: game.ts plays it and PixelScene draws it.
+ * however long a level runs. Pure data: `generator.ts` turns it into the engine's terrain and props.
  */
 import { int, rng } from "./rng";
 import { fbm1, noise2, ridged1, smoothstep } from "./noise";
-import { asset, pickAsset, type AssetId } from "./assets";
+import { asset, pickAsset, type AssetId } from "../art/assets";
 import { buildingsFor, SPEC_BY_KEY, type BuildingSpec, type Material } from "./buildings";
 import type { BossKind, Theme, Troop } from "./themes";
 
@@ -21,7 +21,6 @@ export const BASE_ROW = 148;
 /** Limits of terrainAt's hills and valleys; set-piece mountains go far higher. */
 export const PEAK_ROW = BASE_ROW - 38;
 export const VALLEY_ROW = BASE_ROW + 6;
-export const LEVEL_H = ROWS * TILE;
 
 /* Block kinds. The back-wall grid uses the same ids. */
 export const AIR = 0;
@@ -159,7 +158,7 @@ export const LOOSE = new Uint8Array(KINDS).map((_, k) =>
   k === SAND || k === GRAVEL || k === SNOW || k === SCREE || k === ASH || k === SALT ? 1 : 0
 );
 
-/** An entity for game.ts to create, at world-px x and feet y; a boat's y is the water line. */
+/** An entity for the game to create, at world-px x and feet y; a boat's y is the water line. */
 export interface Spawn {
   kind:
     | Troop
@@ -323,7 +322,7 @@ export const STATIONS = [
   "ARSENAL",
 ];
 
-/** A static decoration drawn by PixelScene, positioned in world px. */
+/** A static decoration, positioned in world px. */
 type Prop =
   | { kind: "legs"; x: number; y: number; w: number; h: number }
   | { kind: "support"; x: number; y: number; h: number }
@@ -394,7 +393,7 @@ export interface Level {
   pickTheme?: (current: Theme) => Theme;
   /** Walkable ground row of each stored column; in a cavern, its floor */
   ground: Int16Array;
-  /** Surface row open to the sky in each stored column; PixelScene darkens blocks by depth below it */
+  /** Surface row open to the sky in each stored column */
   crust: Int16Array;
   /** Oldest stored column and the next one to generate, as absolute column numbers */
   start: number;
@@ -469,76 +468,10 @@ export function createLevel(theme: Theme, seed = 1, opts: LevelOptions = {}): Le
   };
 }
 
-/** The block at an absolute column and row: AIR outside the stored columns, BEDROCK below the grid. */
-export function kindAt(L: Level, c: number, r: number) {
-  if (r < 0 || c < L.start || c >= L.next) return AIR;
-  if (r >= ROWS) return BEDROCK;
-  return L.fg[cell(c, r)];
-}
-
-/** Whether the block at a world-pixel position is solid. */
-export const solidAt = (L: Level, x: number, y: number) => {
-  const r = Math.floor(y / TILE);
-  if (r >= ROWS) return true;
-  return SOLID[kindAt(L, Math.floor(x / TILE), r)] === 1;
-};
-
-export const lavaAt = (L: Level, x: number, y: number) =>
-  kindAt(L, Math.floor(x / TILE), Math.floor(y / TILE)) === LAVA;
-export const waterAt = (L: Level, x: number, y: number) =>
-  kindAt(L, Math.floor(x / TILE), Math.floor(y / TILE)) === WATER;
-
 /** Ground row of a column, or BASE_ROW if it isn't stored. */
 export const groundOf = (L: Level, c: number) => (c >= L.start && c < L.next ? L.ground[c & MASK] : BASE_ROW);
 /** Surface row open to the sky of a column, or BASE_ROW if it isn't stored. */
 export const crustOf = (L: Level, c: number) => (c >= L.start && c < L.next ? L.crust[c & MASK] : BASE_ROW);
-
-/** World-pixel y of the first solid block at or below `fromY` in a column. */
-export function surfaceY(L: Level, x: number, fromY = 0) {
-  for (let r = Math.max(0, Math.floor(fromY / TILE)); r < ROWS; r++) if (solidAt(L, x, r * TILE + 1)) return r * TILE;
-  return LEVEL_H;
-}
-
-/** Whether the straight line between two points is clear of solid blocks, sampled every 4 px. */
-export function lineOfSight(L: Level, x0: number, y0: number, x1: number, y1: number) {
-  const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4);
-  for (let k = 1; k < steps; k++) {
-    const u = k / steps;
-    if (solidAt(L, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u)) return false;
-  }
-  return true;
-}
-
-/** Breakable blocks whose centre lies within `radius` of (x, y), as [column, row] pairs. */
-export function blastCells(L: Level, x: number, y: number, radius: number): [number, number][] {
-  const out: [number, number][] = [];
-  const c0 = Math.max(L.start, Math.floor((x - radius) / TILE));
-  const c1 = Math.min(L.next - 1, Math.floor((x + radius) / TILE));
-  const r0 = Math.max(0, Math.floor((y - radius) / TILE));
-  const r1 = Math.min(ROWS - 1, Math.floor((y + radius) / TILE));
-  for (let r = r0; r <= r1; r++)
-    for (let c = c0; c <= c1; c++) {
-      const k = L.fg[cell(c, r)];
-      if (k === AIR || TILE_HP[k] === 255) continue;
-      if (Math.hypot(c * TILE + TILE / 2 - x, r * TILE + TILE / 2 - y) <= radius) out.push([c, r]);
-    }
-  return out;
-}
-
-/** Knock `dmg` hits off a block. Returns the kind that broke, or 0 if it held or was empty. */
-export function damageCell(L: Level, c: number, r: number, dmg: number) {
-  if (r < 0 || r >= ROWS || c < L.start || c >= L.next) return 0;
-  const i = cell(c, r);
-  const k = L.fg[i];
-  if (!k || TILE_HP[k] === 255) return 0;
-  if (L.hp[i] > dmg) {
-    L.hp[i] -= dmg;
-    return 0;
-  }
-  L.fg[i] = AIR;
-  L.hp[i] = 0;
-  return k;
-}
 
 /* ------------------------------------------------------------------ */
 /* Generation                                                          */

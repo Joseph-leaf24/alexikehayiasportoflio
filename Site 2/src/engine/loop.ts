@@ -1,8 +1,9 @@
 /**
  * The browser frame loop: turns real time into fixed simulation ticks, then renders with the leftover fraction
- * of a tick for interpolation. With `maxFps` > 0 it sleeps on a timer until a frame is nearly due and only then
- * asks for an animation frame, as the old PixelScene `schedule()` did, so a 30 fps Wallpaper doesn't wake for
- * every display refresh.
+ * of a tick for interpolation. Frames land on display refreshes, so the rate follows the screen. With `maxFps` > 0
+ * it draws at most that many a second: it skips the refreshes that come early (a 120 cap on a 144 Hz screen draws 5
+ * in 6), and when the next frame is further off than a refresh it sleeps on a timer meanwhile, so a low cap doesn't
+ * wake for every refresh.
  */
 
 import { stepFixed } from "./core/scheduler";
@@ -29,7 +30,7 @@ export interface LoopHost {
 export interface LoopOptions {
   /** Draw the world. `alpha` is how far (0..1) to interpolate from prev to pos; `frameDt` is real seconds. */
   render?: (alpha: number, frameDt: number) => void;
-  /** 0 (default) = every display frame; > 0 = timer-scheduled frames at about that rate. Settable later. */
+  /** 0 (default) = every display refresh; > 0 = at most that many frames a second. Settable later. */
   maxFps?: number;
   /** An extra slow-motion factor read every frame, on top of `world.time.slowmo`. */
   slowmo?: () => number;
@@ -44,6 +45,8 @@ export interface LoopOptions {
 
 /** Leave this much of the frame budget to rAF, which then lands the frame on a display refresh. */
 const TIMER_SLACK_MS = 6;
+/** A capped frame this early still counts as due, so a cap at the screen's own rate never skips one. */
+const DUE_SLACK_MS = 1;
 /** While asleep or hidden, check back this often instead of every frame. */
 const SLEEP_POLL_MS = 100;
 
@@ -62,7 +65,7 @@ function defaultHost(): LoopHost {
 }
 
 export class Loop {
-  /** 0 = every display frame; > 0 = timer-scheduled frames at about that rate. */
+  /** 0 = every display refresh; > 0 = at most that many frames a second. */
   maxFps: number;
   /** Frames drawn since start. */
   frames = 0;
@@ -70,6 +73,8 @@ export class Loop {
   private raf = 0;
   private timer = 0;
   private last = -1;
+  /** With a cap: the frame time the next frame is due. */
+  private due = 0;
   private isRunning = false;
   private hidden = false;
   /** Draw on the next frame even if nothing moved (paused, after a resize). */
@@ -83,10 +88,6 @@ export class Loop {
   ) {
     this.maxFps = opts.maxFps ?? 0;
     this.host = { ...defaultHost(), ...opts.host };
-  }
-
-  get running(): boolean {
-    return this.isRunning;
   }
 
   start(): void {
@@ -159,10 +160,11 @@ export class Loop {
     if (this.isRunning) this.raf = this.host.requestFrame(this.onFrameCb);
   };
 
-  private schedule(): void {
+  /** Ask for the next frame; `ms` is the frame running now, if any, for the capped wait. */
+  private schedule(ms = -1): void {
     if (this.raf || this.timer) return;
-    if (this.maxFps > 0)
-      this.timer = this.host.setTimer(this.onTimer, Math.max(0, 1000 / this.maxFps - TIMER_SLACK_MS));
+    const wait = this.maxFps > 0 && ms >= 0 ? this.due - ms - TIMER_SLACK_MS : 0;
+    if (wait > 0) this.timer = this.host.setTimer(this.onTimer, wait);
     else this.raf = this.host.requestFrame(this.onFrameCb);
   }
 
@@ -174,7 +176,11 @@ export class Loop {
       if (!this.raf && !this.timer) this.timer = this.host.setTimer(this.onTimer, SLEEP_POLL_MS);
       return;
     }
-    this.schedule();
+    if (this.maxFps > 0 && this.last >= 0) {
+      if (ms < this.due - DUE_SLACK_MS) return this.schedule(ms);
+      this.due = Math.max(this.due + 1000 / this.maxFps, ms);
+    } else this.due = ms + (this.maxFps > 0 ? 1000 / this.maxFps : 0);
+    this.schedule(ms);
     const world = this.world,
       stats = world.stats;
     const maxDt = this.opts.maxFrameDt ?? 0.25;
@@ -209,5 +215,3 @@ export class Loop {
     }
   }
 }
-
-export const createLoop = (world: World, opts?: LoopOptions): Loop => new Loop(world, opts);

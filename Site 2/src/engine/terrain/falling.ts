@@ -59,10 +59,6 @@ export class FallingChunk {
   get pxH(): number {
     return this.h * TILE;
   }
-  /** Left edge in px. */
-  get x(): number {
-    return this.col * TILE;
-  }
 }
 
 export class Falling {

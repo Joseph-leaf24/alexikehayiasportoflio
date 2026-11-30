@@ -82,10 +82,6 @@ export class ParticleList implements ParticleBuffer {
     this.flags = new Uint8Array(n);
   }
 
-  get capacity() {
-    return this.x.length;
-  }
-
   push(x: number, y: number, size: number, color: number, flags: number) {
     if (this.count === this.x.length) {
       const n = this.count * 2;

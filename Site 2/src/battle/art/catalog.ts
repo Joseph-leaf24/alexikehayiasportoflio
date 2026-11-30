@@ -3584,7 +3584,7 @@ add(
 );
 
 export const CATALOG = E;
-/** Paint a catalogue entry into a context; art.ts calls this once per prop, the first time it's needed. */
+/** Paint a catalogue entry into a context; sprites.ts calls this once per prop, the first time it's needed. */
 export function paintCatalog(id: string, ctx: Ctx) {
   c = ctx;
   E[id].paint();

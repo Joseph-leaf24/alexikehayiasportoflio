@@ -1,5 +1,5 @@
 /**
- * The old engine's pixel-art painters (`components/pixel/art.ts`, read-only) wrapped as art sets: player loadouts,
+ * The pixel-art painters (`sprites.ts`) wrapped as art sets: player loadouts,
  * troops in each theme's uniform, terrain blocks cut into 8×8 tiles, props, clouds and backdrops. Painting happens
  * only in a browser (the painters need a canvas), on first use of each set.
  */
@@ -15,8 +15,8 @@ import {
   mix,
   playerSprite,
   INK,
-} from "@/components/pixel/art";
-import type { Backdrop } from "@/components/pixel/themes";
+} from "@/battle/art/sprites";
+import type { Backdrop } from "@/battle/level/themes";
 import { materials, type AtlasBuilder } from "@/engine";
 import type { ArtFrame } from "../game/defs";
 import { tilesFromSheet } from "./ArtBook";
