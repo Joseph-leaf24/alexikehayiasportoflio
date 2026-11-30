@@ -54,6 +54,11 @@ export class Flow {
   finale: Finale = "nuke";
   /** Endless (the site's switch): levels run on with no finale. */
   endless = false;
+  /**
+   * Holds on the timed finale, registered once at install by other features (a live boss, an unfinished mission): it
+   * waits while any of them returns true.
+   */
+  readonly holds: ((game: BattleGame) => boolean)[] = [];
   /** How many enemies the spawner keeps, relative to normal. */
   get k(): number {
     return this.phase === "play" ? WAVES[WAVE_ORDER[this.step]].k : 0;
@@ -192,7 +197,7 @@ export function install(game: BattleGame): void {
         flow.step = (flow.step + 1) % WAVE_ORDER.length;
         game.banner(WAVES[WAVE_ORDER[flow.step]].name, "", 0xc8ced9ff, { hold: 1.4, priority: 1 });
       }
-      if (!flow.endless && game.level.t >= finaleAfter) startFinale(game);
+      if (!flow.endless && game.level.t >= finaleAfter && !flow.holds.some((hold) => hold(game))) startFinale(game);
     },
   });
   game.onBoot(() => startLevel(game, 1, game.options.feature.flow?.name ?? "Jungle landing"));

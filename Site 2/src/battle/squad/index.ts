@@ -1,10 +1,10 @@
 /**
  * The squad feature: P1–P8 in their own colours and loadout sprites, each with the old weapon of its number, the
  * formation's advance, respawns by parachute, grenades and the jetpack, supply crates (`supply.ts`), the level's
- * barrels and mines (`barrels.ts`), and the camera's framing.
+ * barrels and mines (`barrels.ts`), each player's special (`specials.ts`), and the camera's framing.
  *
- * Systems: squad.advance (director), squad.respawn and squad.supply (spawn), squad.rays (weapons), squad.barrels
- * (death); players think every tick through `ai.think`.
+ * Systems: squad.advance (director), squad.respawn and squad.supply (spawn), squad.rays and squad.specials (weapons),
+ * squad.barrels (death); pass squad.marks (360); players think every tick through `ai.think`.
  */
 import { indexOf, place, TILE } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
@@ -14,6 +14,8 @@ import { playerArt } from "../art";
 import { playerThink } from "./ai";
 import { equip, installArms } from "./arms";
 import { installBarrels } from "./barrels";
+import { marksPass } from "./marks";
+import { installSpecials } from "./specials";
 import { drawJetpack, installSupply } from "./supply";
 import { installTransport } from "./transport";
 import {
@@ -90,6 +92,8 @@ export function install(game: BattleGame): void {
   installTransport(game);
   installSupply(game);
   installBarrels(game);
+  installSpecials(game);
+  game.frames.add(marksPass());
   game.camera.follow = squadCamera;
   game.world.events.on("levelStart", () => dropIn(game));
   game.world.events.on("originShift", (e) => {

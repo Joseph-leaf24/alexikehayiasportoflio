@@ -309,6 +309,8 @@
                 ? ["Claude working", "claude"]
                 : mode === "waiting"
                   ? ["Waiting for Claude's usage to reset", "stopping"]
+                  : mode === "memory"
+                    ? ["Paused: waiting for free memory", "stopping"]
                   : mode === "test"
                     ? ["Running a test", "claude"]
                     : ["Starting", ""];
@@ -338,6 +340,7 @@
           test: "Test: both, briefly",
           starting: "Starting",
           waiting: "Nobody (waiting for Claude's reset)",
+          memory: "Nobody (waiting for free memory: close some programs)",
         };
         $("who").textContent = s.running ? (who[mode] ?? mode) : "Nobody";
         $("since").textContent = s.running ? ago(s.state.since) : "-";

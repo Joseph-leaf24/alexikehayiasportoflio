@@ -728,10 +728,11 @@ pivot, then `ctx.fillStyle = …; ctx.fillRect(x, y, w, h)` on whole pixels. Reg
 
 ### B3.19b — Holding the finale
 
-- **Files:** `enemies/bosses/index.ts`, `flow/index.ts`.
+- **Files:** `enemies/bosses/index.ts`.
 - **Steps:** while `BOSS.id` lives: the squad holds; after 45 s, or when it dies, the hold is lifted
-  (`holdAt = Infinity`). In `flow.clock`, the finale doesn't start while a boss lives (read `BOSS` with `tryRes` so
-  the flow works without the enemies feature).
+  (`holdAt = Infinity`). The finale waits while a boss lives: at install, register a hold on it,
+  `game.world.res(FLOW).holds.push((g) => <a boss is alive>)` (see `holds` in `flow/index.ts`). Don't edit
+  `flow/index.ts`: C2's missions use the same hook.
 - **Done when:** a live boss delays the finale and holds the squad; checks pass.
 
 ### B3.19c — A boss's death
@@ -1475,8 +1476,9 @@ violet `#8a4fbf` (carapace, sacs), acid `#b6ff3a` (emissive). Shapes: rounded, s
 ### C2.11b — Missions decide the ending
 
 - **Files:** `flow/index.ts`, `flow/missions.ts`.
-- **Steps:** in `flow.clock`, the timed finale only for assault; other missions start it when `MISSION.done` (export
-  `completeMission(game)`: sets `done` and starts the finale). Add `failLevel(game)` to `flow/index.ts`: the white-out
+- **Steps:** register a hold on the timed finale (`FLOW.holds`, as the boss director does) that keeps it back unless
+  the mission is assault; other missions start it when `MISSION.done` (export `completeMission(game)`: sets `done`
+  and starts the finale). Add `failLevel(game)` to `flow/index.ts`: the white-out
   and a "Mission failed" card in red, then the next level, as `clearLevel` but without the warheads or the blasts.
 - **Done when:** assault plays as before; a mission marked done triggers the finale, and `failLevel` works; checks
   pass.
@@ -1679,7 +1681,7 @@ fails). File `src/test/battle-missions.test.ts`.
 
 ### F.2f — Coverage
 
-Run `npx vitest run --coverage --maxWorkers=2`; for each file under 80%, add tests for what's uncovered until the
+Run `npx vitest run --coverage --maxWorkers=1`; for each file under 80%, add tests for what's uncovered until the
 thresholds pass.
 
 ---

@@ -8,9 +8,15 @@ the Wallpaper. Every unit, the 8-player squad included, is AI-driven, and visito
 controls (keyboard, gamepad or click-to-move). Their only influence is through `sceneState`: the pointer, a click for
 a strike, holding for a barrage, zoom, scroll speed and the watching mode.
 
-**Who builds it:** since 2026-11-30 the local model (in LM Studio) builds every remaining chunk, one per session,
-from its brief in [briefs.md](briefs.md). When it's done, Claude does one final pass (R2): it reviews everything for
+**Who builds it:** since 2026-11-30 the local model (in LM Studio) builds B3 and its F chunks, one per session,
+from its brief in [briefs.md](briefs.md). Claude builds C1 and C2 (marked *(Claude only)*), in chat sessions,
+alongside it. When the local model is done, Claude does one final pass (R2): it reviews the local model's work for
 bugs and refines it, without redoing what works. Every check must pass before a chunk is ticked.
+
+**Working side by side:** each keeps to the files on its own "In progress" line, and keeps every check passing after
+each change, since the other runs the same checks on the same files. Claude's order: C2's specials, missions and
+orbital strike first, and C1's art; then each C1 unit once the B3 chunk it builds on is ticked (`infantryAi`: B3.2;
+the vehicle schedule: B3.12; the boss director: B3.19); C2.15 after B3.19; C1.11 last.
 
 _Last updated: 2026-11-30: B3, C1 and C2 are back, for the local model (Claude, in chat)._
 
@@ -24,8 +30,8 @@ _Last updated: 2026-11-30: B3, C1 and C2 are back, for the local model (Claude, 
 | B2: Squad and flow | ✅ Done | `src/battle/squad/`, `src/battle/flow/` |
 | R, D, T | ✅ Done | The review, the switch-over (Site 2 and the Wallpaper run on `src/components/BattleScene.tsx`) and the tests (385, about 97% coverage) |
 | B3: Army | Not started | `src/battle/enemies/` |
-| C1: Factions | Not started | `src/battle/enemies/` |
-| C2: Specials and missions | Not started | `src/battle/squad/`, `src/battle/flow/` |
+| C1: Factions | Not started | `src/battle/enemies/` (Claude) |
+| C2: Specials and missions | Not started | `src/battle/squad/`, `src/battle/flow/` (Claude) |
 | F: Final | Not started | Known bugs, then tests for everything new |
 | R2: Review and refine | Not started | Claude only, after F |
 
@@ -37,9 +43,14 @@ _(none known)_
 
 ## In progress
 
-Before starting a task, the local model adds one line here, `**Local model:** <task>. Files: <files>. Left: <what's
-left>`, keeps "Left:" current and removes the line when the task is done. A line still here when a session starts was
+
+Before starting a chunk, whoever does it adds one line here, `**Local model:** <chunk>. Files: <files>. Left: <what's
+left>` (or the same with `**Claude:**`), keeps "Left:" current and removes the line when the chunk is done. Nobody
+touches the files on someone else's line. A line still here when a session starts was
 cut off: the next session carries on with it.
+
+**Claude:** C2.1a–C2.9a (the specials). Files: `src/battle/squad/specials.ts`, `src/battle/squad/turret.ts`,
+`src/battle/squad/index.ts`, `src/battle/physics/damage.ts`. Left: C2.1a onwards.
 
 
 ## Next tasks, in order
@@ -62,7 +73,7 @@ cut off: the next session carries on with it.
 
 ### B3: Army (`src/battle/enemies/`)
 
-- [ ] **B3.1a** A roster and a weighted pick
+- [x] **B3.1a** A roster and a weighted pick
 - [ ] **B3.1b** Uniforms by theme
 - [ ] **B3.1c** Polish: groups and density
 - [ ] **B3.2a** `infantryAi(opts)`
@@ -138,85 +149,85 @@ cut off: the next session carries on with it.
 
 ### C1: Factions (`src/battle/enemies/`)
 
-- [ ] **C1.1a** Its art
-- [ ] **C1.1b** The unit and its chase
-- [ ] **C1.1c** The leap and its sting
-- [ ] **C1.1d** Polish: the scuttler
-- [ ] **C1.2a** Its art
-- [ ] **C1.2b** Landing and unfolding
-- [ ] **C1.2c** Laser bursts
-- [ ] **C1.2d** Polish: the sentry
-- [ ] **C1.3a** Its art
-- [ ] **C1.3b** Floating and advancing
-- [ ] **C1.3c** The beam
-- [ ] **C1.3d** Polish: the hover tank
-- [ ] **C1.4a** Its art
-- [ ] **C1.4b** The unit and its arc
-- [ ] **C1.4c** Polish: the arc trooper
-- [ ] **C1.5a** Its art
-- [ ] **C1.5b** Walking, as a boss
-- [ ] **C1.5c** The cannons
-- [ ] **C1.5d** The weak point
-- [ ] **C1.5e** The core laser
-- [ ] **C1.5f** Polish: the Colossus
-- [ ] **C1.6a** Its art
-- [ ] **C1.6b** The unit and its pounce
-- [ ] **C1.6c** Polish: the crawler
-- [ ] **C1.7a** Its art
-- [ ] **C1.7b** The unit and its glob
-- [ ] **C1.7c** The acid
-- [ ] **C1.7d** Polish: the spitter
-- [ ] **C1.8a** Its art
-- [ ] **C1.8b** Tunnelling
-- [ ] **C1.8c** Erupting and fighting
-- [ ] **C1.8d** Polish: the burrower
-- [ ] **C1.9a** Its art
-- [ ] **C1.9b** The unit
-- [ ] **C1.9c** The charge
-- [ ] **C1.9d** Polish: the brute
-- [ ] **C1.10a** Her art
-- [ ] **C1.10b** Crawling, as a boss
-- [ ] **C1.10c** Births
-- [ ] **C1.10d** The acid volley
-- [ ] **C1.10e** Burrowing
-- [ ] **C1.10f** Polish: the Queen
-- [ ] **C1.11a** The faction resource
-- [ ] **C1.11b** The faction's units
-- [ ] **C1.11c** Polish: factions
+- [ ] *(Claude only)* **C1.1a** Its art
+- [ ] *(Claude only)* **C1.1b** The unit and its chase
+- [ ] *(Claude only)* **C1.1c** The leap and its sting
+- [ ] *(Claude only)* **C1.1d** Polish: the scuttler
+- [ ] *(Claude only)* **C1.2a** Its art
+- [ ] *(Claude only)* **C1.2b** Landing and unfolding
+- [ ] *(Claude only)* **C1.2c** Laser bursts
+- [ ] *(Claude only)* **C1.2d** Polish: the sentry
+- [ ] *(Claude only)* **C1.3a** Its art
+- [ ] *(Claude only)* **C1.3b** Floating and advancing
+- [ ] *(Claude only)* **C1.3c** The beam
+- [ ] *(Claude only)* **C1.3d** Polish: the hover tank
+- [ ] *(Claude only)* **C1.4a** Its art
+- [ ] *(Claude only)* **C1.4b** The unit and its arc
+- [ ] *(Claude only)* **C1.4c** Polish: the arc trooper
+- [ ] *(Claude only)* **C1.5a** Its art
+- [ ] *(Claude only)* **C1.5b** Walking, as a boss
+- [ ] *(Claude only)* **C1.5c** The cannons
+- [ ] *(Claude only)* **C1.5d** The weak point
+- [ ] *(Claude only)* **C1.5e** The core laser
+- [ ] *(Claude only)* **C1.5f** Polish: the Colossus
+- [ ] *(Claude only)* **C1.6a** Its art
+- [ ] *(Claude only)* **C1.6b** The unit and its pounce
+- [ ] *(Claude only)* **C1.6c** Polish: the crawler
+- [ ] *(Claude only)* **C1.7a** Its art
+- [ ] *(Claude only)* **C1.7b** The unit and its glob
+- [ ] *(Claude only)* **C1.7c** The acid
+- [ ] *(Claude only)* **C1.7d** Polish: the spitter
+- [ ] *(Claude only)* **C1.8a** Its art
+- [ ] *(Claude only)* **C1.8b** Tunnelling
+- [ ] *(Claude only)* **C1.8c** Erupting and fighting
+- [ ] *(Claude only)* **C1.8d** Polish: the burrower
+- [ ] *(Claude only)* **C1.9a** Its art
+- [ ] *(Claude only)* **C1.9b** The unit
+- [ ] *(Claude only)* **C1.9c** The charge
+- [ ] *(Claude only)* **C1.9d** Polish: the brute
+- [ ] *(Claude only)* **C1.10a** Her art
+- [ ] *(Claude only)* **C1.10b** Crawling, as a boss
+- [ ] *(Claude only)* **C1.10c** Births
+- [ ] *(Claude only)* **C1.10d** The acid volley
+- [ ] *(Claude only)* **C1.10e** Burrowing
+- [ ] *(Claude only)* **C1.10f** Polish: the Queen
+- [ ] *(Claude only)* **C1.11a** The faction resource
+- [ ] *(Claude only)* **C1.11b** The faction's units
+- [ ] *(Claude only)* **C1.11c** Polish: factions
 
 ### C2: Specials and missions (`src/battle/squad/`, `src/battle/flow/`)
 
-- [ ] **C2.1a** The system
-- [ ] **C2.2a** Pipeline
-- [ ] **C2.3a** The marks
-- [ ] **C2.3b** The brackets
-- [ ] **C2.4a** Clustering
-- [ ] **C2.5a** Deploy
-- [ ] **C2.6a** Lock-on
-- [ ] **C2.7a** Persuade
-- [ ] **C2.8a** Experiment
-- [ ] **C2.9a** Agents
-- [ ] **C2.10a** Polish: specials
-- [ ] **C2.11a** The mission and its card
-- [ ] **C2.11b** Missions decide the ending
-- [ ] **C2.12a** The mast
-- [ ] **C2.12b** Placing them and winning
-- [ ] **C2.12c** Polish: sabotage
-- [ ] **C2.13a** The art
-- [ ] **C2.13b** Cages and freeing
-- [ ] **C2.13c** Following
-- [ ] **C2.13d** Extraction
-- [ ] **C2.13e** Polish: rescue
-- [ ] **C2.14a** The beacon
-- [ ] **C2.14b** Holding it
-- [ ] **C2.14c** Losing it
-- [ ] **C2.14d** Polish: defend
-- [ ] **C2.15a** The letterbox
-- [ ] **C2.15b** The title
-- [ ] **C2.15c** Polish: boss intros
-- [ ] **C2.16a** Targeting
-- [ ] **C2.16b** The strike
-- [ ] **C2.16c** Polish: the orbital strike
+- [ ] *(Claude only)* **C2.1a** The system
+- [ ] *(Claude only)* **C2.2a** Pipeline
+- [ ] *(Claude only)* **C2.3a** The marks
+- [ ] *(Claude only)* **C2.3b** The brackets
+- [ ] *(Claude only)* **C2.4a** Clustering
+- [ ] *(Claude only)* **C2.5a** Deploy
+- [ ] *(Claude only)* **C2.6a** Lock-on
+- [ ] *(Claude only)* **C2.7a** Persuade
+- [ ] *(Claude only)* **C2.8a** Experiment
+- [ ] *(Claude only)* **C2.9a** Agents
+- [ ] *(Claude only)* **C2.10a** Polish: specials
+- [ ] *(Claude only)* **C2.11a** The mission and its card
+- [ ] *(Claude only)* **C2.11b** Missions decide the ending
+- [ ] *(Claude only)* **C2.12a** The mast
+- [ ] *(Claude only)* **C2.12b** Placing them and winning
+- [ ] *(Claude only)* **C2.12c** Polish: sabotage
+- [ ] *(Claude only)* **C2.13a** The art
+- [ ] *(Claude only)* **C2.13b** Cages and freeing
+- [ ] *(Claude only)* **C2.13c** Following
+- [ ] *(Claude only)* **C2.13d** Extraction
+- [ ] *(Claude only)* **C2.13e** Polish: rescue
+- [ ] *(Claude only)* **C2.14a** The beacon
+- [ ] *(Claude only)* **C2.14b** Holding it
+- [ ] *(Claude only)* **C2.14c** Losing it
+- [ ] *(Claude only)* **C2.14d** Polish: defend
+- [ ] *(Claude only)* **C2.15a** The letterbox
+- [ ] *(Claude only)* **C2.15b** The title
+- [ ] *(Claude only)* **C2.15c** Polish: boss intros
+- [ ] *(Claude only)* **C2.16a** Targeting
+- [ ] *(Claude only)* **C2.16b** The strike
+- [ ] *(Claude only)* **C2.16c** Polish: the orbital strike
 
 ### F: Final
 
@@ -224,9 +235,9 @@ cut off: the next session carries on with it.
 - [ ] **F.2a** Tests: the infantry
 - [ ] **F.2b** Tests: vehicles and aircraft
 - [ ] **F.2c** Tests: bosses
-- [ ] **F.2d** Tests: the factions
-- [ ] **F.2e** Tests: specials and missions
-- [ ] **F.2f** Coverage
+- [ ] *(Claude only)* **F.2d** Tests: the factions
+- [ ] *(Claude only)* **F.2e** Tests: specials and missions
+- [ ] *(Claude only)* **F.2f** Coverage
 
 ### R2: Review and refine (Claude only)
 
@@ -238,7 +249,7 @@ cut off: the next session carries on with it.
 npm run typecheck
 npm run lint
 npm run format:check
-npx vitest run --maxWorkers=2   # all tests; only 2 workers, more use up this PC's memory and crash other programs
+npx vitest run --maxWorkers=1   # all tests, one worker: with the local model loaded, more run this PC out of memory
 ```
 
 ## Running unattended
@@ -249,6 +260,8 @@ CHECKPOINT.md says `REMASTER COMPLETE`. Run the VS Code task "Remaster: dashboar
 seconds. Details: [local-llm/LOCAL-MODEL.md](local-llm/LOCAL-MODEL.md).
 
 ## Local model log
+
+- 2026-11-30: B3.1a — Added `ROSTER` map (`{ mook: "regime.trooper" }`) and `pickTroop(game)` weighted picker from biome's `troops`; wired into `enemies.spawn`. Files: `src/battle/enemies/index.ts`, `CHECKPOINT.md`; checks: all pass (typecheck, lint, format:check, 385 tests).
 
 The local model adds one line per finished chunk: `- YYYY-MM-DD: <id>: what changed (files); checks: pass or fail`.
 Claude reviews every line in R2 and marks it `(reviewed)`.

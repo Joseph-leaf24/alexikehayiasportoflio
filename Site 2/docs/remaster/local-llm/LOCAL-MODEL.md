@@ -63,14 +63,18 @@ file per session with its full stream, and `state.json` for the dashboard.
 
 ## The local model and LM Studio
 
-- **Model:** Qwen3.6-35B-A3B (`qwen3.6-35b-a3b`, unsloth UD-Q4_K_XL, 22.4 GB), about 22 tokens/s. Its vision add-on
+- **Model:** Qwen3.6-35B-A3B (`qwen3.6-35b-a3b`, unsloth UD-IQ4_XS, 17.7 GB: since 2026-11-30, 4.7 GB lighter than
+  the UD-Q4_K_XL it replaced, which ran this PC out of memory), about 25 tokens/s. Its vision add-on
   (`mmproj`) isn't downloaded: it would cost 1.8 GB of memory, and nothing here needs it. To download the model again:
-  `curl -L -o ~/.lmstudio/models/unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf`.
+  `curl -L -o ~/.lmstudio/models/unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf`.
 - **Its LM Studio settings** live outside this repo, in
-  `~/.lmstudio/.internal/user-concrete-model-default-config/unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf.json`,
+  `~/.lmstudio/.internal/user-concrete-model-default-config/unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf.json`,
   under `load`:
-  - all layers on the GPU (`offloadRatio` 1) and the large "expert" weights in RAM (`numCpuExpertLayersRatio` 1):
-    about 8 times faster than LM Studio's automatic split;
+  - all layers on the GPU (`offloadRatio` 1), with 70% of the large "expert" weights in RAM and 30% on the GPU
+    (`numCpuExpertLayersRatio` 0.7): about 11 GB of RAM and 7.15 GB of the GPU's 8 GB, measured on 2026-11-30 with a
+    10k-token prompt, leaving 1 GB of GPU memory spare;
+  - no memory-mapping (`tryMmap` false): mapped, the whole 17.7 GB file stays in RAM even for the layers copied to
+    the GPU (measured: 16.8 GB instead of 11);
   - flash attention, and the prompt memory (KV cache) on the GPU at `q8_0` (without it the GPU runs out of memory and
     the engine crashes);
   - a 65,536 context and one slot (`numParallelSessions` 1): enough for a chunk, and it leaves this PC more memory;
@@ -83,8 +87,14 @@ file per session with its full stream, and `state.json` for the dashboard.
     servers): its opening prompt drops from about 47k tokens to 11k, and there are no subagents (with one slot, a
     second conversation evicts the main one);
   - replies are capped at 12,000 tokens and Claude Code compacts at 50,000, so the prompt and a reply always fit;
-  - tests run with 2 workers (`--maxWorkers=2`): the model takes most of this PC's 31 GB, and more workers run memory
-    out and crash other programs.
+  - tests run with 1 worker (`--maxWorkers=1`): the model takes most of this PC's 31 GB.
+- **The memory guard.** On 2026-11-30 the model, VS Code, Chrome and the model's own test runs filled the 31 GB:
+  Windows swapped to disk, the PC froze and LM Studio's engine crashed. So the autopilot watches Windows' available
+  memory: it loads the model only with 13 GB available (otherwise it waits, shown as "Paused: waiting for free
+  memory" on the dashboard, and carries on by itself once there's room), and if it drops below 0.8 GB during a
+  session it stops the session and unloads the model at once. That never counts against the task. With the split
+  above it runs with Chrome, VS Code and Spotify open.
+- **The dashboard outlives VS Code:** the autopilot starts it itself, hidden, whenever it isn't running.
 - **Changing this model's settings in the LM Studio app can overwrite these.** If the speed drops to about 3 tokens/s,
   re-apply them.
 
@@ -100,4 +110,5 @@ file per session with its full stream, and `state.json` for the dashboard.
 
 - Anthropic doesn't officially support Claude Code on non-Claude models. It works here, but the quality is the local
   model's, which is why Claude reviews and refines everything in R2.
-- Memory is tight with the model loaded (about 25 GB of 31). A larger Windows page file gives programs headroom.
+- Memory is tight with the model loaded (about 11 GB of RAM plus most of the GPU): the guard above keeps the PC
+  usable. Don't run other GPU-heavy programs (games, video editing) while it works.

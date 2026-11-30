@@ -9,6 +9,7 @@ import type { BattleGame } from "../game/BattleGame";
 import { IN_ACID, IN_LAVA, MODE_TUMBLE, UNIT_COUNTED, UNIT_DEAD } from "../game/components";
 import { TAG_PROP } from "../game/defs";
 import { TEAM_SQUAD } from "../game/teams";
+import { markBonus } from "../squad/specials";
 
 /** Damage at or above this ignores spawn protection (lava, crushing, a nuke). */
 export const LETHAL = 50;
@@ -30,6 +31,8 @@ export function hurt(game: BattleGame, id: number, dmg: number, source = 0): boo
   const isPlayer = player.$.sparse[i] >= 0;
   if (isPlayer && player.inv[i] > 0 && dmg < LETHAL) return false;
   const def = game.unitDef(id);
+  // P2's Insight: marked enemies take half as much again
+  dmg *= markBonus(game, id);
   if (def.onHurt) dmg = def.onHurt(game, id, dmg, source);
   if (def.armour !== undefined) dmg *= def.armour;
   if (!(dmg > 0)) return false;

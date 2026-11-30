@@ -14,7 +14,8 @@ the owner asks for it.
 - **Features first, tests last.** No new tests until phase F's last task (about 80% coverage is enough). Until
   then, keep the existing checks passing.
 - **Who builds what.** Claude built A to B1 and, on 2026-11-30, finished B2 and did R, D and T. From then on the
-  local model builds everything left (B3, C1, C2 and F) in small chunks, one per session, from `briefs.md`. Then
+  local model builds B3 and its F chunks in small chunks, one per session, from `briefs.md`, and Claude builds C1
+  and C2 (the new art and systems, where the local model is weakest) alongside it. Then
   Claude does one final pass (R2): it reviews everything for bugs and refines it, without redoing what works.
 - **Each task follows its brief** (`briefs.md`): the core first, then its extra polish once the checks pass.
   Nothing beyond the briefs.
@@ -36,8 +37,8 @@ the owner asks for it.
 | B1 | **World:** port the level generator and themes, terrain tiles and props art, parallax backdrops, weather and day/night | Claude | Done |
 | B2 | **Squad and flow:** the 8 players, the 17 weapons, supply crates, respawns, intensity waves, banners, two finales (salvo and nuke) with the white-out and level card | Local model, Claude | Done |
 | B3 | **Army:** the core Regime roster (infantry variants, snipers, riot shields, flamers, grenadiers, dogs, jeeps, trucks, tanks, helicopters, jets, drones), 3 bosses (siege tank, walker, gunship) and allies | Local model | Planned |
-| C1 | **Factions:** Iron Legion and the Brood, each with 4 units and a boss, plus faction choice per level | Local model | Planned |
-| C2 | **Squad specials and missions:** one special per player; 4 mission types (assault, sabotage, rescue, defend) with a mission card; boss intros (letterbox and title); an orbital strike | Local model | Planned |
+| C1 | **Factions:** Iron Legion and the Brood, each with 4 units and a boss, plus faction choice per level | Claude | Planned |
+| C2 | **Squad specials and missions:** one special per player; 4 mission types (assault, sabotage, rescue, defend) with a mission card; boss intros (letterbox and title); an orbital strike | Claude | Planned |
 | R | **Review:** Claude reviews and fixes everything the local model built | Claude | Done |
 | T | **Tests:** tests for the game code, about 80% coverage, with fixed seeds | Claude | Done (about 97%) |
 | D | **Switch-over:** a `BattleScene.tsx` replacing `PixelScene.tsx` behind the same `sceneState` contract; e2e tests updated; the Wallpaper rebuilt on it | Claude | Done |

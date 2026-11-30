@@ -17,6 +17,12 @@ $model = "qwen3.6-35b-a3b"
 $SwitchAt = 0.95         # Claude's 5-hour utilization at which its run stops until the window resets
 $MaxTries = 4            # real failures on one task (each retry in smaller pieces) before it's blocked for Claude
 $MaxRepeats = 4          # the same action this many times in a row means the local model is stuck in a loop
+# The memory guard (2026-11-30: the 35B model plus VS Code, Chrome and the model's own test runs filled this PC's 31 GB,
+# Windows swapped to disk and everything froze). Measured as Windows' available memory (free plus reclaimable cache).
+# The model's 17.7 GB is split, without memory-mapping, as about 11 GB in RAM and 7 GB on the GPU (LOCAL-MODEL.md), so
+# it runs with Chrome, VS Code and Spotify open.
+$MinFreeGB = 0.8         # below this during a local session: stop it and unload the model before the PC freezes
+$LoadFreeGB = 13         # needed before the model is (re)loaded: its 11 GB in RAM plus room for its checks
 # A session silent this long is hung. Claude streams something every few seconds, subagents included; a local reply
 # is capped at 12k tokens (about 10 minutes at its speed, plus reading the prompt).
 $StallMinutes = @{ claude = 20; local = 40 }
@@ -43,6 +49,25 @@ function Get-ClaudePath {
 }
 
 # A running autopilot holds autopilot.lock open; Windows releases it the moment the process ends, however it ends.
+# Windows' available memory in GB: free plus the cache it can reclaim at once.
+function Get-FreeGB {
+  try { return [math]::Round((Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory).AvailableMBytes / 1024, 1) }
+  catch { return 99 }
+}
+
+# The dashboard, started the way the autopilot is (through WMI, hidden) when it isn't up, so it outlives VS Code and
+# whatever started it. Without --open: it never opens a browser by itself.
+function Start-Dashboard {
+  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.1:8090/api/state" | Out-Null; return } catch { }
+  $node = (Get-Command node -ErrorAction SilentlyContinue).Source
+  if (-not $node) { return }
+  $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+  [void](Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+    CommandLine = "`"$node`" `"$(Join-Path $here 'dashboard.mjs')`""; CurrentDirectory = $here
+    ProcessStartupInformation = $startup
+  })
+}
+
 function Test-Running {
   try { [IO.File]::Open($lockFile, "OpenOrCreate", "ReadWrite", "None").Close(); return $false } catch { return $true }
 }
@@ -98,13 +123,15 @@ $guard = "Never run git commit, push, branch, checkout, switch, reset, rebase, m
 
 $claudePrompt = @"
 You are doing the final pass of the Site 2 remaster unattended: phase R2 in Site 2/docs/remaster/CHECKPOINT.md. The
-local model has built B3, C1, C2 and F, one small chunk at a time, from the briefs in Site 2/docs/remaster/briefs.md.
-Read CHECKPOINT.md (its "Working rules"), briefs.md and battle-notes.md first.
+local model has built B3 and its F chunks, one small chunk at a time, from the briefs in
+Site 2/docs/remaster/briefs.md; Claude built C1 and C2 in chat. Read CHECKPOINT.md (its "Working rules"), briefs.md
+and battle-notes.md first. If any (Claude only) chunk is still unticked (C1, C2, F.2d to F.2f), build those first, in
+order, from their briefs; then the review below.
 
 1. Bugs first: everything under "Known bugs", and anything the checks report (run them all in Site 2/, tests with
    --maxWorkers=2). Remove each bug from the list once it's fixed and verified.
-2. Review everything the local model built: every "Local model log" entry not marked (reviewed), git diff, and the
-   code, against its brief. Fix every bug you find. Then refine it a little: make each feature match its brief's
+2. Review everything the local model built (B3, F.1a, F.2a to F.2c): every "Local model log" entry not marked
+   (reviewed), git diff, and the code, against its brief. Fix every bug you find. Then refine it a little: make each feature match its brief's
    goal and numbers, tidy code that's hacky, duplicated or doesn't follow the existing patterns, and improve the
    art and behaviour where it's clearly weaker than the brief asks. Don't redo a feature unless it's broken beyond a
    fix. Mark each log entry (reviewed) once its work is reviewed.
@@ -147,8 +174,8 @@ and then edit the copy, rather than retyping it; write a new big file in parts o
 small, so keep what you read small: find things with Grep first and read big files in parts (Read with offset and
 limit); never print a whole diff (use git diff --stat, then one file at a time piped to head -150); and cut long
 command output down to its end (for example npx vitest run 2>&1 | tail -40). Then run npm run
-typecheck, npm run lint, npm run format:check and npx vitest run --maxWorkers=2 in Site 2/ (only 2 test workers: more
-use up this PC's memory and crash other programs), and fix what fails in your own code.
+typecheck, npm run lint, npm run format:check and npx vitest run --maxWorkers=1 in Site 2/ (one test worker: with you
+loaded, more run this PC out of memory), and fix what fails in your own code.
 Unless your chunk is about tests, never write new tests (phase F adds them). Change an existing test only where your
 chunk deliberately changes what it checks, as little as possible, and say so in the log. If an existing test fails
 because of your change and you can't fix it in your own code, add one line about it under "Known bugs".
@@ -313,6 +340,8 @@ function Invoke-Session([string]$backend, [string]$prompt, [int]$maxTurns) {
   $lastKey = ""
   $repeats = 0
   $stallLimit = $StallMinutes[$backend]
+  $lowMemory = $false
+  $memoryCheck = Get-Date
   $lastOutput = Get-Date
   $next = $proc.StandardOutput.ReadLineAsync()
   while ($true) {
@@ -320,6 +349,16 @@ function Invoke-Session([string]$backend, [string]$prompt, [int]$maxTurns) {
       Write-Live "$tag stop requested: ending this session"
       & taskkill /PID $proc.Id /T /F 2>&1 | Out-Null
       break
+    }
+    if ($backend -eq "local" -and ((Get-Date) - $memoryCheck).TotalSeconds -ge 5) {
+      $memoryCheck = Get-Date
+      $free = Get-FreeGB
+      if ($free -lt $MinFreeGB) {
+        Write-Live "$tag memory down to $free GB free: stopping this session and unloading the model before the PC freezes"
+        & taskkill /PID $proc.Id /T /F 2>&1 | Out-Null
+        $lowMemory = $true
+        break
+      }
     }
     if (-not $next.Wait(5000)) {
       if (((Get-Date) - $lastOutput).TotalMinutes -lt $stallLimit) { continue }
@@ -386,6 +425,7 @@ function Invoke-Session([string]$backend, [string]$prompt, [int]$maxTurns) {
   }
   return @{
     Code = $proc.ExitCode; Limited = $limited; Stalled = $stalled; Looped = $looped; LastCall = $lastCall
+    LowMemory = $lowMemory
     Result = $resultText; Subtype = $subtype; Util = $util
     ResetsAt = $resetsAt
     Log = $runLog
@@ -400,8 +440,17 @@ function Start-Local {
   $loaded = $null
   try { $loaded = (& $lms ps --json 2>$null | Out-String | ConvertFrom-Json) | Where-Object { $_.identifier -eq $model } } catch { }
   if (-not $loaded -or $loaded.contextLength -ne 65536 -or $loaded.parallel -ne 1) {
-    Write-Log "loading the local model ($model, 64k context)"
     & $lms unload --all 2>&1 | Out-Null
+    # Only with room for it and its checks: otherwise wait (closing programs frees it; so does leaving the PC alone)
+    $free = Get-FreeGB
+    if ($free -lt $LoadFreeGB) {
+      Write-Log ("waiting for memory: {0} GB available, the model needs {1} GB; it loads by itself once there's room" -f $free, $LoadFreeGB)
+      Set-Mode "memory"
+      while (-not (Test-Path $stopFile) -and (Get-FreeGB) -lt $LoadFreeGB) { Wait-UnlessStopped 30 }
+      if (Test-Path $stopFile) { return }
+      Set-Mode "local"
+    }
+    Write-Log "loading the local model ($model, 64k context)"
     # One request at a time: each parallel slot needs its own GPU memory (LM Studio's tuned settings: LOCAL-MODEL.md).
     & $lms load $model --context-length 65536 --parallel 1 --identifier $model -y 2>&1 | Out-Null
   }
@@ -505,6 +554,7 @@ while ($true) {
   if (Test-Path $stopFile) { Remove-Item $stopFile; Write-Log "stop file found: stopping"; break }
   if ((Get-Content $checkpoint -Raw) -match '(?m)^REMASTER COMPLETE\s*$') { Write-Log "the remaster is complete: stopping"; break }
 
+  Start-Dashboard
   if ($mode -eq "local") {
     $task = Get-LocalTask
     if (-not $task) {
@@ -520,8 +570,15 @@ while ($true) {
     Write-Log ("local model step{0}: {1}" -f $(if ($retry) { " (smaller pieces, after a failure)" } else { "" }), (Get-Short $task 120))
     Start-Local
     $before = Get-WorkState
+    if (Test-Path $stopFile) { continue }
     $r = Invoke-Session "local" $prompt 80
     if (Test-Path $stopFile) { continue }
+    if ($r.LowMemory) {
+      # Not the task's fault: its "In progress" line carries it on once the model is back
+      Write-Log "memory ran low: the model is unloaded until there's room again (log: $($r.Log))"
+      Stop-Local
+      continue
+    }
     # Three kinds of ending: done (or out of turns with something changed: it carries on next session from its
     # "Left:" note); trouble with LM Studio or the connection, which says nothing about the task (retried as it was,
     # never blocks it); or a real failure: running out of context, a loop of the same action, or all its turns used
