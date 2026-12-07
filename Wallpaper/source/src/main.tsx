@@ -5,7 +5,7 @@ import "./wallpaper.css";
 
 /**
  * The Site 2 pixel battle on its own, full screen, as PixelBattle.exe shows it behind the desktop icons.
- * Settings arrive in the query string (?speed=2&zoom=75&fps=120) and later through `window.battle`.
+ * Settings arrive in the query string (?speed=2&zoom=75&fps=120&chaos=0) and later through `window.battle`.
  */
 const params = new URLSearchParams(window.location.search);
 const num = (key: string, fallback: number) => {
@@ -17,10 +17,12 @@ const settings = {
   speed: (v: number) => (sceneState.speed = Math.min(8, Math.max(0.5, v))),
   zoom: (pct: number) => (sceneState.scaleK = Math.min(1, Math.max(0.5, pct / 100))),
   fps: (v: number) => (sceneState.maxFps = Math.min(120, Math.max(10, v))),
+  chaos: (v: number) => (sceneState.chaos = v > 0),
 };
 settings.speed(num("speed", 2));
 settings.zoom(num("zoom", 75));
 settings.fps(num("fps", 120));
+settings.chaos(num("chaos", 0));
 
 // A click calls in a blast; holding the button for 450 ms turns it into a barrage until release.
 const BARRAGE_DELAY_MS = 450;

@@ -14,6 +14,8 @@ export const UNIT_HIDDEN = 2;
 export const UNIT_HELD = 4;
 /** Counted against the enemy budget (set at spawn for every non-squad unit). */
 export const UNIT_COUNTED = 8;
+/** Fighting for the squad for a while (P6's Persuade): drawn with a green tint. */
+export const UNIT_ALLIED = 16;
 
 /* motor.mode */
 export const MODE_WALK = 0;
@@ -129,6 +131,9 @@ export function defineGameComponents(world: World) {
       /** Where it was placed or last anchored (world x). */
       home: "f32",
       alert: "u8",
+      /** A foot soldier's own fighting distance (px), picked afresh every few seconds, and the time to the next. */
+      gap: "f32",
+      jinkT: "f32",
     }),
     /** A shot in flight. Its team is in `team`, its motion in pos/prev/vel. */
     projectile: world.defineComponent("projectile", {

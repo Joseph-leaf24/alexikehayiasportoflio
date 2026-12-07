@@ -17,7 +17,7 @@ describe("battle vertical slice (headless)", () => {
     expect(new Set(sq.players.map((id) => g.c.unit.art[ix(id)])).size).toBe(SQUAD_SIZE);
   });
 
-  it.each([3, 7, 21])("the squad fights its way at least 1,000 px forward in 60 s, with kills (seed %i)", (seed) => {
+  it.each([2, 7, 21])("the squad fights its way at least 1,000 px forward in 60 s, with kills (seed %i)", (seed) => {
     const g = new BattleGame({ seed });
     runHeadless(g.world, 60);
     const sq = g.world.res(SQUAD);

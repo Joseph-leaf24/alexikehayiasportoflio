@@ -10,7 +10,7 @@ import { UNIT_DEAD } from "../game/components";
 import type { ProjectileDef } from "../game/defs";
 import { hostileTo } from "../game/teams";
 import { emitDef } from "../render/effects";
-import { hurt } from "./damage";
+import { hurtAt } from "./damage";
 
 const ray = createRayHit();
 const bodies: number[] = [];
@@ -84,7 +84,7 @@ export function projectileSystem(game: BattleGame): System {
           const hx = x0 + dx * ht,
             hy = y0 + dy * ht;
           if (p.dmg[i] > 0) {
-            hurt(game, target, p.dmg[i], p.owner[i]);
+            hurtAt(game, target, p.dmg[i], p.owner[i], hx, hy);
             game.effect("hit.flesh", hx, hy, { vx: vx * 0.1, vy: vy * 0.1 });
           }
           p.last[i] = target;

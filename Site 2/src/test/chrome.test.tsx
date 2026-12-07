@@ -179,7 +179,7 @@ describe("Loader", () => {
     expect(screen.getByText(/LOADING LEVEL 1/)).toBeInTheDocument();
     sceneState.ready = true;
     advance(8000);
-    expect(screen.getByText(/SPAWNING SQUAD · 4 PLAYERS/)).toBeInTheDocument();
+    expect(screen.getByText(/SPAWNING SQUAD · 8 PLAYERS/)).toBeInTheDocument();
     expect(screen.getByText("Press start")).toBeInTheDocument();
     advance(2000);
     expect(ui.get().ready).toBe(true);

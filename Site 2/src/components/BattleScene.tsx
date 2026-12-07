@@ -15,6 +15,7 @@ import { sceneState } from "@/lib/store";
 import { BattleGame, budgetsFromQuality, UNIT_DEAD } from "@/battle";
 import { FLOW, startFinale, startLevel } from "@/battle/flow";
 import { LEVEL } from "@/battle/level";
+import { THEMES } from "@/battle/level/themes";
 import { SQUAD } from "@/battle/squad";
 
 /** About this many rows of scene pixels on any screen, as the old scene. */
@@ -68,12 +69,16 @@ export default function BattleScene() {
     };
     resize();
 
+    // ?theme=<key> starts in that land; ?chaos starts in chaos mode (both for testing)
+    const theme = params.get("theme") ?? "";
+    if (params.has("chaos")) sceneState.chaos = true;
     const game = new BattleGame({
       seed: 1 + Math.floor(Math.random() * 100000),
       viewW: renderer.width,
       viewH: renderer.height,
       budgets: budgetsFromQuality(quality),
       unattended: true,
+      ...(theme in THEMES ? { feature: { level: { theme } } } : {}),
     });
     game.paintArt(renderer.atlas);
     if (params.has("finale")) game.at(3, (g) => startFinale(g));
@@ -105,6 +110,7 @@ export default function BattleScene() {
         startLevel(game, game.level.no + 1, game.world.res(LEVEL).biome.name);
       }
       game.world.res(FLOW).endless = sceneState.endless;
+      game.chaos = sceneState.chaos;
       if (sceneState.burst !== lastBurst) {
         lastBurst = sceneState.burst;
         const p = pointerWorld();

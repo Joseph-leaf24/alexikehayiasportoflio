@@ -1,5 +1,5 @@
 /** Shared set-ups for the battle tests: whole battles, and quiet ones on hand-built ground for staged fights. */
-import { indexOf, materials as M, ROWS, type Terrain } from "@/engine";
+import { createFrame, indexOf, materials as M, ROWS, type Terrain } from "@/engine";
 import { BattleGame, type BattleOptions, type Feature } from "@/battle";
 import { install as art } from "@/battle/art";
 import { install as enemies } from "@/battle/enemies";
@@ -57,6 +57,12 @@ export function fill(t: Terrain, c0: number, r0: number, w: number, h: number, m
 
 /** Clear a rectangle to air. */
 export const clear = (t: Terrain, c0: number, r0: number, w: number, h: number): void => fill(t, c0, r0, w, h, M.AIR);
+
+/** An `onTick` that builds a render frame every `n` ticks, so a run also draws what is in it. */
+export function drawEvery(g: BattleGame, n = 10): () => void {
+  const frame = createFrame();
+  return () => void (g.world.time.tick % n === 0 && g.buildFrame(frame));
+}
 
 /** Entity index shorthand. */
 export const ix = indexOf;

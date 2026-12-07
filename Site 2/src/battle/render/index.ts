@@ -21,12 +21,14 @@ import {
   unitsPass,
 } from "./passes";
 import { emitEffect } from "./effects";
+import { installLetterbox } from "./letterbox";
 
 export { Camera, type CameraTarget } from "./camera";
 export { FrameBuilder, type RenderPass, type View } from "./extract";
 export { LAYER, TEXT_LAYER } from "./layers";
 export { artLookup } from "./passes";
 export { beam, BEAMS, Beams, muzzle, PLAYER_RGB, zap } from "./beams";
+export { letterbox, LETTERBOX } from "./letterbox";
 export { humanoidPose, POSE_IDLE, POSE_JUMP, POSE_RUN } from "./poses";
 export { emitDebris, emitDef, emitEffect, type EffectOptions } from "./effects";
 export { P_COLLIDE, P_FADE, P_POP, P_RAMP, Particles } from "./particles";
@@ -44,6 +46,7 @@ export function install(game: BattleGame): void {
   world.addSystem({ name: "fx.beams", phase: "effects", run: (_w, dt) => beams.step(dt) });
   world.events.on("originShift", (e) => beams.shiftX(e.dx));
   world.addSystem({ name: "fx.screen", phase: "effects", run: (_w, dt) => game.screen.step(dt) });
+  installLetterbox(game);
   world.addSystem({
     // Flames licking up from burning cells in view, a few a tick
     name: "fx.fire",

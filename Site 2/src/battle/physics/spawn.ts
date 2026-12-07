@@ -37,7 +37,7 @@ export function spawnUnit(game: BattleGame, def: string | number, x: number, y: 
   const d = game.content.units.get(k);
   const team = o?.team ?? d.team;
   const counted = team !== TEAM_SQUAD && !((d.tags ?? 0) & TAG_PROP);
-  if (counted && !o?.force && game.stats.enemies >= game.budgets.maxEnemies) return 0;
+  if (counted && !o?.force && game.stats.enemies >= game.enemyCap) return 0;
   const w = game.world;
   const { vel, body, health, kind } = game.core;
   const c = game.c;

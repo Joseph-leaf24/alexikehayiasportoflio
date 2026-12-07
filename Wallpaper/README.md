@@ -16,6 +16,7 @@ The pixel battle from Site 2 as your Windows desktop's live wallpaper. It's the 
   | Speed | 1×, **2×**, 4× |
   | Zoom | 100%, **75%**, 50% |
   | Frame rate | 30, 60, **120** (never more than your screen's refresh rate) |
+  | Chaos mode | on or **off**: far more troops, vehicles, ships, air strikes and bosses |
   | Screens | **main screen**, or every screen |
   | Clicking the desktop calls in a blast | on or off |
   | Sleep on battery | on or **off**: tick it to save a laptop's battery |

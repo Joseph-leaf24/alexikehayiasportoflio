@@ -1199,6 +1199,22 @@ html.no-canvas body {
   color: var(--ink);
   background: var(--gold);
 }
+/* Chaos on: hot, and flickering a little, so it reads as a different mode */
+.scene-controls__chaos[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--fire);
+  animation: chaos-flicker 0.9s steps(2) infinite;
+}
+@keyframes chaos-flicker {
+  50% {
+    background: var(--red);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-controls__chaos[aria-pressed="true"] {
+    animation: none;
+  }
+}
 .scene-controls__rule {
   width: 2px;
   height: 16px;
@@ -1224,6 +1240,7 @@ html.no-canvas body {
 @media (max-width: 520px) {
   .scene-controls__label,
   .scene-controls__endless span,
+  .scene-controls__chaos span,
   .scene-controls__play span {
     display: none;
   }

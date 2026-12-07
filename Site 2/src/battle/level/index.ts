@@ -2,7 +2,8 @@
  * The level feature: deals the level's theme, fills terrain columns from the old generator, registers every theme's
  * backdrop and uniforms, shows the backdrop of the biome the camera is in (fading over the last one at a biome
  * border, as the old scene did) with its light and weather (`weather.ts`), makes the props burn, smoke and spray
- * (`ambient.ts`), and makes sure the ground exists before anything spawns on it.
+ * (`ambient.ts`), puts life in the backdrop (its railway's trains and the war in the distance, `distant.ts`), and
+ * makes sure the ground exists before anything spawns on it.
  *
  * Systems: level.ambient (effects, every 2 ticks), level.weather (effects), level.biome (late).
  */
@@ -12,6 +13,7 @@ import { backdropArt, registerBackdropArt, registerTroopArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";
 import type { BackdropLayer } from "../render/sky";
 import { ambientSystem, registerAmbientEffects } from "./ambient";
+import { installDistant, railLayer } from "./distant";
 import { LevelSource, levelGenerator } from "./generator";
 import { registerDrawnArt } from "./drawn";
 import { propsPass } from "./props";
@@ -44,14 +46,17 @@ const LAYERS = [
 /** Backdrops with a roof over them: no clouds drift there. */
 const ROOFED: ReadonlySet<Backdrop> = new Set(["cave", "volcano", "hive"]);
 
-/** A backdrop's parallax layers; the cave's far rock hangs from the top of the view. */
+/** A backdrop's parallax layers, and its railway where it has one; the cave's far rock hangs from the top of the view. */
 export function backdropLayers(kind: Backdrop): BackdropLayer[] {
-  return LAYERS.map(({ layer, factor, lift }) => ({
+  const layers: BackdropLayer[] = LAYERS.map(({ layer, factor, lift }) => ({
     art: backdropArt(kind, layer),
     factor,
     lift,
     top: kind === "cave" && layer === "far",
   }));
+  const rail = railLayer(kind);
+  if (rail) layers.push(rail);
+  return layers;
 }
 
 /** Show a biome's sky: its backdrop and light, faded in or at once, and clouds unless it's roofed over. */
@@ -78,6 +83,7 @@ export function install(game: BattleGame): void {
   showBiome(game, theme, false);
   game.sky.horizonY = BASE_ROW * TILE;
   game.frames.add(propsPass(game, level));
+  installDistant(game, () => level.biome.distant);
   registerAmbientEffects(game.content);
   game.world.addSystem(ambientSystem(game, level));
   installWeather(game, level);

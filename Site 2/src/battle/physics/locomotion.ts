@@ -375,6 +375,8 @@ function walk(
   if (ladder) s.out |= ON_LADDER;
   // Airborne, nothing can be stepped onto, so any wall at the feet blocks: a climber keeps on until it is clear
   const blocked = dir !== 0 && wallAhead(t, s.x, s.y, hw, h, dir, s.grounded ? step : 0);
+  // At the lip the feet are still just under the top, too low to walk over and too high for the probe: climb on
+  const lip = !blocked && !s.grounded && mode === MODE_CLIMB && dir !== 0 && t.overlapsSolid(s.x + dir * 2, s.y, hw, h);
   const auto = (abil & AUTO_JUMP) !== 0;
   if (ladder && (up > 0.3 || (auto && (blocked || (dir !== 0 && t.overlapsSolid(s.x + dir, s.y, hw, h)))))) {
     // Up the ladder, edging forward so it steps off onto the top
@@ -403,6 +405,9 @@ function walk(
       s.vy = -motor.climb[i];
       next = MODE_CLIMB;
     }
+  } else if (lip) {
+    s.vy = -motor.climb[i];
+    next = MODE_CLIMB;
   } else if (s.grounded && abil & CAN_JUMP && (wantJump || (auto && dir !== 0 && hazardAhead(t, s.x, s.y, dir)))) {
     s.vy = -motor.jump[i];
     s.grounded = false;

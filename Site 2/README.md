@@ -63,7 +63,16 @@ four domains, P5 to P7 are project specialisations, and P8 is the LLM and agents
   a new level.
 - **Spectate:** below the contact section is open ground to leave the battle running in. The
   screen is kept awake there (where the browser supports it), and the scene controls appear:
-  pause, resume, speed from ½× to 8×, zoom and Endless. "Watch" in the menu goes straight there.
+  pause, resume, speed from ½× to 8×, zoom, Endless and **Chaos** (far more troops, vehicles,
+  ships, air strikes and bosses). "Watch" in the menu goes straight there.
+- **Heavy metal:** artillery dug in behind sandbags (howitzers, rocket pods, flak guns, SAM
+  sites), battleships and aircraft carriers that launch jets and helicopters, and armoured trains
+  hauling fuel tankers that go up in chains, troop coaches and flak cars. Bosses always fight to
+  the death before the squad moves on.
+- **A living backdrop:** many lands have a railway across the middle distance (a stone viaduct, or
+  a steel trestle in the cities) with freight, passenger and tanker trains running both ways, and
+  behind it the war goes on: aircraft crossing, flak barrages, tracers, fires on the horizon and
+  searchlights at night.
 - **You can join in:** click anywhere off the buttons to call in a blast, or hold for a barrage.
 - **Smooth:** it runs at your screen's refresh rate, up to 120 frames a second.
 - **Quiet HUD:** just the section, the menu and the scroll meter; the game's stats stay in the
@@ -76,8 +85,9 @@ four domains, P5 to P7 are project specialisations, and P8 is the LLM and agents
 - With reduced motion the scene shows one still frame, with no white-out. Without WebGL2 it
   draws with a 2D canvas instead.
 
-`?quality=low|mid` picks a lighter budget (fewer enemies and particles) for testing, and
-`?finale` sets off a finale after three seconds.
+`?quality=low|mid` picks a lighter budget (fewer enemies and particles) for testing,
+`?finale` sets off a finale after three seconds, `?theme=city` (any theme key) starts in that
+land, and `?chaos` starts in chaos mode.
 
 ## Where things live
 
@@ -85,7 +95,8 @@ four domains, P5 to P7 are project specialisations, and P8 is the LLM and agents
   destructible cell terrain with physics, and a WebGL2 renderer with a Canvas 2D fallback
 - `src/battle/`: the game, one folder per feature: `art/` (the procedural pixel art; there are no
   image files), `level/` (the level generator, themes, props, weather), `squad/` (the players,
-  weapons, crates, the jet), `enemies/`, `physics/`, `render/` and `flow/` (waves and finales)
+  weapons, specials, crates, the jet), `enemies/` (the Regime's troops, vehicles and bosses, the
+  Iron Legion and the Brood), `physics/`, `render/` and `flow/` (waves, missions and finales)
 - `src/components/BattleScene.tsx`: puts the battle behind the page, and passes the visitor's
   input and the page's state through `sceneState` (`src/lib/store.ts`)
 - `src/components/Watch.tsx`: the spectator space and its level-intel panel (and the screen wake lock)

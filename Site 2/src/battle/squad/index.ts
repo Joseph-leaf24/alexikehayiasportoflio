@@ -46,7 +46,7 @@ export const PLAYER: UnitDef = {
   weapon: "squad.rifle",
   ai: { think: playerThink, every: 1 },
   draw: drawJetpack,
-  // The old game's 3 a blast downed the squad too often with grenades about (B2's lethality tuning)
+  // The old game's 3 a blast downed the squad too often with grenades about
   blastTaken: 2,
   crushTaken: 2,
   corpse: 0,
@@ -100,6 +100,7 @@ export function install(game: BattleGame): void {
     const sq = game.world.res(SQUAD);
     sq.advance += e.dx;
     sq.holdAt += e.dx;
+    sq.focus += e.dx;
   });
   game.world.events.on("playerDown", (e) =>
     game.popup(`P${e.player + 1} DOWN`, e.x, e.y - 20, game.world.res(SQUAD).colors[e.player])

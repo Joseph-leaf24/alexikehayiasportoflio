@@ -188,6 +188,8 @@ namespace PixelBattle
         public int Fps = 120;
         public bool AllScreens = false;
         public bool Clicks = true;
+        // Far more units, strikes and bosses (the scene's chaos mode).
+        public bool Chaos = false;
         // Off by default: on a laptop that is often unplugged the battle would rarely show.
         public bool PauseOnBattery = false;
 
@@ -230,6 +232,7 @@ namespace PixelBattle
                         s.Fps = n;
                     else if (key == "screens") s.AllScreens = value == "all";
                     else if (key == "clicks") s.Clicks = value != "off";
+                    else if (key == "chaos") s.Chaos = value == "on";
                     else if (key == "battery") s.PauseOnBattery = value == "pause";
                 }
             }
@@ -250,6 +253,7 @@ namespace PixelBattle
                     "fps=" + Fps.ToString(c),
                     "screens=" + (AllScreens ? "all" : "main"),
                     "clicks=" + (Clicks ? "on" : "off"),
+                    "chaos=" + (Chaos ? "on" : "off"),
                     "battery=" + (PauseOnBattery ? "pause" : "run"),
                 });
             }
@@ -259,7 +263,7 @@ namespace PixelBattle
         /// <summary>The settings as the page's query string.</summary>
         public string Query()
         {
-            return string.Format(CultureInfo.InvariantCulture, "?speed={0}&zoom={1}&fps={2}", Speed, Zoom, Fps);
+            return string.Format(CultureInfo.InvariantCulture, "?speed={0}&zoom={1}&fps={2}&chaos={3}", Speed, Zoom, Fps, Chaos ? 1 : 0);
         }
 
         /// <summary>The settings as a script for a page that is already running.</summary>
@@ -267,8 +271,8 @@ namespace PixelBattle
         {
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "window.battle && (battle.set('speed', {0}), battle.set('zoom', {1}), battle.set('fps', {2}))",
-                Speed, Zoom, Fps);
+                "window.battle && (battle.set('speed', {0}), battle.set('zoom', {1}), battle.set('fps', {2}), battle.set('chaos', {3}))",
+                Speed, Zoom, Fps, Chaos ? 1 : 0);
         }
     }
 
@@ -646,6 +650,9 @@ namespace PixelBattle
                 new double[] { 30, 60, 120 },
                 delegate { return settings.Fps; },
                 delegate (double v) { settings.Fps = (int)v; SettingsChanged(); }));
+            menu.Items.Add(Toggle(refreshChecks, "Chaos mode (far more of everything)",
+                delegate { return settings.Chaos; },
+                delegate (bool v) { settings.Chaos = v; SettingsChanged(); }));
             menu.Items.Add(Choice("Screens", new[] { "Main screen", "Every screen" }, new double[] { 0, 1 },
                 delegate { return settings.AllScreens ? 1 : 0; },
                 delegate (double v) { settings.AllScreens = v > 0; settings.Save(); Rebuild(); }));

@@ -177,6 +177,7 @@ export interface Spawn {
     | "canister"
     | "cylinder"
     | "battleship"
+    | "carrier"
     | "apc"
     | "lighttank"
     | "mine"
@@ -1441,8 +1442,9 @@ function feature(L: Level, out: Spawn[]) {
       const floor = L.ground[c & MASK];
       if (floor > g + 6) placeAt(L, r() < 0.6 ? "seaweed" : "coral", c, floor);
     }
+    // A long sea's first warship is an aircraft carrier
     for (let c = from + 12; c < from + ow - 8; c += 40 + int(r, 30))
-      out.push({ kind: "battleship", x: c * TILE, y: (g + 1) * TILE });
+      out.push({ kind: c === from + 12 && ow >= 90 ? "carrier" : "battleship", x: c * TILE, y: (g + 1) * TILE });
     for (let k = 1 + int(r, 3); k > 0; k--)
       out.push({ kind: "submarine", x: (from + 6 + int(r, ow - 12)) * TILE, y: (g + 1) * TILE });
     for (let k = 1 + int(r, 3); k > 0; k--)

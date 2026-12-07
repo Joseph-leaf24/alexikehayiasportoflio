@@ -11,7 +11,7 @@ import { UNIT_DEAD } from "../game/components";
 import { TAG_ARMOURED, TAG_BOSS, TAG_PROP, type BlastSpec } from "../game/defs";
 import { hostileTo, TEAM_NEUTRAL } from "../game/teams";
 import { emitDebris, emitEffect } from "../render/effects";
-import { kill, hurt } from "./damage";
+import { hurtAt, kill } from "./damage";
 import { knock } from "./locomotion";
 
 /** Hit lists per nesting depth: a death hook may set off another blast while this one is still dealing damage. */
@@ -77,7 +77,7 @@ export function explode(
           continue;
         }
         const dmg = def.blastTaken ?? (dmgAt * f + 3) * Math.max(1, r / 22);
-        if (hurt(game, id, dmg, source)) continue;
+        if (hurtAt(game, id, dmg, source, x, y)) continue;
       }
       if (!tough) knock(game, id, side * knockAt * 0.4 * (0.5 + f), -knockAt * 0.6 * (0.4 + f));
     }

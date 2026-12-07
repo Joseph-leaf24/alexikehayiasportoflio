@@ -13,7 +13,7 @@ import {
   type RenderFrame,
 } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
-import { MODE_CHUTE, MODE_TUMBLE, UNIT_DEAD, UNIT_HIDDEN } from "../game/components";
+import { MODE_CHUTE, MODE_TUMBLE, UNIT_ALLIED, UNIT_DEAD, UNIT_HIDDEN } from "../game/components";
 import type { DrawSink } from "../game/defs";
 import { TEAM_SQUAD } from "../game/teams";
 import { BANNER_FADE, POPUP_LIFE } from "./banners";
@@ -189,7 +189,7 @@ export function unitsPass(game: BattleGame): RenderPass {
         } else if (unit.hitT[i] > 0) {
           flags |= SPRITE_SILHOUETTE;
           tint = 0xfff4e0ff;
-        }
+        } else if (fl & UNIT_ALLIED) tint = 0x9cffa8ff;
         const layer = def.layer ?? (team.id[i] === TEAM_SQUAD ? LAYER.PLAYERS : LAYER.ENEMIES);
         f.sprites.push(fr, x, y + dy, layer, flags, tint, 1, rot);
         if (motor.mode[i] === MODE_CHUTE && chute > 0) {

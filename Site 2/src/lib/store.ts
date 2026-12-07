@@ -160,6 +160,8 @@ export const sceneState = {
   scaleK: 1,
   /** Endless: the levels run on from biome to biome, with no finale and no "Level complete". */
   endless: false,
+  /** Chaos: far more units of every kind, sooner, with more specials, strikes and bosses. */
+  chaos: false,
   /** Zoom-out steps from the normal view (0): more of the battlefield, in smaller pixels. */
   zoom: 0,
   /** False if the 2D canvas is unavailable — the site still works without it. */

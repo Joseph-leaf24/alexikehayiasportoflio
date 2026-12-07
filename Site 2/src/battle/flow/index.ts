@@ -1,7 +1,8 @@
 /**
  * The level loop, after the old engine's: intensity waves set how many enemies the spawner keeps in the fight; a few
  * minutes in comes the finale (an ICBM salvo or a nuke, taking turns), then the scene is blown up, the screen whites
- * out, the "Level complete" card shows and the next level starts.
+ * out, the "Level complete" card shows and the next level starts. Each level's mission (`missions.ts`) decides when:
+ * assault on the clock, the others once their goal is met (`completeMission`); a lost mission ends in `failLevel`.
  *
  * Systems: flow.clock (director).
  */
@@ -11,6 +12,9 @@ import type { ProjectileDef } from "../game/defs";
 import { TEAM_SQUAD } from "../game/teams";
 import { LEVEL } from "../level";
 import { SQUAD } from "../squad/squad";
+import { FACTION_LINES, factionOf } from "../enemies/factions";
+import { installMissions } from "./missions";
+import { installOrbital } from "./orbital";
 
 export interface FlowOptions {
   /** The first level's name, shown under its banner. */
@@ -54,6 +58,12 @@ export class Flow {
   finale: Finale = "nuke";
   /** Endless (the site's switch): levels run on with no finale. */
   endless = false;
+  /** Seconds into a level when the timed finale is due. */
+  after = 150;
+  /** Start the finale now, holds allowing, whatever the clock says (a mission done). */
+  due = false;
+  /** The spawner's strength while a mission sets it (a defence), else NaN for the waves'. */
+  kOverride = NaN;
   /**
    * Holds on the timed finale, registered once at install by other features (a live boss, an unfinished mission): it
    * waits while any of them returns true.
@@ -61,7 +71,8 @@ export class Flow {
   readonly holds: ((game: BattleGame) => boolean)[] = [];
   /** How many enemies the spawner keeps, relative to normal. */
   get k(): number {
-    return this.phase === "play" ? WAVES[WAVE_ORDER[this.step]].k : 0;
+    if (this.phase !== "play") return 0;
+    return Number.isNaN(this.kOverride) ? WAVES[WAVE_ORDER[this.step]].k : this.kOverride;
   }
   /** The wave in play ("" during a finale). */
   get waveName(): string {
@@ -91,9 +102,11 @@ export function startLevel(game: BattleGame, no: number, name: string): void {
   L.name = name;
   L.t = 0;
   const flow = game.world.tryRes(FLOW);
-  if (flow) Object.assign(flow, { step: 0, waveT: 0, phase: "play" });
+  if (flow) Object.assign(flow, { step: 0, waveT: 0, phase: "play", due: false, kOverride: NaN });
   game.world.events.dispatch("levelStart", { no, name, time: 0 });
-  game.banner(`Level ${no}`, name, 0xffffffff, { hold: 2.4, priority: 10 });
+  // The faction (dealt on levelStart) names itself under the level's name when it isn't the Regime
+  const line = FACTION_LINES[factionOf(game)];
+  game.banner(`Level ${no}`, line ? `${name} · ${line}` : name, 0xffffffff, { hold: 2.4, priority: 10 });
 }
 
 /** End the level in play: the `levelEnd` event, with how long it lasted. */
@@ -177,13 +190,41 @@ function clearLevel(game: BattleGame): void {
   });
 }
 
+/** The mission is lost: white out, a red "Mission failed" card, then the next level (no warheads, no blasts). */
+export function failLevel(game: BattleGame, why = "The objective was lost"): void {
+  const flow = game.world.res(FLOW);
+  if (flow.phase !== "play") return;
+  flow.phase = "clear";
+  game.world.res(SQUAD).holdAt = Infinity;
+  game.at(0.3, (g) => (g.screen.whiteTarget = 1));
+  game.at(1.3, (g) => {
+    // Under the white-out the field is cleared without a show
+    const q = g.world.query(g.c.unit, g.core.team);
+    const n = q.collect(true);
+    for (let k = 0; k < n; k++) {
+      const i = q.idx[k];
+      if (g.core.team.id[i] !== TEAM_SQUAD) g.kill(g.world.idOf(i));
+    }
+    endLevel(g);
+    g.banner("Mission failed", why, RED, { hold: 2.6, priority: 30 });
+  });
+  game.at(3.5, (g) => {
+    g.screen.whiteTarget = 0;
+    startLevel(g, g.level.no + 1, g.world.res(LEVEL).biome.name);
+  });
+}
+
 export function install(game: BattleGame): void {
   const opts = game.options.feature.flow ?? {};
   const finaleAfter = opts.finaleAfter ?? 150;
   game.content.projectiles.register("flow.warhead", warhead(56));
   game.content.projectiles.register("flow.warhead.small", warhead(36));
   game.content.projectiles.register("flow.warhead.big", warhead(110));
-  game.world.setRes(FLOW, new Flow());
+  const flow0 = new Flow();
+  flow0.after = finaleAfter;
+  game.world.setRes(FLOW, flow0);
+  installMissions(game);
+  installOrbital(game);
   game.world.addSystem({
     name: "flow.clock",
     phase: "director",
@@ -197,7 +238,8 @@ export function install(game: BattleGame): void {
         flow.step = (flow.step + 1) % WAVE_ORDER.length;
         game.banner(WAVES[WAVE_ORDER[flow.step]].name, "", 0xc8ced9ff, { hold: 1.4, priority: 1 });
       }
-      if (!flow.endless && game.level.t >= finaleAfter && !flow.holds.some((hold) => hold(game))) startFinale(game);
+      if (!flow.endless && (flow.due || game.level.t >= finaleAfter) && !flow.holds.some((hold) => hold(game)))
+        startFinale(game);
     },
   });
   game.onBoot(() => startLevel(game, 1, game.options.feature.flow?.name ?? "Jungle landing"));

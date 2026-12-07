@@ -1870,7 +1870,7 @@ export function playerSprite(id: number, color: string, frame = 0, flip = false,
 }
 
 /** Enemy uniforms per theme. */
-const LOOKS: Record<Backdrop, { helmet: string; uniform: string; legs: string }> = {
+export const LOOKS: Record<Backdrop, { helmet: string; uniform: string; legs: string }> = {
   jungle: { helmet: "#4a5230", uniform: "#7a7a50", legs: "#4a4a32" },
   deepjungle: { helmet: "#3a4a24", uniform: "#5a6a30", legs: "#3a4220" },
   temple: { helmet: "#6a5030", uniform: "#a08050", legs: "#5a4428" },
@@ -2134,7 +2134,7 @@ export function makeProps() {
 /* ------------------------------------------------------------------ */
 
 /** A boxy drawing helper, mirrored when `flip`. */
-function painter(c: Ctx, x: number, y: number, flip: boolean) {
+export function painter(c: Ctx, x: number, y: number, flip: boolean) {
   return (a: number, b: number, w: number, h: number, color: string) => {
     c.fillStyle = color;
     c.fillRect(flip ? x - a - w : x + a, y + b, w, h);

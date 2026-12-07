@@ -16,6 +16,23 @@ export const LETHAL = 50;
 /** Seconds of hit flash. */
 const HIT_FLASH = 0.12;
 
+/**
+ * Where the hit being dealt landed (a bullet's strike, a blast's centre, a ray's hit), or NaN when unknown: set
+ * around each `hurt` by its callers, for a def's `onHurt` that cares where it was struck (a weak point).
+ */
+export const HIT = { x: Number.NaN, y: Number.NaN };
+
+/** `hurt`, with the hit's position known for the duration. */
+export function hurtAt(game: BattleGame, id: number, dmg: number, source: number, x: number, y: number): boolean {
+  HIT.x = x;
+  HIT.y = y;
+  try {
+    return hurt(game, id, dmg, source);
+  } finally {
+    HIT.x = HIT.y = Number.NaN;
+  }
+}
+
 /** The player id (0–7) of an entity, or -1. */
 export function playerOf(game: BattleGame, id: number): number {
   return id !== 0 && game.world.has(id, game.c.player) ? game.c.player.id[indexOf(id)] : -1;

@@ -28,6 +28,8 @@ export class Squad {
   holdT = 0;
   /** Never past this x (a feature holding the squad: a boss arena, a defence). */
   holdAt = Infinity;
+  /** A point the camera eases a little toward (a live boss), or NaN. */
+  focus = NaN;
   /** Player entities by player id 0–7. */
   readonly players: number[] = [];
   /** Player ids waiting to drop back in, and seconds until the next drop. */
@@ -207,5 +209,7 @@ export function squadCamera(game: BattleGame): { x: number; y: number } {
   const top = Math.max(-80, Math.min(LEVEL_H - H, feet - H * game.sky.horizon));
   framing.x = left + W / 2;
   framing.y = top + H / 2;
+  // A little toward the focus, never more than a fifth of the view
+  if (!Number.isNaN(sq.focus)) framing.x += Math.max(-W * 0.2, Math.min(W * 0.2, (sq.focus - framing.x) * 0.25));
   return framing;
 }

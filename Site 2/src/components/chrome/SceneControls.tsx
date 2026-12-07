@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Infinity as Endless, Minus, Pause, Play, Plus } from "lucide-react";
+import { Infinity as Endless, Flame, Minus, Pause, Play, Plus } from "lucide-react";
 import { sceneState } from "@/lib/store";
 import { hasModifier, isModalOpen, isTypingTarget } from "@/lib/keys";
 import { cn } from "@/lib/utils";
@@ -8,14 +8,20 @@ const SPEEDS = [0.5, 1, 2, 4, 8] as const;
 
 /**
  * Controls for the battle behind the page, shown while the spectator space at the bottom is in view:
- * pause, endless levels, speed from ½× to 8×, and zoom. On the keyboard, P pauses or resumes, [ and ]
- * change the speed, and - and + zoom out and in. Hidden when the scene can't draw.
+ * pause, endless levels, chaos (far more of everything), speed from ½× to 8×, and zoom. On the keyboard,
+ * P pauses or resumes, C turns chaos on or off, [ and ] change the speed, and - and + zoom out and in.
+ * Hidden when the scene can't draw.
  */
 export default function SceneControls() {
   const [paused, setPaused] = useState(sceneState.paused);
   const [speed, setSpeed] = useState(sceneState.speed);
   const [watching, setWatching] = useState(sceneState.watching);
   const [endless, setEndless] = useState(sceneState.endless);
+  const [chaos, setChaos] = useState(sceneState.chaos);
+  const toggleChaos = () => {
+    sceneState.chaos = !sceneState.chaos;
+    setChaos(sceneState.chaos);
+  };
   useEffect(() => {
     const on = () => setWatching(sceneState.watching);
     window.addEventListener("scenewatch", on);
@@ -47,6 +53,7 @@ export default function SceneControls() {
     const onKey = (e: KeyboardEvent) => {
       if (hasModifier(e) || isTypingTarget(e.target) || isModalOpen()) return;
       if (e.key === "p" || e.key === "P") toggle();
+      else if (e.key === "c" || e.key === "C") toggleChaos();
       else if (e.key === "-" || e.key === "_") zoomBy(1);
       else if (e.key === "=" || e.key === "+") zoomBy(-1);
       else if (e.key === "[" || e.key === "]") {
@@ -89,6 +96,16 @@ export default function SceneControls() {
       >
         <Endless className="h-3.5 w-3.5" aria-hidden="true" />
         <span>Endless</span>
+      </button>
+      <button
+        type="button"
+        className="scene-controls__chaos"
+        aria-pressed={chaos}
+        aria-label="Chaos: far more units, strikes and bosses"
+        onClick={toggleChaos}
+      >
+        <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Chaos</span>
       </button>
       <span className="scene-controls__rule" aria-hidden="true" />
       <span className="scene-controls__speeds" role="group" aria-label="Speed">

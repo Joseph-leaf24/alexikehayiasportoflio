@@ -79,6 +79,9 @@ const errorReporter = () => {
   };
 };
 
+/** Chaos mode's enemy budget, against the usual. */
+export const CHAOS_ENEMIES = 2.5;
+
 export class BattleGame {
   readonly options: ResolvedOptions;
   readonly budgets: Readonly<Budgets>;
@@ -103,6 +106,11 @@ export class BattleGame {
   readonly timers = new Timers();
   readonly art: ArtBook;
   readonly frames = new FrameBuilder();
+  /**
+   * Chaos mode, set by the page's Chaos button (and the wallpaper's menu): far more of everything, sooner. Systems
+   * read it through `chaos`; off, the battle plays as usual.
+   */
+  chaos = false;
 
   private readonly bootHooks: ((game: BattleGame) => void)[] = [];
   private booted = false;
@@ -151,6 +159,16 @@ export class BattleGame {
   }
 
   /** Simulation seconds since the battle began. */
+  /** How many times as much of the fighting chaos mode brings: `k` when on, 1 when off. */
+  more(k: number): number {
+    return this.chaos ? k : 1;
+  }
+
+  /** The most enemies at once: the budget, raised in chaos mode. */
+  get enemyCap(): number {
+    return Math.round(this.budgets.maxEnemies * this.more(CHAOS_ENEMIES));
+  }
+
   get now(): number {
     return this.world.time.now;
   }

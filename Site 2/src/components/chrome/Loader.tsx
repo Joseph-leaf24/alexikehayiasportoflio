@@ -7,7 +7,7 @@ import profilePhoto from "@/assets/profile_photo.jpg";
 /** Boot log lines and the progress, 0..1, at which each one appears. */
 const LOG = [
   { at: 0, text: "LOADING LEVEL 1" },
-  { at: 0.16, text: "SPAWNING SQUAD · 4 PLAYERS" },
+  { at: 0.16, text: "SPAWNING SQUAD · 8 PLAYERS" },
   { at: 0.34, text: "ARMING EXPLOSIVES" },
   { at: 0.52, text: "BRIEFING MISSIONS" },
   { at: 0.72, text: "LOCK AND LOAD" },
