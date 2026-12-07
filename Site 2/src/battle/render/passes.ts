@@ -191,7 +191,7 @@ export function unitsPass(game: BattleGame): RenderPass {
           tint = 0xfff4e0ff;
         } else if (fl & UNIT_ALLIED) tint = 0x9cffa8ff;
         const layer = def.layer ?? (team.id[i] === TEAM_SQUAD ? LAYER.PLAYERS : LAYER.ENEMIES);
-        f.sprites.push(fr, x, y + dy, layer, flags, tint, 1, rot);
+        f.sprites.push(fr, x, y + dy * unit.scale[i], layer, flags, tint, unit.scale[i], rot);
         if (motor.mode[i] === MODE_CHUTE && chute > 0) {
           const cf = g.art.frame(chute, isPlayer ? player.id[i] : 8, 1);
           if (cf >= 0) f.sprites.push(cf, x, y, LAYER.FX, 0, 0xffffffff, 1, 0);

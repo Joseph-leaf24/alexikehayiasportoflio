@@ -65,6 +65,8 @@ export function defineGameComponents(world: World) {
       spin: "f32",
       /** Who brought it down (entity id). */
       killer: "u32",
+      /** How big it's drawn: 1, or a giant's 2 (`enemies/giants.ts`). */
+      scale: ["f32", 1],
     }),
     /** Locomotion state and tuning (copied from the def's MoveSpec at spawn; per-unit so pickups can change it). */
     motor: world.defineComponent("motor", {

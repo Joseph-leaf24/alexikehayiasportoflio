@@ -79,8 +79,11 @@ const mixHex = (a: string, b: string, t: number) => {
   return "#" + [16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, "0")).join("");
 };
 
-/** A randomised copy of a theme with its own time of day, weather, relief and feature mix. */
-export function variant(t: Theme, rand: () => number): Theme {
+/**
+ * A randomised copy of a theme with its own time of day, weather, relief and feature mix; `wet`, the climate's
+ * humidity there (-1..1, `climate.ts`), makes rain and storms likelier or rarer.
+ */
+export function variant(t: Theme, rand: () => number, wet = 0): Theme {
   const v: Theme = {
     ...t,
     features: { ...t.features },
@@ -107,7 +110,7 @@ export function variant(t: Theme, rand: () => number): Theme {
       notes.push("at dawn");
     }
   }
-  const weather = rand();
+  const weather = rand() * (1 - 0.45 * wet);
   const cold = t.top === materials.SNOW || t.backdrop === "snow" || t.backdrop === "tundra";
   if (weather < 0.12 && t.backdrop !== "cave") {
     v.ambient = "storm";

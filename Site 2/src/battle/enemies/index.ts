@@ -1,7 +1,8 @@
 /**
- * The enemies feature: the Regime army. Foot soldiers are spawned ahead of the squad in groups (some by parachute),
- * by the theme's troop weights (`ROSTER` maps a troop kind to its unit), in the theme's uniform, within the enemy
- * budget, and cleared away once far behind. The foot soldiers the level placed (a stronghold's garrison, MG nests,
+ * The enemies feature: the Regime army. Foot soldiers are spawned ahead of the squad in groups spread well apart
+ * (some by parachute anywhere over the view, now and then from behind to flank), by the theme's troop weights
+ * (`ROSTER` maps a troop kind to its unit), in the theme's uniform, within the enemy budget, one in twenty a giant
+ * (`giants.ts`), and cleared away once far behind. The events director (`events.ts`) brings set pieces on top. The foot soldiers the level placed (a stronghold's garrison, MG nests,
  * mortar pits) are spawned as the camera nears them.
  *
  * Systems: enemies.spawn and enemies.placed (spawn, every 15 ticks), enemies.cull (late, every 30 ticks).
@@ -29,6 +30,8 @@ import { GUNSHIP_BOSS, installGunship } from "./bosses/gunship";
 import { installWalker, WALKER_BOSS } from "./bosses/mech";
 import { installSiegeTank, SIEGE_BOSS } from "./bosses/tank";
 import { installDog } from "./dog";
+import { installEvents } from "./events";
+import { installGiants, makeGiant } from "./giants";
 import { DRONE_ENTRY, installDrone } from "./drone";
 import { HELI_ENTRY, installHeli } from "./heli";
 import { installJeep, JEEP_ENTRY } from "./jeep";
@@ -72,7 +75,7 @@ const BASE_ENEMIES = 4.8;
 
 /** A troop kind by the theme's weights. */
 export function pickTroop(game: BattleGame): Troop {
-  const troops = game.world.res(LEVEL).biome.troops;
+  const troops = game.world.tryRes(LEVEL)?.biome.troops ?? {};
   let total = 0;
   for (const k in troops) total += troops[k as Troop] ?? 0;
   if (total === 0) return "mook";
@@ -85,19 +88,20 @@ export function pickTroop(game: BattleGame): Troop {
   return "mook";
 }
 
-/** One of a faction's troops at x, on the ground (`chuteY` NaN) or under a parachute, with its arrival cue. */
-function spawnFactionTroop(game: BattleGame, f: Faction, t: FactionTroop, x: number, chuteY: number): void {
+/** One of a faction's troops at x, on the ground (`chuteY` NaN) or under a parachute, with its arrival cue; or 0. */
+function spawnFactionTroop(game: BattleGame, f: Faction, t: FactionTroop, x: number, chuteY: number): number {
   const chute = !Number.isNaN(chuteY) || t.chute === true;
   const ground = game.terrain.surfaceY(x, 0);
-  if (!chute && ground >= LEVEL_H) return;
+  if (!chute && ground >= LEVEL_H) return 0;
   const y = chute ? (Number.isNaN(chuteY) ? game.camera.top - 30 : chuteY) : ground;
   const id = game.spawn(t.id, x, y, { facing: -1, chute });
-  if (!id || chute) return;
+  if (!id || chute) return id;
   // Legion units arrive with a brief red scanline flicker; Brood ones with a shiver of dust from the ground
   if (f === "legion") {
     for (let k = 0; k < 3; k++)
       game.at(k * 0.06, (g) => beam(g, x - 6, ground - 2 - k * 4, x + 6, ground - 2 - k * 4, 0xff3b3bb0, 1, 0.05));
   } else game.effect("brood.rumble", x, ground);
+  return id;
 }
 
 export interface EnemyOptions {
@@ -129,20 +133,31 @@ function highGround(game: BattleGame, x: number): number {
   return best;
 }
 
-/** One foot soldier of `kind` at x, on the ground (`chuteY` NaN) or under a parachute, in the theme's uniform. */
-function spawnTroop(game: BattleGame, kind: FootKind, x: number, chuteY: number): void {
-  const look = game.world.res(LEVEL).biome.look;
+/** One foot soldier of `kind` at x, on the ground (`chuteY` NaN) or under a parachute, in the theme's uniform; or 0. */
+function spawnTroop(game: BattleGame, kind: FootKind, x: number, chuteY: number): number {
+  const look = game.world.tryRes(LEVEL)?.biome.look ?? "jungle";
   const unitId = ROSTER[kind] ?? "regime.trooper";
   const chute = !Number.isNaN(chuteY);
   if (kind === "sniper" && !chute) x = Math.floor(highGround(game, x) / TILE) * TILE + TILE / 2;
   const ground = game.terrain.surfaceY(x, 0);
-  if (!chute && ground >= LEVEL_H) return;
+  if (!chute && ground >= LEVEL_H) return 0;
   const id = game.spawn(unitId, x, chute ? chuteY : ground, { facing: -1, chute });
-  if (!id || !((game.unitDef(id).tags ?? 0) & TAG_INFANTRY)) return;
+  if (!id || !((game.unitDef(id).tags ?? 0) & TAG_INFANTRY)) return id;
   // The theme's uniform for its kind, or the theme's plain one
   let art = game.art.index(troopArt(look, kind as TroopKind));
   if (art === 0) art = game.art.index(troopArt(look, "mook"));
   if (art !== 0) game.c.unit.art[indexOf(id)] = art;
+  return id;
+}
+
+/** The share of spawned foot soldiers that come as giants (more in chaos mode). */
+const GIANT_ODDS = 0.05;
+
+/** A foot soldier of the side fighting now: the Regime's by the theme's weights, or the faction's. */
+function anyTroop(game: BattleGame, x: number, chuteY: number, kind?: FootKind): number {
+  const f = factionOf(game);
+  if (f !== "regime" && !kind) return spawnFactionTroop(game, f, pickFactionTroop(game, ROSTERS[f]), x, chuteY);
+  return spawnTroop(game, kind ?? pickTroop(game), x, chuteY);
 }
 
 export function install(game: BattleGame): void {
@@ -187,6 +202,18 @@ export function install(game: BattleGame): void {
   installShips(game);
   registerTrainArt(c);
   installTrains(game);
+  installGiants(game, (g, x, y) => void spawnTroop(g, pickTroop(g), x, y));
+  installEvents(game, {
+    troop: anyTroop,
+    jet: JET_ENTRY,
+    tank: TANK_ENTRY,
+    jeep: JEEP_ENTRY,
+    truck: TRUCK_ENTRY,
+    heli: HELI_ENTRY,
+    drone: DRONE_ENTRY,
+    artillery: ARTILLERY_ENTRY,
+    train: TRAIN_ENTRY,
+  });
   installSchedule(game, [
     JEEP_ENTRY,
     TRUCK_ENTRY,
@@ -247,15 +274,26 @@ export function install(game: BattleGame): void {
         if (ahead >= want || game.now < 1.5) return;
         const group = Math.min(want - ahead, (2 + r.int(3)) * game.more(2));
         const chute = r.chance(0.25);
-        const x0 = cam.right + 40 + r.next() * 160;
+        // Now and then a group works round behind the squad; most come in ahead. Paratroopers come down anywhere
+        // over the view, and everyone keeps well apart
+        const flank = !chute && r.chance(0.1);
+        const dir = flank ? -1 : 1;
+        const x0 = flank ? cam.left - 30 : cam.right + 40 + r.next() * 160;
+        const spot = (g: number) =>
+          chute
+            ? cam.left + 60 + r.next() * (cam.viewW / cam.zoom + 80)
+            : x0 + dir * g * (20 + r.next() * 30) + dir * r.next() * 12;
+        const giant = (id: number) => {
+          if (id && r.chance(Math.min(0.3, GIANT_ODDS * game.more(1.6)))) makeGiant(game, id);
+        };
         const faction = factionOf(game);
         if (faction !== "regime") {
           // The faction's roster by weight, in its pack sizes
           const t = pickFactionTroop(game, ROSTERS[faction]);
           const pack = t.pack[0] + r.int(t.pack[1] - t.pack[0] + 1);
           for (let g = 0; g < Math.min(pack, want - ahead + 2); g++) {
-            const x = Math.floor((x0 + g * (8 + r.next() * 10)) / TILE) * TILE + TILE / 2;
-            spawnFactionTroop(game, faction, t, x, chute ? cam.top - 30 - g * 12 : NaN);
+            const x = Math.floor(spot(g) / TILE) * TILE + TILE / 2;
+            giant(spawnFactionTroop(game, faction, t, x, chute ? cam.top - 30 - g * 12 : NaN));
           }
           return;
         }
@@ -264,9 +302,9 @@ export function install(game: BattleGame): void {
         let placed = 0;
         for (let g = 0; placed < group; g++) {
           const kind = shared ?? pickTroop(game);
-          const x = Math.floor((x0 + g * (10 + r.next() * 14)) / TILE) * TILE + TILE / 2;
+          const x = Math.floor(spot(g) / TILE) * TILE + TILE / 2;
           const y = chute ? cam.top - 30 - g * 12 : NaN;
-          spawnTroop(game, kind, x, y);
+          giant(spawnTroop(game, kind, x, y));
           placed++;
           // Dogs come in pairs, 12 px apart
           if (kind === "dog") {

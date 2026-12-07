@@ -1,26 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { runHeadless, TICK } from "@/engine";
 import { BattleGame } from "@/battle";
-import { FLOW, startFinale, WAVES } from "@/battle/flow";
+import { FINALES, FLOW, startFinale, WAVES } from "@/battle/flow";
 import { SQUAD, START_X } from "@/battle/squad";
 
 describe("level flow", () => {
-  it("steps through the intensity waves, each setting how many enemies the spawner keeps", () => {
-    const g = new BattleGame({ seed: 2 });
+  it("deals the intensity waves at random, never one twice running, each setting how many enemies the spawner keeps", () => {
+    const g = new BattleGame({ seed: 2, feature: { flow: { finaleAfter: 1000 } } });
     runHeadless(g.world, TICK);
     const flow = g.world.res(FLOW);
     expect(flow.phase).toBe("play");
     expect(flow.waveName).toBe("Skirmish");
     expect(flow.k).toBe(1);
-    runHeadless(g.world, 26);
-    expect(flow.waveName).toBe("Assault");
-    expect(flow.k).toBe(WAVES[2].k);
-    runHeadless(g.world, 25);
-    expect(flow.waveName).toBe("Lull");
-    expect(flow.k).toBeLessThan(1);
+    const waves = [flow.wave];
+    runHeadless(g.world, 300, {
+      onTick: () => {
+        if (flow.wave !== waves[waves.length - 1]) waves.push(flow.wave);
+        if (Number.isNaN(flow.kOverride)) expect(flow.k).toBe(WAVES[flow.wave].k);
+      },
+    });
+    // 300 s of waves 18-40 s long: every one dealt was a change, and they vary
+    expect(waves.length).toBeGreaterThanOrEqual(8);
+    expect(waves.length - 1).toBe(flow.dealt);
+    expect(new Set(waves).size).toBeGreaterThanOrEqual(3);
   });
 
-  it("ends each level with a finale, salvo and nuke in turn, then whites out and starts the next level ahead", () => {
+  it("lasts five to seven minutes a level unless the options say, the same for the same seed", () => {
+    const after = (seed: number) => {
+      const g = new BattleGame({ seed });
+      runHeadless(g.world, TICK);
+      return g.world.res(FLOW).after;
+    };
+    const a = after(3);
+    expect(a).toBeGreaterThanOrEqual(300);
+    expect(a).toBeLessThanOrEqual(420);
+    expect(after(3)).toBe(a);
+    expect(new Set([1, 2, 3, 4, 5].map(after)).size).toBeGreaterThan(1);
+  });
+
+  it("ends each level with a finale, never the same twice running, then whites out and starts the next level ahead", () => {
     const g = new BattleGame({ seed: 6, feature: { flow: { finaleAfter: 5 } } });
     const flow = g.world.res(FLOW);
     const sq = g.world.res(SQUAD);
@@ -42,7 +60,9 @@ describe("level flow", () => {
         white = Math.max(white, g.screen.white);
       },
     });
-    expect(finales.slice(0, 2)).toEqual(["salvo", "nuke"]);
+    expect(finales.length).toBeGreaterThanOrEqual(2);
+    for (const f of finales) expect(FINALES).toContain(f);
+    for (let k = 1; k < finales.length; k++) expect(finales[k]).not.toBe(finales[k - 1]);
     expect(ended.slice(0, 2)).toEqual([1, 2]);
     expect(g.level.no).toBeGreaterThanOrEqual(3);
     expect(held).toBe(true);

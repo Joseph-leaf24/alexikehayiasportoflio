@@ -1,5 +1,6 @@
 /**
- * The level feature: deals the level's theme, fills terrain columns from the old generator, registers every theme's
+ * The level feature: deals the first level's theme (each biome after it follows the climate, `climate.ts`), fills
+ * terrain columns from the old generator, registers every theme's
  * backdrop and uniforms, shows the backdrop of the biome the camera is in (fading over the last one at a biome
  * border, as the old scene did) with its light and weather (`weather.ts`), makes the props burn, smoke and spray
  * (`ambient.ts`), puts life in the backdrop (its railway's trains and the war in the distance, `distant.ts`), and
@@ -17,7 +18,8 @@ import { installDistant, railLayer } from "./distant";
 import { LevelSource, levelGenerator } from "./generator";
 import { registerDrawnArt } from "./drawn";
 import { propsPass } from "./props";
-import { THEMES, themeDeck, variant, type Backdrop, type Theme } from "./themes";
+import { THEMES, ROTATION, themeDeck, variant, type Backdrop, type Theme } from "./themes";
+import { climateAt, nextBiome } from "./climate";
 import { installWeather, skyLook } from "./weather";
 
 export { LevelSource } from "./generator";
@@ -72,7 +74,15 @@ export function install(game: BattleGame): void {
   // As in the old game: every level, and every biome border inside one, is a random variant of a dealt theme
   const theme = variant(key ? THEMES[key] : deck(), rand);
   const level = game.world.setRes(LEVEL, new LevelSource(theme, game.options.seed));
-  level.old.pickTheme = (cur) => variant(deck(cur.key), rand);
+  // Past the first, each biome is the land nearest the climate at its border (`climate.ts`), not the deck's next
+  const recent: string[] = [];
+  level.old.pickTheme = (cur) => {
+    const col = level.old.next;
+    const key = nextBiome(level.old.seed, col, cur.key, recent, ROTATION);
+    recent.push(key);
+    if (recent.length > 6) recent.shift();
+    return variant(THEMES[key], rand, climateAt(level.old.seed, col)[1]);
+  };
   game.level.generate = levelGenerator(level, () => game.origin.cols);
   // Any theme can follow at a border: its art is painted when first drawn, the first level's at boot
   for (const t of Object.values(THEMES)) {

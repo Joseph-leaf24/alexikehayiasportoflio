@@ -2,7 +2,8 @@
  * Regime infantry: the old mook, as a small state machine, and `infantryAi`, the factory every foot soldier's AI
  * comes from with its own numbers. It patrols a stretch around where it was placed; once a squad member is on screen,
  * in range and in sight it engages. Like the squad it keeps moving: every few seconds it picks a new distance to
- * fight from (now and then rushing in close), hops as it goes and when hit, and takes walls by jumping and
+ * fight from (its own, so a group fans out, now and then rushing in close), steps away from a comrade at its elbow,
+ * hops as it goes and when hit, and takes walls by jumping and
  * climbing them; only deep drops, deep water and lava turn it back. Hurt or under fire it ducks back into cover (a
  * spot nearby the target can't see) and pops out again; a target lost from sight it runs after for a few seconds.
  * Now and then it lobs a grenade, by preference into a cluster.
@@ -187,6 +188,27 @@ export function patrolStep(game: BattleGame, i: number, o: Opts): void {
  * the time rushing in close), backing off when too close, hopping as it goes, when hit, and when stuck. Returns its
  * move.
  */
+/** Comrades within this many px count as crowding. */
+const ELBOW = 20;
+const elbows: number[] = [];
+
+/**
+ * Which way a soldier is crowded from: the sum, over comrades within `ELBOW`, of a push away from each, stronger the
+ * nearer (a separation force, as in a flock), signed toward the open side.
+ */
+export function crowding(game: BattleGame, i: number): number {
+  const { pos, team } = game.core;
+  const n = game.world.spatial.inRadius(pos.x[i], pos.y[i] - 6, ELBOW, only(team.id[i]), elbows);
+  let push = 0;
+  for (let k = 0; k < n; k++) {
+    const j = indexOf(elbows[k]);
+    if (j === i) continue;
+    const dx = pos.x[i] - pos.x[j];
+    push += (dx > 0 || (dx === 0 && j < i) ? 1 : -1) * (1 - Math.abs(dx) / ELBOW);
+  }
+  return push;
+}
+
 function skirmish(game: BattleGame, i: number, o: Opts, tx: number, face: number, dt: number): number {
   const { intent, ai, motor, unit } = game.c;
   const { pos, body } = game.core;
@@ -194,7 +216,9 @@ function skirmish(game: BattleGame, i: number, o: Opts, tx: number, face: number
   const grounded = (body.flags[i] & BODY_GROUNDED) !== 0;
   if ((ai.jinkT[i] -= dt) <= 0) {
     ai.jinkT[i] = 1.5 + r.next() * 2;
-    ai.gap[i] = o.want * (r.chance(0.25) ? 0.35 : 0.75 + r.next() * 0.6);
+    // Each keeps a distance of its own, so a group fans out instead of standing in a knot
+    const own = ((game.world.idOf(i) * 7) % 5) - 2;
+    ai.gap[i] = Math.max(12, o.want * (r.chance(0.25) ? 0.35 : 0.75 + r.next() * 0.6) + own * 14);
     if (grounded && r.chance(0.35)) intent.jump[i] = 1;
   }
   if (grounded && unit.hitT[i] > 0 && r.chance(0.08)) intent.jump[i] = 1;
@@ -203,6 +227,9 @@ function skirmish(game: BattleGame, i: number, o: Opts, tx: number, face: number
   const d = tx - face * Math.max(close, ai.gap[i] || o.want) - pos.x[i];
   let move = Math.abs(d) > 6 ? Math.sign(d) : 0;
   if (gap < close) move = -face * 0.6;
+  // Step away from a comrade at its elbow
+  const crowd = crowding(game, i);
+  if (Math.abs(crowd) > 0.3 && Math.sign(move) !== Math.sign(crowd)) move = Math.sign(crowd) * 0.8;
   // A wall it can't get over at once: a jump, and after a while another spot
   if (motor.stuckT[i] > 0.5 && grounded) intent.jump[i] = 1;
   if (motor.stuckT[i] > 2) {

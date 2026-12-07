@@ -5,6 +5,7 @@
  */
 import { int, rng } from "./rng";
 import { fbm1, noise2, ridged1, smoothstep } from "./noise";
+import { districts, landform, warp } from "./climate";
 import { asset, pickAsset, type AssetId } from "../art/assets";
 import { buildingsFor, SPEC_BY_KEY, type BuildingSpec, type Material } from "./buildings";
 import type { BossKind, Theme, Troop } from "./themes";
@@ -507,12 +508,17 @@ export function terrainAt(L: Level, c: number) {
   const s = L.seed;
   const relief = L.theme.relief * smoothstep(40, 120, c);
   if (relief <= 0) return BASE_ROW;
+  // The climate's landform over the theme's hills (`climate.ts`): plateaus inland, basins by the coast, rugged or
+  // eroded flat; the ranges and hills are read through a domain warp so they never line up
+  const { rise, shape } = landform(s, c);
+  const x = warp(s, c);
   // 0 in the lowlands, 1 in the heart of a range; ranges are about 600 columns apart
-  const range = smoothstep(-0.15, 0.45, fbm1(s + 11, c / 300, 2));
-  const peaks = ridged1(s + 23, c / 70, 3, 0.45) * (6 + 30 * range);
-  const hills = (fbm1(s + 37, c / 34, 3) * 0.5 + 0.5) * 9;
+  const range = smoothstep(-0.15, 0.45, fbm1(s + 11, x / 300, 2));
+  const peaks = ridged1(s + 23, x / 70, 3, 0.45) * (6 + 30 * range) * shape;
+  const hills = (fbm1(s + 37, x / 34, 3) * 0.5 + 0.5) * 9 * (0.6 + 0.4 * shape);
   const rough = fbm1(s + 51, c / 7, 2) * 1.4;
-  const lift = (peaks + hills + rough) * relief - 4 * (1 - range) * relief;
+  const lift =
+    (peaks + hills + rough) * relief - 4 * (1 - range) * relief + rise * Math.min(1, relief) * smoothstep(40, 120, c);
   return Math.max(PEAK_ROW, Math.min(VALLEY_ROW, Math.round(BASE_ROW - lift)));
 }
 
@@ -1541,7 +1547,8 @@ function feature(L: Level, out: Spawn[]) {
 
   // Between set pieces: a waterfall where the land climbs steeply, hill country more often in
   // mountainous themes, the odd military site, or else the theme's weighted pick
-  let choice = pick(t.features, r);
+  // The weights drift along the world by district (`climate.ts`)
+  let choice = pick(districts(t.features, L.seed, c0), r);
   if (t.features.waterfall && L.h - terrainAt(L, c0 + 10) >= 4 && r() < 0.5) choice = "waterfall";
   else if (r() < 0.3 * t.relief * smoothstep(40, 120, c0)) {
     w = 12 + int(r, 18);

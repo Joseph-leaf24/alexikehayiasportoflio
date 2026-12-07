@@ -1,6 +1,8 @@
 /**
- * The level loop, after the old engine's: intensity waves set how many enemies the spawner keeps in the fight; a few
- * minutes in comes the finale (an ICBM salvo or a nuke, taking turns), then the scene is blown up, the screen whites
+ * The level loop, after the old engine's: intensity waves set how many enemies the spawner keeps in the fight, each
+ * 18-40 s and dealt at random (never the same twice running, the big pushes likelier as the level wears on); five to
+ * seven minutes in comes the finale (an ICBM salvo, a nuke, a carpet of bombs or an artillery barrage, never the
+ * same twice running), then the scene is blown up, the screen whites
  * out, the "Level complete" card shows and the next level starts. Each level's mission (`missions.ts`) decides when:
  * assault on the clock, the others once their goal is met (`completeMission`); a lost mission ends in `failLevel`.
  *
@@ -11,6 +13,7 @@ import type { BattleGame } from "../game/BattleGame";
 import type { ProjectileDef } from "../game/defs";
 import { TEAM_SQUAD } from "../game/teams";
 import { LEVEL } from "../level";
+import { hash } from "../level/noise";
 import { SQUAD } from "../squad/squad";
 import { FACTION_LINES, factionOf } from "../enemies/factions";
 import { installMissions } from "./missions";
@@ -19,7 +22,7 @@ import { installOrbital } from "./orbital";
 export interface FlowOptions {
   /** The first level's name, shown under its banner. */
   name?: string;
-  /** Seconds into a level when its finale starts (default 150). */
+  /** Seconds into every level when its finale starts (default: 5 to 7 minutes, dealt each level). */
   finaleAfter?: number;
 }
 
@@ -36,30 +39,36 @@ export const WAVES = [
   { name: "Assault", k: 1.8 },
   { name: "Onslaught", k: 3 },
 ] as const;
-/** The waves in order through a level: a build-up, a lull, a bigger push. */
-const WAVE_ORDER = [1, 2, 0, 2, 3, 1, 3];
-/** Seconds each wave lasts. */
-const WAVE_SECONDS = 25;
+/** A level's length when the options don't set it: at least this many seconds, and up to `LEVEL_SPAN` more. */
+const LEVEL_MIN = 300;
+const LEVEL_SPAN = 120;
 
-type Finale = "salvo" | "nuke";
+export type Finale = "salvo" | "nuke" | "carpet" | "barrage";
+export const FINALES: readonly Finale[] = ["salvo", "nuke", "carpet", "barrage"];
 /** Banner, sub-line and the "Level complete" card's line for each ending (the old `FINALE_TEXT`). */
 const FINALE_TEXT: Record<Finale, [string, string, string]> = {
   salvo: ["Missiles inbound", "Danger close", "Called in: ICBM salvo"],
   nuke: ["Nuke inbound", "Brace brace brace", "Called in: one very big warhead"],
+  carpet: ["Bombers overhead", "Carpet bombing", "Called in: a carpet of bombs"],
+  barrage: ["Artillery barrage", "Incoming, incoming", "Called in: every gun in range"],
 };
 const CARD_TITLES = ["Level complete", "Mission accomplished", "Stronghold flattened"];
 const RED = 0xff3b3bff;
 
 export class Flow {
-  /** Index into `WAVE_ORDER`. */
-  step = 0;
+  /** The wave in play, an index into `WAVES`, how long it's run and how long it lasts; waves dealt this level. */
+  wave = 1;
+  dealt = 0;
   waveT = 0;
+  waveLen = 25;
   phase: "play" | "finale" | "clear" = "play";
   finale: Finale = "nuke";
   /** Endless (the site's switch): levels run on with no finale. */
   endless = false;
   /** Seconds into a level when the timed finale is due. */
-  after = 150;
+  after = LEVEL_MIN + LEVEL_SPAN / 2;
+  /** The options' fixed level length, or NaN to deal one each level. */
+  fixed = NaN;
   /** Start the finale now, holds allowing, whatever the clock says (a mission done). */
   due = false;
   /** The spawner's strength while a mission sets it (a defence), else NaN for the waves'. */
@@ -72,11 +81,11 @@ export class Flow {
   /** How many enemies the spawner keeps, relative to normal. */
   get k(): number {
     if (this.phase !== "play") return 0;
-    return Number.isNaN(this.kOverride) ? WAVES[WAVE_ORDER[this.step]].k : this.kOverride;
+    return Number.isNaN(this.kOverride) ? WAVES[this.wave].k : this.kOverride;
   }
   /** The wave in play ("" during a finale). */
   get waveName(): string {
-    return this.phase === "play" ? WAVES[WAVE_ORDER[this.step]].name : "";
+    return this.phase === "play" ? WAVES[this.wave].name : "";
   }
 }
 
@@ -102,7 +111,10 @@ export function startLevel(game: BattleGame, no: number, name: string): void {
   L.name = name;
   L.t = 0;
   const flow = game.world.tryRes(FLOW);
-  if (flow) Object.assign(flow, { step: 0, waveT: 0, phase: "play", due: false, kOverride: NaN });
+  if (flow) {
+    Object.assign(flow, { wave: 1, dealt: 0, waveT: 0, waveLen: 25, phase: "play", due: false, kOverride: NaN });
+    flow.after = Number.isFinite(flow.fixed) ? flow.fixed : LEVEL_MIN + roll(game, 0) * LEVEL_SPAN;
+  }
   game.world.events.dispatch("levelStart", { no, name, time: 0 });
   // The faction (dealt on levelStart) names itself under the level's name when it isn't the Regime
   const line = FACTION_LINES[factionOf(game)];
@@ -115,12 +127,34 @@ export function endLevel(game: BattleGame): void {
   game.world.events.dispatch("levelEnd", { no: L.no, name: L.name, time: L.t });
 }
 
+/**
+ * The level's own dice: a hash of the seed, the level and `n`, so dealing waves, finales and the level's length takes
+ * nothing from the random streams the fighting uses.
+ */
+const roll = (game: BattleGame, n: number) => hash(game.options.seed + 4441, game.level.no, n);
+
+/** The next wave: any but this one, the lull likelier early and the big pushes later in the level. */
+export function nextWave(game: BattleGame, flow: Flow): number {
+  const p = Math.min(1, game.level.t / flow.after);
+  const weights = [0.6 - 0.3 * p, 1, 0.6 + 0.8 * p, 0.15 + 1.1 * p];
+  weights[flow.wave] = 0;
+  let x = roll(game, 10 + flow.dealt++) * weights.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < weights.length; k++) if ((x -= weights[k]) < 0) return k;
+  return flow.wave === 1 ? 2 : 1;
+}
+
+/** The next finale: any kind but the last one. */
+export function nextFinale(game: BattleGame, last: Finale): Finale {
+  const kinds = FINALES.filter((k) => k !== last);
+  return kinds[Math.floor(roll(game, 1) * kinds.length)];
+}
+
 /** Start the level's finale now: hold the squad, warn, and send the warheads; the level ends after the last lands. */
 export function startFinale(game: BattleGame, kind?: Finale): void {
   const flow = game.world.res(FLOW);
   if (flow.phase !== "play") return;
   flow.phase = "finale";
-  flow.finale = kind ?? (flow.finale === "salvo" ? "nuke" : "salvo");
+  flow.finale = kind ?? nextFinale(game, flow.finale);
   const sq = game.world.res(SQUAD);
   sq.holdAt = sq.advance + 60;
   const [title, sub] = FINALE_TEXT[flow.finale];
@@ -129,12 +163,12 @@ export function startFinale(game: BattleGame, kind?: Finale): void {
   const r = game.rng.fx;
   const cam = game.camera;
   let landing = 0;
-  /** Launch a warhead after `delay`, from high up and ahead, at the ground near `tx`. */
-  const send = (delay: number, tx: () => number, def: string) => {
+  /** Launch a warhead after `delay`, from high up and ahead (`lean` 0 straight down), at the ground near `tx`. */
+  const send = (delay: number, tx: () => number, def: string, lean = 1) => {
     game.at(delay, (g) => {
       const x = tx();
       const y = g.terrain.surfaceY(x, 0);
-      const sx = x + 160 + r.next() * 160;
+      const sx = x + (160 + r.next() * 160) * lean;
       const sy = cam.top - 220;
       const d = Math.hypot(x - sx, y - sy);
       g.shoot(def, sx, sy, ((x - sx) / d) * 260, ((y - sy) / d) * 260, { team: TEAM_SQUAD });
@@ -148,6 +182,21 @@ export function startFinale(game: BattleGame, kind?: Finale): void {
     for (let k = 0; k < 7; k++, t += 0.3 + r.next() * 0.45) send(t, ahead, "flow.warhead");
     send(t + 0.2, onSquad, "flow.warhead");
     send(t + 0.5, onSquad, "flow.warhead");
+  } else if (flow.finale === "carpet") {
+    // A line of bombs walking back from far ahead over the squad, then a heavy one on it
+    const span = cam.viewW / cam.zoom;
+    for (let k = 0; k < 12; k++) {
+      const at = sq.advance + span * 0.7 - k * span * 0.07;
+      send(1 + k * 0.28, () => at + (r.next() - 0.5) * 16, "flow.warhead.small", 0.25);
+    }
+    send(4.8, onSquad, "flow.warhead", 0.25);
+  } else if (flow.finale === "barrage") {
+    // Shells falling all over the view, then two heavy ones
+    const span = cam.viewW / cam.zoom;
+    for (let k = 0; k < 22; k++)
+      send(1 + k * 0.22, () => cam.left + 40 + r.next() * (span - 40), "flow.warhead.small", 0.6);
+    send(6.1, onSquad, "flow.warhead", 0.6);
+    send(6.4, ahead, "flow.warhead", 0.6);
   } else {
     send(1, ahead, "flow.warhead.small");
     send(1.6, ahead, "flow.warhead.small");
@@ -216,12 +265,11 @@ export function failLevel(game: BattleGame, why = "The objective was lost"): voi
 
 export function install(game: BattleGame): void {
   const opts = game.options.feature.flow ?? {};
-  const finaleAfter = opts.finaleAfter ?? 150;
   game.content.projectiles.register("flow.warhead", warhead(56));
   game.content.projectiles.register("flow.warhead.small", warhead(36));
   game.content.projectiles.register("flow.warhead.big", warhead(110));
   const flow0 = new Flow();
-  flow0.after = finaleAfter;
+  if (opts.finaleAfter !== undefined) flow0.fixed = flow0.after = opts.finaleAfter;
   game.world.setRes(FLOW, flow0);
   installMissions(game);
   installOrbital(game);
@@ -233,12 +281,15 @@ export function install(game: BattleGame): void {
       game.level.t += dt;
       const flow = game.world.res(FLOW);
       if (flow.phase !== "play") return;
-      if ((flow.waveT += dt) >= WAVE_SECONDS) {
+      if ((flow.waveT += dt) >= flow.waveLen) {
         flow.waveT = 0;
-        flow.step = (flow.step + 1) % WAVE_ORDER.length;
-        game.banner(WAVES[WAVE_ORDER[flow.step]].name, "", 0xc8ced9ff, { hold: 1.4, priority: 1 });
+        flow.wave = nextWave(game, flow);
+        flow.waveLen = 18 + roll(game, 5000 + flow.dealt) * 22;
+        game.banner(WAVES[flow.wave].name, "", 0xc8ced9ff, { hold: 1.4, priority: 1 });
       }
-      if (!flow.endless && (flow.due || game.level.t >= finaleAfter) && !flow.holds.some((hold) => hold(game)))
+      // A mission done early still leaves the level at least half its length (unless the options fix the length)
+      const due = flow.due && (Number.isFinite(flow.fixed) || game.level.t >= flow.after * 0.5);
+      if (!flow.endless && (due || game.level.t >= flow.after) && !flow.holds.some((hold) => hold(game)))
         startFinale(game);
     },
   });

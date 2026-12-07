@@ -66,13 +66,18 @@ function propsAt<K extends Prop["kind"]>(
   kind: K,
   where: (p: Extract<Prop, { kind: K }>, g: BattleGame) => boolean = () => true
 ) {
-  const g = sky(theme, seed);
-  vi.spyOn(g.art, "frame").mockImplementation((art, pose, facing) => art * 100 + pose * 2 + (facing < 0 ? 1 : 0));
-  g.terrain.ensure(400);
-  const src = g.world.res(LEVEL);
+  // The climate's districts shift the mix along the world, so look a few seeds on for one
   type P = Extract<Prop, { kind: K }>;
-  const p = src.old.props.find((p): p is P => p.kind === kind && where(p as P, g));
+  let g = sky(theme, seed);
+  let p: P | undefined;
+  for (let s = seed; !p && s < seed + 16; s++) {
+    g = sky(theme, s);
+    g.terrain.ensure(480);
+    p = g.world.res(LEVEL).old.props.find((p): p is P => p.kind === kind && where(p as P, g));
+  }
   if (!p) throw new Error(`no ${kind} in ${theme} ${seed}`);
+  const src = g.world.res(LEVEL);
+  vi.spyOn(g.art, "frame").mockImplementation((art, pose, facing) => art * 100 + pose * 2 + (facing < 0 ? 1 : 0));
   const off = g.origin.cols * TILE;
   g.camera.place(p.x - off, g.camera.y);
   const draw = () => {

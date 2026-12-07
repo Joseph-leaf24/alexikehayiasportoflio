@@ -41,8 +41,13 @@ four domains, P5 to P7 are project specialisations, and P8 is the LLM and agents
 | P8 | LLM Engineer (LLMs and agents) | Minigun |
 
 - **It plays itself:** every player and every enemy is AI-driven; visitors only watch.
-- **Random lands:** 31 themes, dealt from a shuffled deck so none comes up twice before the rest
-  have: jungles, a lost temple, monsoon rivers, desert, canyons, snow, fortresses, refineries,
+- **A world that doesn't repeat:** 31 lands, chosen by a climate in the style of Minecraft's world
+  generation. Five smooth noise fields (temperature, humidity, continentalness, erosion and
+  weirdness) run along the world, and at each border the next land is the one nearest the climate
+  there, so neighbours make sense together (desert by savanna, snow by tundra) and the route never
+  repeats. The same fields raise plateaus, sink basins, roughen or flatten the hills, shift the mix
+  of buildings and set pieces from stretch to stretch, and bring rain where it's humid. The lands:
+  jungles, a lost temple, monsoon rivers, desert, canyons, snow, fortresses, refineries,
   cities and a megacity, an alien hive, missile silos, savanna, autumn woods, a blossom valley,
   tundra, farmland, suburbs, an airbase, an archipelago, mangroves and more. Each has its own sky,
   parallax backdrop, terrain, buildings cut away to show every floor, props, weather and time of
@@ -56,9 +61,13 @@ four domains, P5 to P7 are project specialisations, and P8 is the LLM and agents
   explosive crossbow, ricocheting saw blades, a mortar, a pulse rifle, a death ray and a prism
   beam. Some crates hold jetpacks. Barrels and mines go off in chains. Players who go down are
   flown back in by a transport jet and parachute out over the squad.
-- **How a level plays:** the fight comes in waves (lull, skirmish, assault, onslaught). A few
-  minutes in comes the finale, an ICBM salvo or one enormous nuke, taking turns: the scene goes
-  up, the screen whites out, the "Level complete" card shows and the next level begins. Switch
+- **How a level plays:** a level runs five to seven minutes. The fight comes in waves (lull,
+  skirmish, assault, onslaught) dealt at random, the big pushes likelier as it goes on. Every half
+  minute or so an event is called out: an air raid, an armoured column, an airborne assault, an
+  artillery barrage, gunships, a drone swarm, a counter-attack from behind, giants, a convoy, a gun
+  battery, snipers, a massed assault, a super-heavy Behemoth tank or a bomber airship, never one of
+  the last four again. Then comes the finale, an ICBM salvo, one enormous nuke, a carpet of bombs
+  or an artillery barrage, never the same twice running: the scene goes up, the screen whites out, the "Level complete" card shows and the next level begins. Switch
   on **Endless** in the scene controls and the finale never comes. Opening a project page starts
   a new level.
 - **Spectate:** below the contact section is open ground to leave the battle running in. The
@@ -68,7 +77,10 @@ four domains, P5 to P7 are project specialisations, and P8 is the LLM and agents
 - **Heavy metal:** artillery dug in behind sandbags (howitzers, rocket pods, flak guns, SAM
   sites), battleships and aircraft carriers that launch jets and helicopters, and armoured trains
   hauling fuel tankers that go up in chains, troop coaches and flak cars. Bosses always fight to
-  the death before the squad moves on.
+  the death before the squad moves on. Now and then a foot soldier comes as a giant, twice the size
+  with five times the health. The enemy spreads out: groups come in well apart, paratroopers land
+  all over the view, some work round behind, and each soldier keeps its own distance and steps away
+  from a comrade at its elbow.
 - **A living backdrop:** many lands have a railway across the middle distance (a stone viaduct, or
   a steel trestle in the cities) with freight, passenger and tanker trains running both ways, and
   behind it the war goes on: aircraft crossing, flak barrages, tracers, fires on the horizon and
