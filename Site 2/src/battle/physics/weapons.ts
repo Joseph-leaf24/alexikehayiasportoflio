@@ -21,7 +21,7 @@ export interface ShotOptions {
   damage?: number;
 }
 
-/** Launch velocity to land a shot with gravity `g` on (x1, y1) at about `speed` px/s across (the old `lobAt`). */
+/** Launch velocity to land a shot with gravity `g` on (x1, y1) at about `speed` px/s across. */
 export function lobAt(
   x0: number,
   y0: number,
@@ -95,7 +95,7 @@ export function fireWeapon(game: BattleGame, shooter: number, aimX: number, aimY
   else launch(game, shooter, def, wk, gx, gy, aimX, aimY);
   if (def.flash) {
     game.flash(gx + facing * 2, gy, def.flash.radius, def.flash.color, 1.4, 0.08);
-    // The old scene's muzzle cross, in the player's colour for the squad
+    // The muzzle cross, in the player's colour for the squad
     const pid = playerOf(game, shooter);
     muzzle(game, gx + facing * 2, gy, pid >= 0 ? PLAYER_RGB[pid] : def.flash.color);
   }

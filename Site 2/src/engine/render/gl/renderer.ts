@@ -457,7 +457,9 @@ export class WebGLRenderer implements Renderer {
       gpu.lights.destroy();
       gpu.terrain.destroy();
       gl.deleteVertexArray(gpu.empty);
+      this.timer?.destroy();
     }
+    this.timer = null;
     this.gpu = null;
   }
 }
@@ -517,6 +519,13 @@ class GpuTimer {
     this.busy[this.slot] = true;
     this.active = false;
     this.slot = (this.slot + 1) % this.queries.length;
+  }
+
+  destroy() {
+    if (this.active) this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+    for (const q of this.queries) this.gl.deleteQuery(q);
+    this.queries.length = 0;
+    this.active = false;
   }
 }
 

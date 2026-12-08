@@ -1,5 +1,5 @@
 /**
- * The helicopter (`updateHeli`, game.ts:5620-5639; arrivals, game.ts:6921-6936; `drawHeli`, art.ts:2183-2209): it
+ * The helicopter: it
  * flies in, hovers over the front of the squad, drifting and bobbing, strafes with its door gun and every 6 s puts a
  * pair of rockets into the thickest knot of the squad; at night its searchlight sweeps the ground. After its stay it
  * leaves to the right. Shot down, it falls spinning and smoking and explodes where it hits.

@@ -1,6 +1,5 @@
 /**
- * The boss director (`spawnBoss`, game.ts:2451-2469; the boss beat in `flow()`, game.ts:1577-1598; the death chain,
- * game.ts:5828-5842): a minute into most levels whose theme lists a boss, one arrives with a warning, and the squad
+ * The boss director: a minute into most levels whose theme lists a boss, one arrives with a warning, and the squad
  * holds its ground until it's destroyed: a boss is never bypassed. If the fight drags on past 45 s, allied air
  * strikes wear it down, so it always falls. The finale waits while it lives. Destroyed, it goes up in a chain of
  * blasts with a banner. Each boss adds itself to `BOSSES`; a faction swaps the map. In chaos mode every level with a
@@ -18,6 +17,7 @@ import { letterbox } from "../../render/letterbox";
 import { SQUAD } from "../../squad/squad";
 import { bossBarPass } from "./bar";
 import { factionOf, type Faction } from "../factions";
+import { airY } from "../schedule";
 
 export interface BossEntry {
   /** The unit's def id. */
@@ -76,7 +76,7 @@ export function spawnBossEntry(game: BattleGame, e: BossEntry): number {
   const b = game.world.res(BOSS);
   const cam = game.camera;
   const x = cam.right + 40;
-  const y = e.air ? cam.top + 48 : game.terrain.surfaceY(x, 0);
+  const y = e.air ? airY(game, x, cam.top + 48) : game.terrain.surfaceY(x, 0);
   const id = game.spawn(e.id, x, y, { facing: -1, force: true });
   if (!id) return 0;
   b.id = id;

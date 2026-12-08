@@ -1,6 +1,5 @@
 /**
- * The squad's beam weapons, the old `fire()` cases that strike at once, with the old
- * numbers: the laser (burns through every body up to the first wall), the tesla gun (lightning jumping from enemy to
+ * The squad's beam weapons, which strike at once: the laser (burns through every body up to the first wall), the tesla gun (lightning jumping from enemy to
  * enemy), the prism laser (splits into three where it strikes, `beamTo`) and the death ray (a held beam that swings
  * onto its target and cuts through cover and ground, `deathRay`). Each fires through `hitscan` and is drawn by
  * `render/beams.ts`, in the player's colour.
@@ -30,7 +29,7 @@ const WHITE_GLINT = [0xffffffff];
 const PLAYER_GLINT = PLAYER_RGB.map((c) => [opaque(c)]);
 
 const EFFECTS: Readonly<Record<string, EffectDef>> = {
-  /** Twinkling glints (the old GLINT): the prism's rainbow, the death ray's end; colours given per burst. */
+  /** Twinkling glints : the prism's rainbow, the death ray's end; colours given per burst. */
   "squad.glint": {
     count: 1,
     speed: [20, 60],
@@ -199,7 +198,7 @@ function burn(game: BattleGame, r: Ray, dt: number): void {
   });
   if (h.wall) r.cut = cut ? 0 : r.cut + dt;
   beam(game, gx, gy, h.x, h.y, rgbOf(game, r.shooter), 3, 0.05);
-  // Twice the old per-frame odds' worth, at 30 ticks a second
+  // Twice the odds of a 60 Hz frame, at 30 ticks a second
   const fx = game.rng.fx;
   if (fx.chance(0.6)) {
     const p = playerOf(game, r.shooter);

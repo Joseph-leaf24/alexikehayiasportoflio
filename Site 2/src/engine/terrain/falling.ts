@@ -66,6 +66,9 @@ export class Falling {
   /** Work done by the last `lift`. */
   lastWork = 0;
   private landedCount = 0;
+  /** The landed chunks a falling one could rest on, while it moves (`gatherUnder`). */
+  private readonly under: FallingChunk[] = [];
+  private nUnder = 0;
 
   constructor(
     private readonly t: Terrain,
@@ -187,6 +190,7 @@ export class Falling {
       ch.vy = Math.min(ch.vy + gravity * dt, maxFallSpeed);
       const target = ch.y + ch.vy * dt;
       const need = Math.ceil(target / TILE);
+      if (ch.row < need) work += this.gatherUnder(ch);
       let hit = false;
       while (ch.row < need) {
         work += ch.w;
@@ -237,15 +241,28 @@ export class Falling {
       const i = (wc & MASK) * ROWS + wr;
       const m = t.fg[i];
       if (m !== 0 && !LIQUID[m] && !SOFT[m]) return true;
-      if (this.landedCount > 0 && this.restingAt(wc, wr, ch)) return true;
+      if (this.nUnder > 0 && this.restingAt(wc, wr)) return true;
     }
     return false;
   }
 
-  /** Whether a landed chunk still holds a cell at (col, row). */
-  private restingAt(col: number, row: number, self: FallingChunk): boolean {
-    for (const o of this.chunks) {
-      if (o === self || !o.landed) continue;
+  /**
+   * Collect the landed chunks whose columns overlap a falling one's: the only ones it can come to rest on, so
+   * `restingAt` needn't look through them all for every cell of every row it falls. Returns the work.
+   */
+  private gatherUnder(ch: FallingChunk): number {
+    this.nUnder = 0;
+    if (this.landedCount === 0) return 0;
+    const end = ch.col + ch.w;
+    for (const o of this.chunks)
+      if (o !== ch && o.landed && o.col < end && o.col + o.w > ch.col) this.under[this.nUnder++] = o;
+    return this.chunks.length >> 3;
+  }
+
+  /** Whether a landed chunk under the falling one (`gatherUnder`) still holds a cell at (col, row). */
+  private restingAt(col: number, row: number): boolean {
+    for (let k = 0; k < this.nUnder; k++) {
+      const o = this.under[k];
       const lc = col - o.col;
       const lr = row - o.row;
       if (lc >= 0 && lc < o.w && lr >= 0 && lr < o.h && o.fg[lc * o.h + lr] !== 0) return true;

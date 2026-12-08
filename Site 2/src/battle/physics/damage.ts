@@ -55,7 +55,7 @@ export function hurt(game: BattleGame, id: number, dmg: number, source = 0): boo
   if (!(dmg > 0)) return false;
   const hp = (game.core.health.hp[i] -= dmg);
   unit.hitT[i] = HIT_FLASH;
-  // Players get a moment's grace after each hit, as in the old game
+  // Players get a moment's grace after each hit
   if (isPlayer) player.inv[i] = Math.max(player.inv[i], 0.4);
   const ev = w.events.claim("unitHurt");
   if (ev) {

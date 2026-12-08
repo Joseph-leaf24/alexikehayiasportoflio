@@ -1,5 +1,5 @@
 /**
- * Allies (`manageAllies`, `makeAlly`, `updateAlly`, game.ts:4739-4900; `drawArmor`'s scout car and tank): blue-grey
+ * Allies: blue-grey
  * scout cars roll up from behind and keep pace 40 and 80 px behind the squad, raking any enemy in sight with their
  * MG; now and then an allied main battle tank comes instead, lobbing shells too. They're on the squad's team, so the
  * enemy shoots at them; destroyed, they leave a burning wreck. Outside the enemy budget and spawner.
@@ -13,6 +13,7 @@ import { UNIT_DEAD } from "../game/components";
 import { TAG_ARMOURED, type AiMachine, type UnitDef, type WeaponDef } from "../game/defs";
 import { TEAM_SQUAD } from "../game/teams";
 import { ALLY_AIMS, ALLY_WRECK } from "../art/vehicles";
+import { registerShapeArt } from "../art";
 import { lobAt } from "../physics/weapons";
 import { muzzle } from "../render/beams";
 import { LAYER } from "../render/layers";
@@ -53,7 +54,7 @@ function allyAi(cannon: boolean): AiMachine {
           const s = scratch(game, id);
           const want = advanceX(game) - SLOTS[s.n];
           const gap = want - pos.x[i];
-          // Home is wherever it is now: it never patrols, and an old spawn point behind it would only lose precision
+          // Home is wherever it is: it never patrols, and a spawn point behind it would only lose precision
           ai.home[i] = pos.x[i];
           intent.move[i] = Math.abs(gap) < 4 ? 0 : Math.max(-1, Math.min(1, gap / 20));
           if ((ai.scanT[i] -= dt) <= 0) {
@@ -111,6 +112,67 @@ function allyDef(name: string, art: string, hp: number, hw: number, h: number, c
   };
 }
 
+/** A dug-in allied MG nest the front line leaves behind (`level/front.ts`): never moves, fires on what comes near. */
+const NEST_MG: WeaponDef = { ...ALLY_MG, name: "Nest MG", range: 220, muzzleX: 7, muzzleY: -7 };
+
+const guardAi: AiMachine = {
+  initial: "guard",
+  states: {
+    guard: {
+      run(game, _id, i, dt) {
+        const { intent, ai, unit } = game.c;
+        const { pos } = game.core;
+        intent.move[i] = 0;
+        ai.home[i] = pos.x[i];
+        if ((ai.scanT[i] -= dt) <= 0) {
+          ai.scanT[i] = 0.4;
+          intent.target[i] = scanFor(game, i, 220, 120, true, 8);
+        }
+        const tgt = intent.target[i];
+        const live = tgt !== 0 && game.fighting(tgt);
+        if (!live) intent.target[i] = 0;
+        intent.fire[i] = live ? 1 : 0;
+        if (live) unit.facing[i] = pos.x[indexOf(tgt)] < pos.x[i] ? -1 : 1;
+      },
+    },
+  },
+};
+
+export const ALLY_NEST: UnitDef = {
+  name: "Allied MG nest",
+  hw: 10,
+  h: 9,
+  hp: 60,
+  team: TEAM_SQUAD,
+  score: 0,
+  art: "ally.nest",
+  pose: () => 0,
+  layer: LAYER.VEHICLES,
+  weapon: "ally.nestmg",
+  ai: { think: machine(guardAi), every: 3 },
+  move: { speed: 0, jump: 0, climb: 0, stepUp: 0 },
+  tags: TAG_ARMOURED,
+  corpse: 0.05,
+  onDeath(game, id) {
+    leaveWreck(game, id, ALLY_WRECK, 14);
+  },
+};
+
+/** The nest: sandbags round a gun on a tripod, a blue-grey helmet behind it. Faces right. */
+function paintNest(c: CanvasRenderingContext2D): void {
+  c.fillStyle = "#8a7a56";
+  for (let k = 0; k < 4; k++) c.fillRect(-10 + k * 5, -4, 5, 4);
+  c.fillRect(-8, -7, 4, 3);
+  c.fillRect(3, -7, 5, 3);
+  c.fillStyle = "#6a5c40";
+  for (let k = 0; k < 4; k++) c.fillRect(-10 + k * 5, -1, 5, 1);
+  c.fillStyle = "#5a6a7a";
+  c.fillRect(-3, -10, 5, 3);
+  c.fillStyle = "#2a2c30";
+  c.fillRect(0, -8, 8, 1);
+  c.fillRect(1, -7, 1, 2);
+}
+
 export const SCOUT_CAR = allyDef("Scout car", "ally.scoutcar", 28, 16, 12, false);
 export const ALLY_TANK = allyDef("Allied tank", "ally.mbt", 40, 20, 14, true);
 
@@ -122,6 +184,9 @@ export function installAllies(game: BattleGame): void {
   c.weapons.register("ally.mg", ALLY_MG);
   c.units.register("ally.scoutcar", SCOUT_CAR);
   c.units.register("ally.mbt", ALLY_TANK);
+  c.weapons.register("ally.nestmg", NEST_MG);
+  c.units.register("ally.nest", ALLY_NEST);
+  registerShapeArt(c, "ally.nest", { w: 22, h: 12, ox: 10, oy: 11, paint: paintNest });
   game.world.setRes(ARRIVALS, { next: 20, tank: 60 });
   const { kind } = game.core;
   const { unit } = game.c;

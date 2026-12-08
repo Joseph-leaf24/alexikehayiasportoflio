@@ -1,5 +1,5 @@
 /**
- * The vehicle schedule (the old ambient spawns, game.ts:6630-7227): vehicles and aircraft arrive on their own timers,
+ * The vehicle schedule: vehicles and aircraft arrive on their own timers,
  * each up to its own number at once, within the enemy budget, only while a level is in play. They come in just past
  * the view's right edge, on the ground or, fliers, 40 px below the view's top.
  *
@@ -10,6 +10,14 @@ import { FLOW } from "../flow";
 import type { BattleGame } from "../game/BattleGame";
 import { UNIT_DEAD } from "../game/components";
 import { factionOf, type Faction } from "./factions";
+
+/**
+ * Where an air arrival comes in at x: at `y` (near the view's top), or, where that's in the ground (the camera has
+ * followed the squad down into a cavern, or a peak stands that high), in the open sky over it.
+ */
+export function airY(game: BattleGame, x: number, y: number): number {
+  return Math.max(8, Math.min(y, game.terrain.surfaceY(x, 0) - 40));
+}
 
 export interface ScheduleEntry {
   /** The unit's def id. */
@@ -87,7 +95,7 @@ export function installSchedule(game: BattleGame, entries: readonly ScheduleEntr
         if (alive >= e.max * game.more(2) || game.stats.enemies >= game.enemyCap) continue;
         timers[s] = between(game, e.every);
         const x = cam.right + 60;
-        const y = e.air ? cam.top + 40 : game.terrain.surfaceY(x, 0);
+        const y = e.air ? airY(game, x, cam.top + 40) : game.terrain.surfaceY(x, 0);
         if (e.spawn) {
           e.spawn(game, x, y);
           continue;

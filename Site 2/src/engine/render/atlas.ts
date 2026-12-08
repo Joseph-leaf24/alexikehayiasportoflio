@@ -20,6 +20,11 @@ export class Atlas implements AtlasBuilder {
   readonly pending: number[] = [];
   /** Bumped on every change, so renderers can tell cheaply whether anything needs uploading. */
   version = 0;
+  /**
+   * Bumped only when a frame already there is replaced (or all are, after a lost context): what can change a frame
+   * someone has copied, like the terrain's tile sheet. A new frame changes nothing already there.
+   */
+  replaced = 0;
 
   constructor(readonly pageSize = 2048) {}
 
@@ -41,6 +46,7 @@ export class Atlas implements AtlasBuilder {
       this.sources[known] = source;
       this.pending.push(known);
       this.version++;
+      this.replaced++;
       return known;
     }
     const index = this.frames.length;
@@ -65,6 +71,7 @@ export class Atlas implements AtlasBuilder {
     this.pending.length = 0;
     for (let i = 0; i < this.frames.length; i++) this.pending.push(i);
     this.version++;
+    this.replaced++;
   }
 
   private place(w: number, h: number, ox: number, oy: number): Frame {

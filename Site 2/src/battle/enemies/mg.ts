@@ -1,5 +1,5 @@
 /**
- * The machine-gun nest (`enemyFire`'s default burst for "mg", game.ts:4111-4122): it digs in where it lands behind
+ * The machine-gun nest: it digs in where it lands behind
  * a low sandbag wall and rakes the squad with long bursts.
  */
 import { BODY_GROUNDED, LEVEL_H, materials, TILE } from "@/engine";

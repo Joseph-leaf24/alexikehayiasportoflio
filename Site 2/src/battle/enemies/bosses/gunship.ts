@@ -1,5 +1,5 @@
 /**
- * Boss: the gunship (`updateGunship`, game.ts:5640-5676; `drawGunship`, art.ts:2210-2238). It hovers over the battle
+ * Boss: the gunship. It hovers over the battle
  * well into the view, drifting and bobbing, rakes the squad with its chin gun and fires four-rocket salvos; below half
  * health it drops paratroopers, and at night its spotlight sweeps the ground. Destroyed, it goes up in the director's
  * chain of blasts, then falls burning and crashes with a big blast.

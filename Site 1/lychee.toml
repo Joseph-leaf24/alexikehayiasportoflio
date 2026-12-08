@@ -3,10 +3,12 @@
 # Only check web links (relative paths are covered by the build and browser tests)
 scheme = ["https", "http"]
 
-# LinkedIn answers automated requests with HTTP 999, so count that as reachable
-accept = ["200..=299", "999"]
+accept = ["200..=299"]
 
 exclude = [
+  # LinkedIn blocks automated requests: HTTP 999 at best, and from GitHub's runners it stalls until the
+  # check times out (failing every run since 2026-11-30), so the profile link isn't checked
+  '^https?://([a-z]+\.)?linkedin\.com/',
   # Font preconnect origins in index.html: hosts, not pages
   '^https://fonts\.(googleapis|gstatic)\.com/?$',
   # XML namespace identifiers (e.g. in inline SVG), not links

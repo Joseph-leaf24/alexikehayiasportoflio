@@ -1,5 +1,5 @@
 /**
- * Level themes, with the old game's keys and values: ground, buildings,
+ * Level themes: ground, buildings,
  * defenders, boss, sky, weather and how hard the air and artillery attacks come. The data lives in `themes/`;
  * levels draw themes from a deck, and the cave is kept for the 404 page.
  */
@@ -45,6 +45,12 @@ for (const [key, add] of Object.entries(BIG)) {
   const total = (Object.values(t.features) as number[]).reduce((s, v) => s + v, 0);
   for (const [f, share] of Object.entries(add) as [Big, number][])
     t.features[f] = Math.round(total * share * 100) / 100;
+}
+
+// A dam wherever there are lakes or rivers: a reservoir that the battle blows open over the valley below
+for (const t of Object.values(THEMES)) {
+  const wet = (t.features.lake ?? 0) + (t.features.river ?? 0);
+  if (wet > 0 && !t.ceiling) t.features.dam = Math.round(wet * 35) / 100;
 }
 
 /** Themes levels are drawn from; the cave is kept for the 404 page. */

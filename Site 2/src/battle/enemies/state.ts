@@ -23,13 +23,13 @@ export function installScratch(game: BattleGame): void {
   game.world.setRes(SCRATCH, game.world.defineObject<UnitScratch>("enemies.scratch"));
 }
 
-/** A unit's scratch, made on first use. */
+/** A unit's scratch, made on first use; while drawing, a blank one that isn't kept (drawing never changes state). */
 export function scratch(game: BattleGame, id: number): UnitScratch {
   const comp = game.world.res(SCRATCH);
   let s = comp.get(id);
   if (!s) {
     s = { a: 0, b: 0, c: 0, n: 0, x: 0, y: 0 };
-    game.world.set(id, comp, s);
+    if (!game.drawing) game.world.set(id, comp, s);
   }
   return s;
 }

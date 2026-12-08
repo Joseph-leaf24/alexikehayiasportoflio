@@ -8,7 +8,7 @@ import { install as physics } from "@/battle/physics";
 import { install as render } from "@/battle/render";
 import { install as squad } from "@/battle/squad";
 
-/** Ground row of the staged worlds (the old engine's BASE_ROW). */
+/** Ground row of the staged worlds. */
 export const GROUND = 148;
 export const GROUND_Y = GROUND * 8;
 

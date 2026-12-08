@@ -4,7 +4,7 @@
  *
  * - **Ground** (non-structural solid cells): a piece of at most `smallPiece` cells that reaches neither the world's
  *   floor, an unbreakable cell nor the edge of the stored land has been cut off, and crumbles: its cells fall as
- *   loose cells, as the old engine's `cutOff` did. Bigger pieces count as anchored. Fills that prove a cell anchored
+ *   loose cells. Bigger pieces count as anchored. Fills that prove a cell anchored
  *   leave a proof on it, so the next fill from the same blast stops as soon as it touches one.
  * - **Structures** (cells flagged structural: buildings, bridges, towers): the whole connected structure is
  *   gathered with its load (the cells' weight) and its supports (ground it rests on, each verified by a ground fill).
@@ -32,7 +32,7 @@ export interface StructureConfig {
   maxContacts: number;
   /** Scales every support's strength: lower makes buildings give way sooner. */
   loadFactor: number;
-  /** Falling chunks: gravity (px/s², the old game's 620) and top speed (px/s). */
+  /** Falling chunks: gravity (px/s²) and top speed (px/s). */
   gravity: number;
   maxFallSpeed: number;
   /** Rows a landing chunk crushes into debris each time it comes to rest. */

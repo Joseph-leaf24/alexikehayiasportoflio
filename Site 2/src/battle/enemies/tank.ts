@@ -1,5 +1,5 @@
 /**
- * The tank (`updateArmour`, game.ts:4202-4446, the `lighttank` and `medtank`; `drawLightTank`, art.ts:2379-2391): it
+ * The tank (light and medium): it
  * rolls in, stops at range, rakes the squad with its coaxial MG and lobs a cannon shell every few seconds, its turret
  * training on the target. Below half health its hull smokes; destroyed, it leaves a burning wreck. From level 4,
  * three in ten are the medium tank: tougher, faster-firing, flatter shells, in a darker hull.
@@ -19,14 +19,14 @@ import { scratch } from "./state";
 import { wheelPose } from "./jeep";
 import { advanceX, leaveWreck, scanFor } from "./vehicle";
 
-/** The old cannon shell's fall (`SHOT_GRAV[CANNON]`). */
+/** The cannon shell's gravity. */
 const SHELL_GRAVITY = 300;
 const RANGE = 260;
 
 interface TankSpec {
   stop: number;
   shell: number;
-  /** The cannon's interval, before the old 1.3× clock. */
+  /** The cannon's interval, before the 1.3× clock. */
   reload: number;
   /** Pose offset into the art set: 0 the light tank, the second half the medium. */
   hull: number;
@@ -45,7 +45,7 @@ export const TANK_SHELL: ProjectileDef = {
   look: { colors: [0xffe27aff, 0x3a3f4fff], size: 2 },
 };
 
-/** The coaxial MG: the old 6-shot bursts on its 1.4× clock. */
+/** The coaxial MG: 6-shot bursts on a 1.4× clock. */
 export const TANK_MG: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Tank MG",
@@ -60,7 +60,7 @@ export const TANK_MG: WeaponDef = {
   muzzleY: -15,
 };
 
-/** The turret's angle at the target, facing right (negative is up), as the old `aimA` from 18 px up. */
+/** The turret's angle at the target, facing right (negative is up), measured from 18 px up. */
 function aimAngle(game: BattleGame, i: number, tgt: number): number {
   const { pos } = game.core;
   const j = indexOf(tgt);

@@ -2,37 +2,37 @@
  * Portfolio content: every specialization's projects. `image` is the card cover and
  * `images` the project-page gallery; all are real screenshots from the projects.
  */
-import sdgImg from "@/assets/SDG-Indicators.png";
-import ikeaImg from "@/assets/Ikea-Card-Skimming.png";
-import cv1_accuracyCurves from "@/assets/Accuracy-Curves-Occupied-Unoccupied-Classrooms.png";
-import cv1_lossCurves from "@/assets/Loss--Curves-Occupied-Unoccupied-Classrooms.png";
-import cv1_modelAccuracy from "@/assets/Model-Accuracy-Occupied-Unoccupied-Classrooms.png";
-import cv1_modelXAI from "@/assets/XAI-Empty-Classroom.png";
+import sdgImg from "@/assets/SDG-Indicators.webp";
+import ikeaImg from "@/assets/Ikea-Card-Skimming.webp";
+import cv1_accuracyCurves from "@/assets/Accuracy-Curves-Occupied-Unoccupied-Classrooms.webp";
+import cv1_lossCurves from "@/assets/Loss--Curves-Occupied-Unoccupied-Classrooms.webp";
+import cv1_modelAccuracy from "@/assets/Model-Accuracy-Occupied-Unoccupied-Classrooms.webp";
+import cv1_modelXAI from "@/assets/XAI-Empty-Classroom.webp";
 
-import computerVisionImg_root from "@/assets/CV-Roots-Output-2.png";
-import computerVisionImg_root_1 from "@/assets/CV-Roots-Output-1.png";
-import computerVisionImg_root_2 from "@/assets/CV-Roots-Output-3.png";
-import computerVisionImg_root_3 from "@/assets/Robotics-Innoculation.gif";
+import computerVisionImg_root from "@/assets/CV-Roots-Output-2.webp";
+import computerVisionImg_root_1 from "@/assets/CV-Roots-Output-1.webp";
+import computerVisionImg_root_2 from "@/assets/CV-Roots-Output-3.webp";
+import computerVisionImg_root_3 from "@/assets/Robotics-Innoculation.webp";
 
-import machineLearningImg_1 from "@/assets/ML-ANWB-Application.png";
-import machineLearningImg_2 from "@/assets/ML-ANWB-Model-Conf-Matrix.png";
-import machineLearningImg_3 from "@/assets/ML-ANWB-Model-Learning-Curves.png";
+import machineLearningImg_1 from "@/assets/ML-ANWB-Application.webp";
+import machineLearningImg_2 from "@/assets/ML-ANWB-Model-Conf-Matrix.webp";
+import machineLearningImg_3 from "@/assets/ML-ANWB-Model-Learning-Curves.webp";
 
-import nlpImg_1 from "@/assets/NLP_Main_Page.png";
-import nlpImg_2 from "@/assets/NPL_Results_Page.png";
+import nlpImg_1 from "@/assets/NLP_Main_Page.webp";
+import nlpImg_2 from "@/assets/NPL_Results_Page.webp";
 
-import coreImg_dashboard from "@/assets/CORE-Dashboard.png";
-import coreImg_langgraph from "@/assets/CORE-LangGraph-Flowchart.png";
-import coreImg_performance from "@/assets/CORE-Performance-Iterations.png";
-import coreImg_langsmith from "@/assets/CORE-LangSmith-Costs.png";
+import coreImg_dashboard from "@/assets/CORE-Dashboard.webp";
+import coreImg_langgraph from "@/assets/CORE-LangGraph-Flowchart.webp";
+import coreImg_performance from "@/assets/CORE-Performance-Iterations.webp";
+import coreImg_langsmith from "@/assets/CORE-LangSmith-Costs.webp";
 
-import researchImg_1 from "@/assets/Chatbots-Scientific-Research.png";
+import researchImg_1 from "@/assets/Chatbots-Scientific-Research.webp";
 
-import mlops_thumbnail from "@/assets/mlops_thumbnail.png";
-import mlopsImg_1 from "@/assets/Azure Architecutre Diagram CV1.png";
-import mlopsImg_2 from "@/assets/CLI Training Working.png";
-import mlopsImg_3 from "@/assets/MLOps-Learning-Curves.png";
-import mlopsImg_4 from "@/assets/Airflow.png";
+import mlops_thumbnail from "@/assets/mlops_thumbnail.webp";
+import mlopsImg_1 from "@/assets/Azure Architecutre Diagram CV1.webp";
+import mlopsImg_2 from "@/assets/CLI Training Working.webp";
+import mlopsImg_3 from "@/assets/MLOps-Learning-Curves.webp";
+import mlopsImg_4 from "@/assets/Airflow.webp";
 
 import { ProjectData } from "@/types/project";
 

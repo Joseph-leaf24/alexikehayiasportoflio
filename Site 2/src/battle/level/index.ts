@@ -1,8 +1,8 @@
 /**
  * The level feature: deals the first level's theme (each biome after it follows the climate, `climate.ts`), fills
- * terrain columns from the old generator, registers every theme's
+ * terrain columns from the generator, registers every theme's
  * backdrop and uniforms, shows the backdrop of the biome the camera is in (fading over the last one at a biome
- * border, as the old scene did) with its light and weather (`weather.ts`), makes the props burn, smoke and spray
+ * border) with its light and weather (`weather.ts`), makes the props burn, smoke and spray
  * (`ambient.ts`), puts life in the backdrop (its railway's trains and the war in the distance, `distant.ts`), and
  * makes sure the ground exists before anything spawns on it.
  *
@@ -10,7 +10,7 @@
  */
 import { BASE_ROW } from "@/battle/level/blocks";
 import { resource, TILE } from "@/engine";
-import { backdropArt, registerBackdropArt, registerTroopArt } from "../art";
+import { backdropArt, registerBackdropArt, registerTroopArt, warmBackdrop } from "../art";
 import type { BattleGame } from "../game/BattleGame";
 import type { BackdropLayer } from "../render/sky";
 import { ambientSystem, registerAmbientEffects } from "./ambient";
@@ -21,8 +21,15 @@ import { propsPass } from "./props";
 import { installTraffic } from "./traffic";
 import { installAirport } from "./airport";
 import { installMines } from "./mines";
+import { installDams } from "./dams";
+import { installWildlife } from "./wildlife";
+import { installStorms } from "./storms";
+import { installNight } from "./night";
+import { installFront } from "./front";
+import { installUnderground } from "./underground";
+import { installDirector } from "./director";
 import { THEMES, ROTATION, themeDeck, variant, type Backdrop, type Theme } from "./themes";
-import { climateAt, nextBiome } from "./climate";
+import { climateAt, nextBiome, RECENT_LANDS } from "./climate";
 import { installWeather, skyLook } from "./weather";
 
 export { LevelSource } from "./generator";
@@ -41,7 +48,7 @@ declare module "../game/options" {
 /** The level's layout, for features that place things by it (`game.world.res(LEVEL)`). */
 export const LEVEL = resource<LevelSource>("level");
 
-/** The old scene's backdrop layers, far to near: parallax factor, and how far below the horizon each stands. */
+/** The backdrop layers, far to near: parallax factor, and how far below the horizon each stands. */
 const LAYERS = [
   { layer: "peaks", factor: 0.04, lift: 6 },
   { layer: "far", factor: 0.08, lift: 20 },
@@ -74,16 +81,18 @@ export function install(game: BattleGame): void {
   const rand = () => game.rng.level.next();
   const deck = themeDeck(rand);
   const key = game.options.feature.level?.theme;
-  // As in the old game: every level, and every biome border inside one, is a random variant of a dealt theme
+  // Every level, and every biome border inside one, is a random variant of a dealt theme
   const theme = variant(key ? THEMES[key] : deck(), rand);
   const level = game.world.setRes(LEVEL, new LevelSource(theme, game.options.seed));
   // Past the first, each biome is the land nearest the climate at its border (`climate.ts`), not the deck's next
   const recent: string[] = [];
+  const counts: Record<string, number> = { [theme.key]: 1 };
   level.old.pickTheme = (cur) => {
     const col = level.old.next;
-    const key = nextBiome(level.old.seed, col, cur.key, recent, ROTATION);
+    const key = nextBiome(level.old.seed, col, cur.key, recent, ROTATION, counts);
+    counts[key] = (counts[key] ?? 0) + 1;
     recent.push(key);
-    if (recent.length > 6) recent.shift();
+    if (recent.length > RECENT_LANDS) recent.shift();
     return variant(THEMES[key], rand, climateAt(level.old.seed, col)[1]);
   };
   game.level.generate = levelGenerator(level, () => game.origin.cols);
@@ -99,6 +108,13 @@ export function install(game: BattleGame): void {
   installTraffic(game, level);
   installAirport(game, level);
   installMines(game, level);
+  installDams(game, level);
+  installWildlife(game, level);
+  installStorms(game, level);
+  installNight(game, level);
+  installFront(game, level);
+  installUnderground(game, level);
+  installDirector(game);
   installDistant(game, () => level.biome.distant);
   registerAmbientEffects(game.content);
   game.world.addSystem(ambientSystem(game, level));
@@ -114,5 +130,18 @@ export function install(game: BattleGame): void {
   });
   game.world.events.on("levelStart", () => {
     game.terrain.ensure(Math.ceil((game.camera.right + 600) / TILE));
+  });
+  // The land past the next border, its backdrop painted in idle time while the border is still a way off
+  let warmed = "";
+  game.world.addSystem({
+    name: "level.warm",
+    phase: "late",
+    every: 30,
+    run() {
+      const next = level.old.borders[0]?.theme.backdrop;
+      if (!next || next === warmed) return;
+      warmed = next;
+      warmBackdrop(game, next);
+    },
   });
 }

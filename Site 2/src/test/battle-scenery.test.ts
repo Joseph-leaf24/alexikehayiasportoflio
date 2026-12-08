@@ -104,7 +104,7 @@ function placed(g: BattleGame, s: SpriteList, id: string): number[][] {
 const runs = (g: BattleGame, s: SpriteList, id: string) => placed(g, s, id).map(([x, y, pose]) => [x, y, pose + 1]);
 
 describe("battle props", () => {
-  it("draw the old generator's sprite props in view: lit in front of the blocks, in shadow behind them", () => {
+  it("draw the generator's sprite props in view: lit in front of the blocks, in shadow behind them", () => {
     const { g, src, off, draw } = propsAt("city", 3, "sprite");
     const s = draw();
     const asset = (p: Prop) => (p.kind === "sprite" ? g.art.index(assetArt(p.id)) : 0);
@@ -200,7 +200,7 @@ describe("battle props", () => {
     expect(runs(l.g, l.draw(), "strip.lamp")).toContainEqual([l.x - 1, l.p.y, 4]);
   });
 
-  it("draw a traffic light in the old one's state through its cycle, and streetlights lit only after dusk", () => {
+  it("draw a traffic light in the generator's state through its cycle, and streetlights lit only after dusk", () => {
     const { g, p, x, draw } = propsAt("city", 1, "stoplight");
     const states = new Set<number>();
     // 15 s in half-second hops: past one 14 s cycle, so the short amber shows too
@@ -230,7 +230,7 @@ describe("battle props", () => {
     expect(lamp("strip.streetlamp.off")).toEqual([]);
   });
 
-  it("turn a radar's dish as the old one did, and nod a derrick's pumpjack beside its tower", () => {
+  it("turn a radar's dish as the generator does, and nod a derrick's pumpjack beside its tower", () => {
     const r = propsAt("snow", 6, "radar");
     const d = propsAt("desert", 6, "derrick");
     const widths = new Set<number>();
@@ -315,7 +315,7 @@ describe("battle props", () => {
     ]);
   });
 
-  it("draw every sign the old generator places, each a shape registered at install", () => {
+  it("draw every sign the generator places, each a shape registered at install", () => {
     let signs = 0;
     for (const theme of Object.keys(THEMES)) {
       const g = sky(theme, 2);

@@ -25,7 +25,7 @@ const structural = (t: Terrain, c: number, r: number) =>
   t.get(c, r) !== M.AIR && (t.flags[t.index(c, r)] & F_STRUCTURAL) !== 0;
 
 /**
- * One cell of each structure in the stored window that rests on something. Pieces the old art left touching nothing
+ * One cell of each structure in the stored window that rests on something. Pieces left touching nothing
  * at all (a shelled ruin's slab between two shell holes) are debris, and fall at their first check.
  */
 function standing(t: Terrain): [number, number][] {
@@ -73,7 +73,7 @@ function settle(g: BattleGame): number {
 }
 
 describe("battle level generator", () => {
-  it("copies the old generator's cells at their true columns, adding only door leaves, beams and joints", () => {
+  it("copies the generator's cells at their true columns, adding only door leaves, beams and joints", () => {
     const added = new Map<number, number>();
     for (const [theme, seed] of [
       ["jungle", 1],
@@ -85,7 +85,7 @@ describe("battle level generator", () => {
     ] as const) {
       const g = new BattleGame({ seed, feature: { level: { theme } } });
       const t = g.terrain;
-      // Generate past a ring, so the window has recycled and the old ring has wrapped
+      // Generate past a ring, so the window has recycled and the ring has wrapped
       t.ensure(t.endCol + 700);
       const L = g.world.res(LEVEL).old;
       const off = g.origin.cols;
@@ -102,7 +102,7 @@ describe("battle level generator", () => {
           expect([theme, c, r, want, got, ok]).toEqual([theme, c, r, want, got, true]);
           added.set(got, (added.get(got) ?? 0) + 1);
         }
-      // What the old generator placed stays within its ring, so the list can't grow without end
+      // What the generator placed stays within its ring, so the list can't grow without end
       const spawns = g.world.res(LEVEL).spawns;
       expect(spawns.length).toBeGreaterThan(0);
       expect(spawns.every((s) => s.x >= L.start * TILE)).toBe(true);

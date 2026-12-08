@@ -1,12 +1,12 @@
 /**
  * The material table. Ids 0–91 are the level generator's block kinds (`battle/level/blocks.ts`) with the same ids, hit
- * points, solidity and looseness, so ported levels and art match; 92+ are new (acid, rubble).
+ * points, solidity and looseness, so levels and art match; 92+ are acid and rubble.
  *
  * Each property is also a flat typed array of 256 entries indexed by material id, for the hot loops: any byte read
  * from a grid indexes safely, and unknown ids behave as air.
  */
 
-/* Old engine block kinds, same ids. */
+/* Level generator block kinds, same ids. */
 export const AIR = 0;
 export const GRASS = 1;
 export const DIRT = 2;
@@ -99,7 +99,7 @@ export const ROOTS = 88;
 export const TUFF = 89;
 export const DIAMOND = 90;
 export const REINFORCED = 91;
-/** The old engine's kind count. */
+/** The count of level generator block kinds. */
 export const OLD_KINDS = 92;
 
 /* New materials. */
@@ -172,7 +172,7 @@ const build = (density: number, strength: number, rubble = 0): Spec => ({
 });
 const foliage: Spec = { soft: true, density: 2, strength: 5, ...fuel(18, AIR) };
 
-/** [name, debris colour, behaviour] per id. Colours are the old engine's `DEBRIS_COLOR`. */
+/** [name, debris colour, behaviour] per id. Colours match the level generator's debris colours. */
 const TABLE: [string, number, Spec][] = [
   ["air", 0x000000, { density: 0, strength: 0 }],
   ["grass", 0x5bbf3a, soil()],
@@ -271,7 +271,7 @@ const TABLE: [string, number, Spec][] = [
   ["beam", 0x7a7e88, build(4, 60)],
 ];
 
-/* The old engine's own tables, copied verbatim so ids keep their behaviour. */
+/* Solidity and looseness of the level generator's block kinds, so ids keep their behaviour. */
 const OLD_NON_SOLID = [AIR, LEAF, TRUNK, LAVA, PINE, VINE, WATER, BAMBOO, LADDER, FENCE, RAIL, REDLEAF, PINKLEAF];
 // prettier-ignore
 const OLD_TILE_HP = [

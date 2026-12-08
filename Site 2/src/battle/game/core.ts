@@ -44,6 +44,11 @@ export class Timers {
     this.fns.splice(k, 0, fn);
   }
 
+  /** How many calls are waiting. */
+  get pending(): number {
+    return this.due.length;
+  }
+
   /** Run everything due by `now`; calls scheduled meanwhile for now or earlier run in the same pass. */
   run(game: BattleGame, now: number): void {
     let n = 0;

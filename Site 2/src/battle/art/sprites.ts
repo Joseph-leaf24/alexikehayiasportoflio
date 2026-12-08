@@ -211,8 +211,21 @@ export const rgb = (hex: string): [number, number, number] => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
+/** Mixes already worked out: painting shades the same few palette colours pixel after pixel. */
+const mixed = new Map<string, string>();
+
 /** Mix two "#rrggbb" colours into one: t = 0 gives a, 1 gives b. */
 export function mix(a: string, b: string, t: number) {
+  const key = a + b + t;
+  let out = mixed.get(key);
+  if (out === undefined) {
+    if (mixed.size > 8192) mixed.clear();
+    mixed.set(key, (out = mixOf(a, b, t)));
+  }
+  return out;
+}
+
+function mixOf(a: string, b: string, t: number) {
   const x = rgb(a);
   const y = rgb(b);
   return (
@@ -228,11 +241,12 @@ export function mix(a: string, b: string, t: number) {
 }
 
 /**
- * How the scene's canvases are drawn. On the GPU by default; the wallpaper draws them in software
- * (`willReadFrequently`), which costs less for a canvas this small drawn in thousands of little
- * pieces: the GPU then only gets the finished frame, not every piece of it.
+ * How the art's canvases are painted: in software (`willReadFrequently`). Art is thousands of one-pixel rects and a
+ * few read-backs (the detail passes), which a GPU canvas does several times slower (a backdrop about 25 ms against 7,
+ * a troop look 25 against 17, measured in Chrome): mid-battle, when a new land's art is first drawn, that's a stutter.
+ * The atlas then gets each finished canvas once.
  */
-export const canvasOptions: CanvasRenderingContext2DSettings = {};
+export const canvasOptions: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 /** A canvas with image smoothing off, and its 2D context. */
 export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -1837,7 +1851,6 @@ export function makeBackdrop(kind: Backdrop): BackdropArt {
   backdropDetail(far, 0.8);
   backdropDetail(mid, 1);
   backdropDetail(near, 1);
-  backdropDetail(front, 1);
   return { peaks, far, mid, near, front, top };
 }
 
@@ -2185,28 +2198,45 @@ export function makeTroops(look: Backdrop) {
       ? { A: "#8a2a14", a: "#c84a24", d: "#3a0a06", E: "#ffe27a" }
       : { A: "#4a2a6a", a: "#8a5aaa", d: "#1e0e2e", E: "#8aff6a" };
   const dogPal: Pal = { D: "#8a6a40", d: "#3a2a1c", E: "#e8d8b0", N: "#1a1418", c: "#c8302a" };
-  return {
-    mook: LEGS.map((legs) => both(bodyMap(HEADS[8], gun(0), legs))),
-    rocket: LEGS.map((legs) => both(bodyMap(HEADS[8], gun(3), legs))),
-    flamer: LEGS.map((legs) => both(bodyMap(HEADS[8], gun(5), legs))),
-    grenadier: LEGS.map((legs) => both(bodyMap(HEADS[8], gun(6), legs))),
-    shield: LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], PISTOL, legs), 10, 2, SHIELD_PLATE))),
-    sniper: [both(bodyMap(HEADS[9], gun(4), LEGS[0]))],
-    heavy: [0, 1].map((k) => both(HEAVY(k))),
-    mortar: both(MORTAR),
-    mg: both(MG),
-    turret: both(TURRET, turretPal),
-    crawler: CRAWLER.map((rows) => both(rows, bug)),
-    dog: DOG.map((rows) => both(rows, dogPal)),
-    jetpacker: LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], gun(0), legs), 0, 6, JETPACK))),
-    minigunner: [0, 1].map((k) => both(overlay(HEAVY(k), 12, 7, ["WWWWWW", "wwwwww", "WWWWWW", "..ZZ"]))),
-    officer: LEGS.map((legs) => both(bodyMap(OFFICER_HEAD, PISTOL, legs))),
-    dynamiter: LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], DYNAMITE, legs), 3, 10, ["DDDDD"]))),
-    rusher: LEGS.map((legs) => both(bodyMap(BANDANA, MACHETE, legs))),
-    engineer: LEGS.map((legs) => both(overlay(bodyMap(HARDHAT, PISTOL, legs), 3, 10, ["ZZZZZ"]))),
-    laser: LEGS.map((legs) => both(bodyMap(HEADS[8], LASER_GUN, legs))),
-    exosuit: [0, 1].map((k) => both(overlay(HEAVY(k), 2, 4, ["JJJJ", "RRRJ"]), exoPal)),
-  };
+  // Each kind is painted the first time it's asked for: a new look's first trooper then costs a set, not all twenty
+  return lazily({
+    mook: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(0), legs))),
+    rocket: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(3), legs))),
+    flamer: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(5), legs))),
+    grenadier: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(6), legs))),
+    shield: () => LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], PISTOL, legs), 10, 2, SHIELD_PLATE))),
+    sniper: () => [both(bodyMap(HEADS[9], gun(4), LEGS[0]))],
+    heavy: () => [0, 1].map((k) => both(HEAVY(k))),
+    mortar: () => both(MORTAR),
+    mg: () => both(MG),
+    turret: () => both(TURRET, turretPal),
+    crawler: () => CRAWLER.map((rows) => both(rows, bug)),
+    dog: () => DOG.map((rows) => both(rows, dogPal)),
+    jetpacker: () => LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], gun(0), legs), 0, 6, JETPACK))),
+    minigunner: () => [0, 1].map((k) => both(overlay(HEAVY(k), 12, 7, ["WWWWWW", "wwwwww", "WWWWWW", "..ZZ"]))),
+    officer: () => LEGS.map((legs) => both(bodyMap(OFFICER_HEAD, PISTOL, legs))),
+    dynamiter: () => LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], DYNAMITE, legs), 3, 10, ["DDDDD"]))),
+    rusher: () => LEGS.map((legs) => both(bodyMap(BANDANA, MACHETE, legs))),
+    engineer: () => LEGS.map((legs) => both(overlay(bodyMap(HARDHAT, PISTOL, legs), 3, 10, ["ZZZZZ"]))),
+    laser: () => LEGS.map((legs) => both(bodyMap(HEADS[8], LASER_GUN, legs))),
+    exosuit: () => [0, 1].map((k) => both(overlay(HEAVY(k), 2, 4, ["JJJJ", "RRRJ"]), exoPal)),
+  });
+}
+
+/** An object whose every value is worked out from its function the first time it's read, then kept. */
+function lazily<T extends Record<string, () => unknown>>(make: T): { readonly [K in keyof T]: ReturnType<T[K]> } {
+  const out = {} as { [K in keyof T]: ReturnType<T[K]> };
+  for (const key of Object.keys(make) as (keyof T)[])
+    Object.defineProperty(out, key, {
+      enumerable: true,
+      get() {
+        const value = make[key]() as ReturnType<T[typeof key]>;
+        Object.defineProperty(out, key, { value, enumerable: true });
+        return value;
+      },
+      configurable: true,
+    });
+  return out;
 }
 
 /** Barrels, the fuel tank, ammo crates and alien egg pods. */

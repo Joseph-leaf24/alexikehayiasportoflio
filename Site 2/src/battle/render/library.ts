@@ -1,5 +1,5 @@
 /**
- * The shared effect library: fireballs, smoke, sparks, dust, splashes and casings, in the old engine's palettes.
+ * The shared effect library: fireballs, smoke, sparks, dust, splashes and casings.
  * Content refers to them by id ("blast.fire"); a feature adds its own effects the same way, under its own prefix.
  */
 import { PARTICLE_ADDITIVE, PARTICLE_EMISSIVE } from "@/engine";

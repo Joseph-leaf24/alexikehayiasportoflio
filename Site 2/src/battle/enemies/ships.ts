@@ -1,5 +1,5 @@
 /**
- * Warships (the old `updateBattleship`, game.ts:5504-5560, and its death chain, game.ts:5877-5885): they float at
+ * Warships: they float at
  * the waterline of the level's seas and harbours, rocking a little, and sail slowly back and forth from bank to bank,
  * keeping to the part of the sea in view. The missile submarine cruises submerged, then surfaces to ripple off homing
  * missiles and dives again. The battleship shells the squad with salvos from its turrets, rakes the
@@ -9,7 +9,7 @@
  *
  * Ships aren't moved by locomotion (their motor is taken off): their own machine sets where they are.
  */
-import { BODY_GROUNDED, indexOf, materials as M, resource, TILE } from "@/engine";
+import { BODY_GROUNDED, hash2, indexOf, materials as M, resource, TILE } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import { machine } from "../game/core";
 import { UNIT_HIDDEN } from "../game/components";
@@ -180,7 +180,8 @@ function deckOf(game: BattleGame, id: number): Deck {
   let d = m.get(id);
   if (!d) {
     for (const k of m.keys()) if (!game.world.alive(k)) m.delete(k);
-    d = { jet: "", rolled: -99, phase: game.rng.fx.next() * RECOVERY };
+    // Its phase from its id, not a random draw: the draw pass may be first to ask for the deck
+    d = { jet: "", rolled: -99, phase: hash2(id, 0x5d) * RECOVERY };
     m.set(id, d);
   }
   return d;
@@ -535,10 +536,12 @@ export const SUBMARINE = shipDef(
   subPose
 );
 
-/** A level's ship spawn: at its sea's waterline, or nothing where it finds none. */
+/** A level's ship spawn: at its sea's waterline, on open water clear of piers over the whole hull, or nothing. */
 export function placeShip(game: BattleGame, def: string, x: number, y: number): number {
   const wl = waterline(game, x, y);
   if (Number.isNaN(wl)) return 0;
+  const hw = game.content.units.get(game.content.units.index(def))?.hw ?? 40;
+  if (game.terrain.overlapsSolid(x, wl - 1, hw, 16)) return 0;
   const id = game.spawn(def, x, wl, { facing: -1, force: true });
   if (id) {
     game.world.remove(id, game.c.motor);

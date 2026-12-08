@@ -1,5 +1,5 @@
 /**
- * The grenadier (`enemyFire`'s grenadier branch, game.ts:4096-4110): it lobs a grenade every 2.6 s or so from up to
+ * The grenadier: it lobs a grenade every 2.6 s or so from up to
  * 210 px, over cover, landing within 12 px of its target.
  */
 import type { BattleGame } from "../game/BattleGame";

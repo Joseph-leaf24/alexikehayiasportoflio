@@ -25,7 +25,7 @@ function knockOut(t: Terrain, c0: number, r0: number, w: number, h: number) {
 }
 
 describe("cut-off ground", () => {
-  it("a small piece left floating crumbles and falls, as in the old engine", () => {
+  it("a small piece left floating crumbles and falls", () => {
     const t = flatWorld();
     // A rock ledge on a cliff, then the cliff under and beside it is blasted away
     fill(t, 60, GROUND - 20, 8, 20, STONE);

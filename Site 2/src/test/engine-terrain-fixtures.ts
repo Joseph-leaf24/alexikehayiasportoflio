@@ -3,7 +3,7 @@ import { Terrain, type TerrainOptions } from "@/engine/terrain/grid";
 import { F_STRUCTURAL, MASK, RING, ROWS } from "@/engine/terrain/constants";
 import { BEDROCK, CONCRETE, DIRT, STONE } from "@/engine/terrain/materials";
 
-/** Ground row of the test worlds (the old engine's BASE_ROW). */
+/** Ground row of the test worlds. */
 export const GROUND = 148;
 
 /** Flat ground from `ground` down: 4 rows of dirt, stone below, bedrock on the bottom row. */

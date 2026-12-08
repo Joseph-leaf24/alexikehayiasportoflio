@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from "react";
+import { useRef } from "react";
 import { ArrowUpRight } from "lucide-react";
 import type { Project } from "@/types/project";
 import { projectPath } from "@/data/profile";
@@ -10,6 +10,7 @@ import Corners from "@/components/fx/Corners";
 import DepthImage from "@/components/fx/DepthImage";
 import { domainsFor } from "@/data/domains";
 import { pad } from "@/lib/utils";
+import { usePointerTilt } from "@/lib/tilt";
 
 interface ProjectCardProps {
   project: Project;
@@ -27,31 +28,27 @@ const ProjectCard = ({ project, category, index }: ProjectCardProps) => {
   const ref = useRef<HTMLElement>(null);
   const { title, description, image, tags, tools, concepts } = project;
 
-  const onMove = (e: PointerEvent<HTMLElement>) => {
-    const el = ref.current;
-    if (!el || e.pointerType !== "mouse") return;
-    const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width;
-    const y = (e.clientY - r.top) / r.height;
-    el.style.setProperty("--rx", `${(0.5 - y) * 7}deg`);
-    el.style.setProperty("--ry", `${(x - 0.5) * 9}deg`);
-    el.style.setProperty("--mx", `${x * 100}%`);
-    el.style.setProperty("--my", `${y * 100}%`);
-  };
-  const onLeave = () => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.setProperty("--rx", "0deg");
-    el.style.setProperty("--ry", "0deg");
-  };
+  const tilt = usePointerTilt(
+    ref,
+    (el, x, y) => {
+      el.style.setProperty("--rx", `${(0.5 - y) * 7}deg`);
+      el.style.setProperty("--ry", `${(x - 0.5) * 9}deg`);
+      el.style.setProperty("--mx", `${x * 100}%`);
+      el.style.setProperty("--my", `${y * 100}%`);
+    },
+    (el) => {
+      el.style.setProperty("--rx", "0deg");
+      el.style.setProperty("--ry", "0deg");
+    }
+  );
 
   return (
     <Reveal delay={index * 110} className="card-wrap">
       <article
         ref={ref}
         className="project-card hc"
-        onPointerMove={onMove}
-        onPointerLeave={onLeave}
+        onPointerMove={tilt.onPointerMove}
+        onPointerLeave={tilt.onPointerLeave}
         onPointerEnter={() => triggerPulse()}
         data-scramble-host=""
       >

@@ -26,6 +26,7 @@ import {
 } from "../art/giants";
 import { lobAt } from "../physics/weapons";
 import { LAYER } from "../render/layers";
+import { airY } from "./schedule";
 import { scratch } from "./state";
 import { TANK_MG } from "./tank";
 import { leaveWreck, scanFor } from "./vehicle";
@@ -309,7 +310,7 @@ export function spawnBehemoth(game: BattleGame, x: number): number {
 
 /** An airship at x, high over the view, or 0. */
 export function spawnAirship(game: BattleGame, x: number): number {
-  const id = game.spawn("regime.airship", x, game.camera.top + 74, { facing: -1, force: true });
+  const id = game.spawn("regime.airship", x, airY(game, x, game.camera.top + 74), { facing: -1, force: true });
   if (id) {
     game.world.remove(id, game.c.motor);
     scratch(game, id).y = game.core.pos.y[indexOf(id)];

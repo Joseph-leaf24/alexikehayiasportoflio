@@ -13,13 +13,16 @@ export type TilePainter = (atlas: AtlasBuilder, tiles: Int32Array) => void;
 const NONE = new Int32Array(0);
 
 export class ArtBook {
-  /** Set by the art feature: the old engine's block painter, cut into 8×8 tiles. */
+  /** Set by the art feature: the block painter, cut into 8×8 tiles. */
   tilePainter: TilePainter | null = null;
   private atlas: AtlasBuilder | null = null;
   private frames: Int32Array[] = [];
   private facings = new Uint8Array(0);
   /** Sets that failed to paint, so a broken painter is reported once and then drawn as nothing. */
   private failed = new Uint8Array(0);
+  /** Sets to paint ahead of their first use (`warm`), and whether an idle callback is waiting to. */
+  private queue: number[] = [];
+  private idle = false;
 
   constructor(private readonly registry: ReadonlyRegistry<ArtDef>) {}
 
@@ -37,6 +40,39 @@ export class ArtBook {
   detach(): void {
     this.atlas = null;
     this.frames = [];
+    this.queue.length = 0;
+  }
+
+  /**
+   * Paint these sets ahead of their first use, a set at a time in the browser's idle time between frames: art for
+   * what's coming (the next land's backdrop), so it isn't painted mid-frame the moment it comes into view. Without
+   * idle callbacks (or headless) it does nothing, and the sets are painted on first use as ever.
+   */
+  warm(ids: readonly string[]): void {
+    if (this.atlas === null || typeof requestIdleCallback !== "function") return;
+    for (const id of ids) {
+      const k = this.registry.index(id);
+      if (this.unpainted(k) && !this.queue.includes(k)) this.queue.push(k);
+    }
+    this.schedule();
+  }
+
+  private unpainted(k: number): boolean {
+    return k > 0 && k < this.frames.length && this.frames[k].length === 0 && !this.failed[k];
+  }
+
+  private schedule(): void {
+    if (this.idle || this.queue.length === 0) return;
+    this.idle = true;
+    requestIdleCallback(
+      () => {
+        this.idle = false;
+        const k = this.queue.shift()!;
+        if (this.atlas !== null && this.unpainted(k)) this.paint(k);
+        this.schedule();
+      },
+      { timeout: 4000 }
+    );
   }
 
   /** The art index for an id (0 when unknown). */
@@ -94,7 +130,7 @@ export class ArtBook {
   }
 }
 
-/** Cut a sheet of `TILE`-sized blocks (column = material, row = variant, as the old `makeAtlas`) into tiles. */
+/** Cut a sheet of `TILE`-sized blocks (column = material, row = variant) into tiles. */
 export function tilesFromSheet(
   atlas: AtlasBuilder,
   tiles: Int32Array,

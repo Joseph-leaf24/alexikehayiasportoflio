@@ -6,10 +6,10 @@ import * as M from "@/engine/terrain/materials";
 const { MATERIALS, OLD_KINDS, MATERIAL_COUNT } = M;
 
 describe("material table", () => {
-  it("keeps the old engine's 92 block kinds with the same ids", () => {
+  it("keeps the level's 92 block kinds with the same ids", () => {
     expect(OLD_KINDS).toBe(old.KINDS);
     expect(MATERIALS.length).toBe(MATERIAL_COUNT);
-    // Every block constant the old level exports has the same id here
+    // Every block constant the level exports has the same id here
     const oldIds = Object.entries(old).filter(
       ([k, v]) => /^[A-Z]+$/.test(k) && typeof v === "number" && v < old.KINDS && k !== "TILE" && k !== "ROWS"
     );
@@ -21,7 +21,7 @@ describe("material table", () => {
     }
   });
 
-  it("matches the old SOLID, TILE_HP and LOOSE tables id for id", () => {
+  it("matches the level's SOLID, TILE_HP and LOOSE tables id for id", () => {
     for (let k = 0; k < old.KINDS; k++) {
       expect(M.SOLID[k], `solid ${k}`).toBe(old.SOLID[k]);
       expect(M.HP[k], `hp ${k}`).toBe(old.TILE_HP[k]);
@@ -29,14 +29,14 @@ describe("material table", () => {
     }
   });
 
-  it("uses the old debris colours", () => {
+  it("uses the level's debris colours", () => {
     for (let k = 1; k < old.KINDS; k++) {
-      if (k === M.LAVA) continue; // the old table had no lava colour (lava never broke)
+      if (k === M.LAVA) continue; // the level's table has no lava colour (lava never broke)
       expect(M.DEBRIS[k], MATERIALS[k].name).toBe(parseInt(DEBRIS_COLOR[k].slice(1), 16));
     }
   });
 
-  it("adds acid and rubble after the old kinds", () => {
+  it("adds acid and rubble after the level's kinds", () => {
     expect(M.ACID).toBe(92);
     expect(M.RUBBLE).toBe(93);
     expect(MATERIALS[M.ACID]).toMatchObject({ liquid: true, solid: false, hp: 255 });

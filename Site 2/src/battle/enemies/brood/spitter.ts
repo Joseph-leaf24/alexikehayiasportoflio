@@ -3,7 +3,7 @@
  * 1 s); the glob bursts in a small digging blast and leaves acid on the ground that flows and eats (the engine's
  * `ACID` liquid). It drips acid as it walks; the glob glows and trails at night.
  */
-import { indexOf, materials, PARTICLE_EMISSIVE, TILE } from "@/engine";
+import { hash2, indexOf, materials, PARTICLE_EMISSIVE, TILE } from "@/engine";
 import { registerShapeArt } from "../../art";
 import type { BattleGame } from "../../game/BattleGame";
 import { machine } from "../../game/core";
@@ -95,6 +95,17 @@ function spill(game: BattleGame, x: number, y: number): void {
   }
 }
 
+const spitterAi = machine(infantryAi({ range: RANGE, push: 24, sight: false, grenades: false }));
+
+/** Its thinking, and acid dripping from its mouth as it walks: in the simulation, so drawing never changes it. */
+function spitterThink(game: BattleGame, id: number, i: number, dt: number): void {
+  spitterAi(game, id, i, dt);
+  if (game.core.vel.vx[i] !== 0 && hash2(i, game.world.time.tick) < 0.3) {
+    const f = game.c.unit.facing[i];
+    game.effect("brood.acid", game.core.pos.x[i] + f * 4, game.core.pos.y[i] - 10);
+  }
+}
+
 export const SPITTER: UnitDef = {
   name: "Spitter",
   hw: 4,
@@ -114,17 +125,12 @@ export const SPITTER: UnitDef = {
     return p === POSE_IDLE || p === POSE_JUMP ? 0 : p - 1;
   },
   weapon: "brood.spitter.glob",
-  ai: { think: machine(infantryAi({ range: RANGE, push: 24, sight: false, grenades: false })), every: 3 },
+  ai: { think: spitterThink, every: 3 },
   move: { speed: 24, jump: 190 },
   tags: TAG_INFANTRY,
   deathFx: "brood.splat",
   corpse: 0.8,
   draw(game, i, x, y, sink) {
-    // Acid dripping from its mouth as it walks; glowing at night
-    if (game.core.vel.vx[i] !== 0 && game.rng.fx.chance(0.06)) {
-      const f = game.c.unit.facing[i];
-      game.effect("brood.acid", x + f * 4, y - 10);
-    }
     if (game.sky.night > 0.3) sink.light(x + game.c.unit.facing[i] * 3, y - 6, 6, 0xb6ff3a, game.sky.night * 0.4);
   },
   onDeath(game, id) {

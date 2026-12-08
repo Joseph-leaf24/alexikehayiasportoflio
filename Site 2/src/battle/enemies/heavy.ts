@@ -1,6 +1,5 @@
 /**
- * The heavy: a big trooper who lumbers forward firing long bursts (the old `heavy`: range 170, `ADV` 18, patrol 9,
- * `enemyFire`'s default burst). It shrugs off the first hit of each burst of damage it takes.
+ * The heavy: a big trooper who lumbers forward firing long bursts (range 170, advance speed 18, patrol 9). It shrugs off the first hit of each burst of damage it takes.
  */
 import { indexOf } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";

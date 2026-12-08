@@ -22,10 +22,10 @@ import type { ArtFrame } from "../game/defs";
 import { tilesFromSheet } from "./ArtBook";
 import { addDetail } from "./detail";
 
-/** Poses in the old humanoid layout: idle, four running frames, jumping. */
+/** Poses: idle, four running frames, jumping. */
 export const HUMANOID_POSES = FRAMES.jump + 1;
 
-/** One player's frames with a weapon, [pose][facing] flattened, pivoted at the feet as the old scene drew them. */
+/** One player's frames with a weapon, [pose][facing] flattened, pivoted at the feet. */
 export function paintPlayer(id: number, color: string, weapon: number): ArtFrame[] {
   const out: ArtFrame[] = [];
   for (let f = 0; f < HUMANOID_POSES; f++) {
@@ -45,7 +45,7 @@ const troopsFor = (look: Backdrop) => {
   return t;
 };
 
-/** Kinds pivoted at their middle rather than at a soldier's feet (the old scene's `troopSprite` offsets). */
+/** Kinds pivoted at their middle rather than at a soldier's feet. */
 const CENTRED = new Set<TroopKind>(["turret", "crawler", "dog", "mg", "mortar"]);
 
 /** A troop kind in a theme's uniform, [pose][facing] flattened. */
@@ -63,7 +63,7 @@ export function paintTroop(look: Backdrop, kind: TroopKind): ArtFrame[] {
   return out;
 }
 
-/** Parachutes after the old scene's: a canopy in each player's colour, then an olive one for troops. */
+/** Parachutes: a canopy in each player's colour, then an olive one for troops. */
 export function paintChutes(colors: readonly string[]): ArtFrame[] {
   return [...colors, "#6a7048"].map((color) => {
     const [cv, c] = makeCanvas(19, 14);
@@ -77,7 +77,7 @@ export function paintChutes(colors: readonly string[]): ArtFrame[] {
     c.fillRect(1, 5, 1, 8);
     c.fillRect(17, 5, 1, 8);
     c.fillRect(9, 5, 1, 9);
-    // Pivot at the wearer's feet, as the old scene drew it 34 px above them
+    // Pivot at the wearer's feet, 34 px below the canopy's top
     return { canvas: cv, ox: 9, oy: 34 };
   });
 }
@@ -139,8 +139,8 @@ const NEAR_SKIRT = 360;
 let assets: ReturnType<typeof makeAssets> | null = null;
 
 /**
- * One of the old scene's props (`ASSETS`, outlined): lit, then in shadow for behind the blocks, each facing right
- * then left, pivoted at its foot as the old scene drew it.
+ * A scene prop (outlined): lit, then in shadow for behind the blocks, each facing right
+ * then left, pivoted at its foot.
  */
 export function paintAsset(id: string): ArtFrame[] {
   assets ??= makeAssets();
@@ -161,7 +161,7 @@ export function paintBackdrop(kind: Backdrop, layer: BackdropLayerName): ArtFram
   if (!art) return [];
   if (kind === "cave" && layer === "far") return [{ canvas: art, ox: 0, oy: 0 }];
   if (layer !== "near") return [{ canvas: art, ox: 0, oy: art.height }];
-  // The old scene stretched the near layer's bottom row down the screen; here it is painted on once
+  // The near layer's bottom row is painted down the skirt once
   const [c, ctx] = makeCanvas(art.width, art.height + NEAR_SKIRT);
   ctx.drawImage(art, 0, 0);
   ctx.drawImage(art, 0, art.height - 1, art.width, 1, 0, art.height, art.width, NEAR_SKIRT);
@@ -178,7 +178,7 @@ export function paintProp(name: PropName): ArtFrame[] {
 }
 
 /**
- * Materials the old painter has no block for, drawn as their nearest old kind. A beam gets no tile: what it holds up
+ * Materials with no block of their own, drawn as their nearest kind. A beam gets no tile: what it holds up
  * is drawn on legs, posts or a back wall, which show through it.
  */
 const STAND_IN: Record<number, number> = {
@@ -188,8 +188,7 @@ const STAND_IN: Record<number, number> = {
 };
 
 /**
- * The old `makeAtlas` block sheet cut into 8×8 tiles per material and variant. Water is drawn see-through, since
- * the old scene's depth-shaded sea isn't reproduced yet and swimmers should show through it.
+ * The block sheet cut into 8×8 tiles per material and variant. Water is drawn see-through so swimmers show through it.
  */
 export function paintTiles(atlas: AtlasBuilder, tiles: Int32Array): void {
   const sheet = makeAtlas();

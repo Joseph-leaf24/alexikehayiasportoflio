@@ -1,7 +1,7 @@
 /**
- * Beams, lightning and muzzle flashes: the old scene's `beams`, `zaps` and `flashes`. The simulation adds them
+ * Beams, lightning and muzzle flashes. The simulation adds them
  * (`beam`, `zap`, `muzzle`) and they age in ticks; the beams pass draws them as emissive pixels along each segment,
- * as the old scene did with "lighter" fills: a soft glow, the beam in its colour, a white core, and a flare where a
+ * with "lighter" fills: a soft glow, the beam in its colour, a white core, and a flare where a
  * heavy beam strikes. Lightning is a jagged white-blue line, re-forked 30 times a second.
  *
  * System: fx.beams (effects). Pass: beams (350).

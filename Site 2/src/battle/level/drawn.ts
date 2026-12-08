@@ -1,15 +1,15 @@
 /**
- * The hand-drawn props (the old scene's `switch (p.kind)`). Content is frozen after install but
+ * The hand-drawn props (one draw per prop kind). Content is frozen after install but
  * props arrive as the level is generated, so every kind draws with art registered up front:
  * - things of any size (a leg, a cable, a rung) are runs of a strip: plain colour painted at every length from 1 to
  *   8 px, so a run of any length is whole pieces plus one;
- * - fixed shapes (a tent) are painted once with the old case's own code, at (0, 0) for the prop's x, y; animated
+ * - fixed shapes (a tent) are painted once, at (0, 0) for the prop's x, y; animated
  *   ones (a flag) as a few poses, picked by time with `pen.cycle`;
- * - glows are emissive sprites (they skip the dark and bloom), plus `pen.light` for light cast around; the old
- *   lighting pass's night glows are drawn after each prop by `glows.ts`.
+ * - glows are emissive sprites (they skip the dark and bloom), plus `pen.light` for light cast around; the
+ *   night glows are drawn after each prop by `glows.ts`.
  *
- * To port another kind: declare its strips and shapes with the others (`strip`, `shape`), write its draw from the
- * old case (same colours and offsets; `x`, `y` are its world position), and add it to `DRAWN`.
+ * To add a kind: declare its strips and shapes with the others (`strip`, `shape`), write its draw (`x`, `y` are its
+ * world position), and add it to `DRAWN`.
  */
 import { INK, pixelText } from "@/battle/art/sprites";
 import { BUILDINGS } from "@/battle/level/buildings";
@@ -47,7 +47,7 @@ export function strip(name: string, axis: "x" | "y", ...colors: string[]): Strip
   return { id, axis };
 }
 
-/** A fixed shape, art id `shape.<name>`, painted with the old case's code at (0, 0) (see `ShapeSpec`). */
+/** A fixed shape, art id `shape.<name>`, painted at (0, 0) (see `ShapeSpec`). */
 export function shape(name: string, spec: ShapeSpec): Shape {
   const id = `shape.${name}`;
   ART.push((content) => registerShapeArt(content, id, spec));
@@ -120,7 +120,7 @@ export class Pen {
     if (f && fr >= 0) f.sprites.push(fr, x, y, LAYER.PROPS, flags, tint, 1, rot);
   }
 
-  /** The pose now of a loop of `poses` poses played `rate` times a second. */
+  /** The current pose of a loop of `poses` poses played `rate` times a second. */
   cycle(poses: number, rate: number): number {
     return Math.floor(this.time * rate * poses) % poses;
   }
@@ -304,7 +304,7 @@ const STOPLIGHT = shape("stoplight", {
   },
 });
 
-/** The old `lightState`: a traffic light at true-column x at time t, 0 green, 1 amber, 2 red. */
+/** A traffic light at true-column x at time t, 0 green, 1 amber, 2 red. */
 export function lightState(t: number, x: number): number {
   const u = (((t / 14 + x * 0.00071) % 1) + 1) % 1;
   return u < 0.46 ? 0 : u < 0.54 ? 1 : 2;
@@ -346,7 +346,7 @@ const RADAR = shape("radar", {
   },
 });
 
-/** An oil derrick's lattice tower; its row at the prop's y is painted too, as the old one was. */
+/** An oil derrick's lattice tower; its row at the prop's y is painted too. */
 const DERRICK = shape("derrick", {
   w: 15,
   h: 47,
@@ -364,7 +364,7 @@ const DERRICK = shape("derrick", {
   },
 });
 
-/** The pumpjack beside a derrick, nodding (the old `sin(t * 2) * 4`); pivoted at the derrick's foot, left of it. */
+/** The pumpjack beside a derrick, nodding (`sin(t * 2) * 4` px); pivoted at the derrick's foot, left of it. */
 const PUMP_POSES = 8;
 const PUMP_RATE = 2 / (2 * Math.PI);
 const PUMPJACK = shape("pumpjack", {
@@ -383,7 +383,7 @@ const PUMPJACK = shape("pumpjack", {
 });
 
 /**
- * A waterfall column: bands 3 px each, pose = look × 12 + length - 1. The old bands step on a fixed 3-px grid, so a
+ * A waterfall column: bands 3 px each, pose = look × 12 + length - 1. The bands step on a fixed 3-px grid, so a
  * column has only 4 looks (which band is on top), and is drawn down its height in pieces of 12 (one round of bands).
  */
 const FALL = 12;
@@ -431,7 +431,7 @@ const AWNINGS = new Map(
 const AWNING_EDGE = strip("awning.edge", "x", INK);
 
 /**
- * Signs: a shape per text, board and ink the old generator can place (`kind: "sign"` in `blocks.ts`):
+ * Signs: a shape per text, board and ink the generator can place (`kind: "sign"` in `blocks.ts`):
  * the building specs' (with its defaults) and the station names, on the metro's board and the railway station's.
  */
 type SignLook = Pick<PropOf<"sign">, "text" | "board" | "ink">;
@@ -444,7 +444,7 @@ const SIGNS = new Map<string, Shape>();
 for (const look of SIGN_LOOKS) {
   const name = signName(look);
   if (SIGNS.has(name)) continue;
-  // Centred on x (rounded as the old one was), its feet at y
+  // Centred on x (rounded), its feet at y
   const w = look.text.length * 4 + 3;
   const sx = Math.round(-w / 2);
   SIGNS.set(
@@ -467,10 +467,10 @@ for (const look of SIGN_LOOKS) {
   );
 }
 
-/** A sign prop's art id, or "" for a look not registered (the old generator gained a sign: add it above). */
+/** A sign prop's art id, or "" for a look not registered (a sign the generator can place but isn't listed above). */
 export const signArt = (p: SignLook): string => SIGNS.get(signName(p))?.id ?? "";
 
-/** The flag's wave, a loop of poses (the old one was `sin(t * 6 - i * 0.6)`). */
+/** The flag's wave, a loop of poses (`sin(t * 6 - i * 0.6)`). */
 const FLAG_POSES = 8;
 const FLAG_RATE = 6 / (2 * Math.PI);
 const FLAG = shape("flag", {
@@ -664,7 +664,7 @@ const DRAWN: { [K in Prop["kind"]]?: Draw<K> } = {
   searchlight: mount,
 };
 
-/** Draw one of the old hand-drawn props at world (x, its y); kinds not ported yet draw nothing. */
+/** Draw a hand-drawn prop at world (x, its y); kinds without a draw do nothing. */
 export function drawProp(pen: Pen, p: Prop, x: number): void {
   (DRAWN[p.kind] as Draw<Prop["kind"]> | undefined)?.(pen, p, x, p.y);
 }

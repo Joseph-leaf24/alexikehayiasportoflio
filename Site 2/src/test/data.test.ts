@@ -31,7 +31,7 @@ describe("portfolio content", () => {
       expect(project.image).toBeTruthy();
       expect(project.tags.length).toBeGreaterThan(0);
       expect(project.concepts.length).toBeGreaterThan(0);
-      // Covers are real project screenshots, never the old stock photos
+      // Covers are real project screenshots, never stock photos
       expect(project.image).not.toMatch(/(computer-vision|machine-learning|nlp|research)\.jpg$/);
       // No per-project source links
       expect(project).not.toHaveProperty("githubUrl");

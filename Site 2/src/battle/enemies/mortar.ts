@@ -1,5 +1,5 @@
 /**
- * The mortar team (`enemyFire`'s mortar branch, game.ts:4064-4070): dug in, it shells the squad from up to 330 px, a
+ * The mortar team: dug in, it shells the squad from up to 330 px, a
  * puff of smoke at each launch; 0.6 s before a shell lands a pale streak falls above the spot, the incoming whistle.
  */
 import { PARTICLE_EMISSIVE } from "@/engine";

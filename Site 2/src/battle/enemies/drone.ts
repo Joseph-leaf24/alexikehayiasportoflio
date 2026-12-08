@@ -1,5 +1,5 @@
 /**
- * Drone swarms (`updateDrone`, game.ts:5454-5477; arrivals, game.ts:7063; `drawDrone`, art.ts:2281-2303): three to
+ * Drone swarms: three to
  * six small drones spread out over the front of the squad, keeping apart, wobbling, shooting down at the squad and
  * dropping grenades on whoever is right below. A badly hurt drone dives at the nearest squad member and blows up on
  * them. At night each one blinks a red light. After their stay they leave to the right.

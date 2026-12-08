@@ -2,10 +2,11 @@ name: Code quality
 
 # Runs on pull requests, on pushes to branches other than main, and from deploy.yml
 # (which runs it on main and only deploys if every job passes). The website lives in
-# "Site 1/", so the website, browser and Docker jobs run their commands there:
+# "Site 1/", so the website, browser, Lighthouse and Docker jobs run their commands there:
 #   • Website   — ESLint, TypeScript, unit tests with ≥ 80% coverage, npm audit
 #   • Browser   — the built site in a real browser: Playwright smoke + axe
-#                 accessibility tests (desktop + phone) and Lighthouse CI
+#                 accessibility tests, desktop and phone in parallel jobs
+#   • Lighthouse — Lighthouse CI scores for the built site
 #   • Workflows — actionlint (correctness) and zizmor (security) for .github/
 #   • Docker    — hadolint, then the local container image builds, starts and serves
 #                 the site (the image is for running locally; Pages doesn't use it)
@@ -38,7 +39,7 @@ on:
         value: ${{ jobs.website.outputs.vulnerabilities }}
       lighthouse:
         description: Lowest Lighthouse score per category (JSON)
-        value: ${{ jobs.browser.outputs.lighthouse }}
+        value: ${{ jobs.lighthouse.outputs.lighthouse }}
   workflow_dispatch:
 
 permissions:
@@ -116,12 +117,16 @@ jobs:
           "
 
   browser:
-    name: Browser · e2e, accessibility, Lighthouse
+    # Desktop and phone run as two parallel jobs: each test draws the 3D scene on the CPU, so
+    # running them side by side halves the wait (minutes are free on public repos)
+    name: Browser · e2e + accessibility (${{ matrix.project }})
     runs-on: ubuntu-latest
     # The runner draws the full-quality 3D scene in software (no GPU), so this job is slow
-    timeout-minutes: 40
-    outputs:
-      lighthouse: ${{ steps.scores.outputs.lighthouse }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        project: [desktop, mobile]
     defaults:
       run:
         working-directory: Site 1
@@ -153,16 +158,50 @@ jobs:
         # Headless runs only need the slimmer headless shell, not the full browser
         run: npx playwright install --with-deps --only-shell chromium
 
-      - name: Smoke + accessibility tests (desktop and phone)
-        run: npx playwright test
+      - name: Smoke + accessibility tests
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: npx playwright test --project="$PROJECT"
 
       - name: Keep the Playwright report when tests fail
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.project }}
           path: Site 1/playwright-report/
           retention-days: 7
+
+  lighthouse:
+    name: Lighthouse CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      lighthouse: ${{ steps.scores.outputs.lighthouse }}
+    defaults:
+      run:
+        working-directory: Site 1
+    steps:
+      - name: Checkout (website source only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Site 1/src
+            Site 1/public
+            Site 1/scripts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: Site 1/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the site
+        run: npm run build
 
       # Accessibility, best practices and SEO must score ≥ 95; performance only warns
       # (runners have no GPU, so the WebGL scene renders in software). See Site 1/lighthouserc.json.

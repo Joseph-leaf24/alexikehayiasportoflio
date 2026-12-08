@@ -4,10 +4,12 @@
  * (Perlin's: a random gradient at each lattice point, dotted with the offset to it, the two eased together) taken over
  * a domain-warped x, so no two stretches of the world have the same weather, ground or mix.
  *
- * - Biomes: every theme stands at a point in that 5-D space (`CLIMATE`), and at a biome border the next biome is the
- *   theme nearest the climate there, by a weighted Euclidean distance (a diagonal metric) plus a penalty on lands seen
- *   lately, as Minecraft picks biomes. Neighbouring lands make sense together (desert by savanna and badlands, snow by
- *   tundra and the summit), and since the fields never repeat, neither does the journey.
+ * - Biomes: every theme stands at a point in that 5-D space (`CLIMATE`), and at a biome border the next biome is
+ *   drawn at random, the themes nearer the climate there (by a weighted Euclidean distance, a diagonal metric) the
+ *   likelier, as Minecraft places biomes, while lands seen lately and lands seen more often than others are held
+ *   back. Neighbouring lands make sense together (desert by savanna and badlands, snow by tundra and the summit), yet
+ *   every land comes round: the nearest alone would leave the lands at the climate's far corners (desert, inferno,
+ *   the hive) never visited, and the middling ones (the fortress) visited over and over.
  * - Land: continentalness raises plateaus and sinks basins on a scale above the theme's own hills, and erosion
  *   sharpens or flattens the relief (`landform`), with the hills sampled through a domain warp (`warp`).
  * - Districts: each set piece has a slow noise channel of its own scaling its weight (`districts`), so a stretch can
@@ -112,7 +114,13 @@ export const CLIMATE: Readonly<Record<string, Climate>> = {
 /** How much each parameter counts in the distance: the diagonal of the metric. */
 const METRIC: Climate = [1, 0.9, 0.8, 0.6, 0.5];
 /** Added to the distance of a land among the last few seen, so the journey moves on. */
-const SEEN = 1.2;
+const SEEN = 3;
+/** How sharply the draw favours near climates: a land this much further away (squared distance) is e times rarer. */
+const NEAR = 0.5;
+/** Each time a land has come up more than the least-seen one, its chance is multiplied by this. */
+const BALANCE = 0.15;
+/** How many of the last lands `recent` should hold (`SEEN`). */
+export const RECENT_LANDS = 12;
 
 /** The squared, weighted distance between two points in climate space. */
 export function distance(a: Climate, b: Climate): number {
@@ -123,32 +131,62 @@ export function distance(a: Climate, b: Climate): number {
 
 const scratch: Climate = [0, 0, 0, 0, 0];
 
+const chances: number[] = [];
+
 /**
- * The biome after a border at world column `c`: of `keys`, the one nearest the climate there, never `current`, the
- * lands in `recent` pushed back, and a little seeded jitter so near ties go either way.
+ * How near each land's climate usually comes (the mean of its `exp(-d / NEAR)` over a long sample of worlds), worked
+ * out once: dividing by it puts every land on an even footing, so one at a far corner of climate space (inferno,
+ * desert) comes up as often as one in the middle (the fortress), only where the climate leans its way.
+ */
+let reach: Record<string, number> | null = null;
+function reachOf(key: string): number {
+  if (!reach) {
+    reach = {};
+    const keys = Object.keys(CLIMATE);
+    const sum = new Float64Array(keys.length);
+    const at: Climate = [0, 0, 0, 0, 0];
+    let n = 0;
+    for (let seed = 1; seed <= 6; seed++)
+      for (let c = 0; c < 48000; c += 120, n++) {
+        climateAt(seed * 7919, c, at);
+        for (let k = 0; k < keys.length; k++) sum[k] += Math.exp(-distance(at, CLIMATE[keys[k]]) / NEAR);
+      }
+    keys.forEach((k, i) => (reach![k] = Math.max(1e-6, sum[i] / n)));
+  }
+  return reach[key] ?? 1;
+}
+
+/**
+ * The biome after a border at world column `c`, drawn from `keys` (seeded by the column, so a world is the same every
+ * time): never `current`, the likelier the nearer its climate, and held back while among the last lands (`recent`,
+ * up to `RECENT_LANDS`) or while it has come up more often (`counts`, this world's tally) than the least-seen land.
  */
 export function nextBiome(
   seed: number,
   c: number,
   current: string,
   recent: readonly string[],
-  keys: readonly string[]
+  keys: readonly string[],
+  counts: Readonly<Record<string, number>> = {}
 ) {
   const here = climateAt(seed, c, scratch);
-  let best = "",
-    bestD = Infinity;
+  let least = Infinity;
+  for (const key of keys) if (key !== current) least = Math.min(least, counts[key] ?? 0);
+  let total = 0;
   for (let n = 0; n < keys.length; n++) {
     const key = keys[n];
     const at = CLIMATE[key];
-    if (key === current || !at) continue;
-    let d = distance(here, at) + hash(seed + 17, c, n) * 0.15;
-    if (recent.includes(key)) d += SEEN;
-    if (d < bestD) {
-      bestD = d;
-      best = key;
+    let w = 0;
+    if (key !== current && at) {
+      const d = distance(here, at) + (recent.includes(key) ? SEEN : 0);
+      w = (Math.exp(-d / NEAR) / reachOf(key)) * BALANCE ** ((counts[key] ?? 0) - least);
     }
+    chances[n] = w;
+    total += w;
   }
-  return best || keys.find((k) => k !== current) || current;
+  let x = hash(seed + 17, c, 7) * total;
+  for (let n = 0; n < keys.length; n++) if (chances[n] > 0 && (x -= chances[n]) < 0) return keys[n];
+  return keys.find((k) => k !== current && CLIMATE[k]) ?? current;
 }
 
 /**

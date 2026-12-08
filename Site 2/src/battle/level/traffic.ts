@@ -9,10 +9,10 @@
  */
 import { TILE } from "@/engine";
 import { asset, type AssetId } from "../art/assets";
-import { assetArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";
-import { artLookup, emitEffect, LAYER, type RenderPass } from "../render";
+import { assetLookup, emitEffect, LAYER, type RenderPass } from "../render";
 import { lightState } from "./drawn";
+import type { Spawn } from "./blocks";
 import type { LevelSource } from "./generator";
 
 interface Road {
@@ -23,6 +23,8 @@ interface Road {
   lights: number[];
   stops: number[];
   motorway: boolean;
+  /** Its two lanes' cars (driving right, then left), each kept in driving order: the car ahead is the next one. */
+  lanes: [Car[], Car[]];
 }
 
 interface Car {
@@ -48,15 +50,34 @@ const BIG: AssetId[] = ["bus", "deliverytruck", "icecreamvan", "van"];
 /** Cars per px of road in each lane. */
 const DENSITY = 1 / 90;
 const GAP = 7;
+/** How far ahead a driver watches the car in front, px. */
+const LOOK = 40;
 /** How long a wreck burns before it blows, and before it's towed away. */
 const COOK = 1.2;
 const TOWED = 14;
 
 export class Traffic {
   readonly roads: Road[] = [];
-  readonly cars: Car[] = [];
-  /** The level's road spawns already turned into roads. */
-  readonly seen = new WeakSet<object>();
+  /** Road spawns placed but not yet near the camera. */
+  readonly pending: Spawn[] = [];
+  /** Half the widest kind of car: how far past a car's front another can overlap it. */
+  readonly widest = Math.max(...[...CARS, ...BIG].map((id) => asset(id).w / 2));
+}
+
+/** Every car on the roads, both lanes. */
+function* allCars(traffic: Traffic): Generator<Car> {
+  for (const road of traffic.roads) for (const lane of road.lanes) yield* lane;
+}
+
+/** Sort a lane into driving order, ahead last. Nearly sorted from the last tick, so an insertion sort is about O(n). */
+function order(lane: Car[]): void {
+  for (let i = 1; i < lane.length; i++) {
+    const car = lane[i],
+      key = car.x * car.dir;
+    let j = i - 1;
+    for (; j >= 0 && lane[j].x * lane[j].dir > key; j--) lane[j + 1] = lane[j];
+    lane[j + 1] = car;
+  }
 }
 
 function pick(game: BattleGame, road: Road): AssetId {
@@ -69,7 +90,8 @@ function pick(game: BattleGame, road: Road): AssetId {
 function makeCar(game: BattleGame, road: Road, x: number, dir: 1 | -1): Car {
   const id = pick(game, road);
   const cruise = (road.motorway ? 58 : 30) + game.rng.fx.next() * (road.motorway ? 26 : 14) - (id === "bus" ? 6 : 0);
-  return { road, x, dir, speed: cruise, cruise, id, half: asset(id).w / 2, wait: 0, stopped: NaN, wreck: -1, away: 0 };
+  const half = asset(id).w / 2;
+  return { road, x, dir, speed: cruise, cruise, id, half, wait: 0, stopped: NaN, wreck: -1, away: 0 };
 }
 
 /** Wreck a car: it stops dead and catches fire, then blows up. */
@@ -82,13 +104,15 @@ function wreck(game: BattleGame, car: Car, off: number): void {
 
 export function installTraffic(game: BattleGame, level: LevelSource): void {
   const traffic = new Traffic();
+  level.onSpawn((s) => {
+    if (s.kind === "road" || s.kind === "motorway") traffic.pending.push(s);
+  });
   game.world.events.on("levelStart", () => {
     traffic.roads.length = 0;
-    traffic.cars.length = 0;
   });
   game.world.events.on("blast", (e) => {
     const off = game.origin.cols * TILE;
-    for (const car of traffic.cars) {
+    for (const car of allCars(traffic)) {
       if (car.wreck >= 0 || car.away > 0) continue;
       const dx = car.x - off - e.x,
         dy = car.road.y - 6 - e.y;
@@ -105,10 +129,10 @@ export function installTraffic(game: BattleGame, level: LevelSource): void {
       const left = cam.left + off,
         right = cam.right + off;
       // New roads coming up
-      for (const s of level.spawns) {
-        if ((s.kind !== "road" && s.kind !== "motorway") || traffic.seen.has(s)) continue;
+      for (let k = traffic.pending.length - 1; k >= 0; k--) {
+        const s = traffic.pending[k];
         if (s.x > right + 500) continue;
-        traffic.seen.add(s);
+        traffic.pending.splice(k, 1);
         const ex = s.extra ?? [];
         const x0 = ex[0] ?? s.x,
           x1 = ex[1] ?? s.x + 200;
@@ -120,39 +144,42 @@ export function installTraffic(game: BattleGame, level: LevelSource): void {
           lights: ex.slice(3, 3 + n),
           stops: ex.slice(3 + n),
           motorway: s.kind === "motorway",
+          lanes: [[], []],
         };
         traffic.roads.push(road);
         for (const dir of [1, -1] as const)
-          for (let x = x0 + 20 + game.rng.fx.next() * 60; x < x1 - 20; x += 1 / DENSITY + game.rng.fx.next() * 60)
-            traffic.cars.push(makeCar(game, road, x, dir));
+          for (let x = x0 + 20 + game.rng.fx.next() * 60; x < x1 - 20; x += 1 / DENSITY + game.rng.fx.next() * 60) {
+            road.lanes[dir > 0 ? 0 : 1].push(makeCar(game, road, x, dir));
+          }
       }
       // Roads far behind: gone, with their cars
       for (let k = traffic.roads.length - 1; k >= 0; k--)
         if (traffic.roads[k].x1 < left - 400) traffic.roads.splice(k, 1);
       const now = game.now;
-      let n = 0;
-      for (const car of traffic.cars) {
-        if (!traffic.roads.includes(car.road)) continue;
-        traffic.cars[n++] = car;
-        step(game, traffic, car, dt, now, off, left, right);
-      }
-      traffic.cars.length = n;
+      for (const road of traffic.roads)
+        for (const lane of road.lanes) {
+          order(lane);
+          for (let i = 0; i < lane.length; i++) step(game, traffic, lane, i, dt, now, off, left, right);
+        }
     },
   });
 
   game.frames.add(trafficPass(game, traffic));
 }
 
+/** Drive the `i`th car of its lane (in driving order) for a tick. */
 function step(
   game: BattleGame,
   traffic: Traffic,
-  car: Car,
+  lane: Car[],
+  i: number,
   dt: number,
   now: number,
   off: number,
   left: number,
   right: number
 ): void {
+  const car = lane[i];
   const road = car.road;
   if (car.wreck >= 0) {
     const t0 = car.wreck;
@@ -170,13 +197,18 @@ function step(
     if (car.away <= 0) respawn(game, car, left, right);
     return;
   }
-  // How fast it wants to go: its cruise, less for the car ahead, a red light, or a bus stop
+  // How fast it wants to go: its cruise, less for the car ahead, a red light, or a bus stop. The cars ahead are the
+  // lane's next ones, and none past the closest look plus the widest car can be within it
   let want = car.cruise;
   const front = car.x + car.dir * car.half;
-  for (const o of traffic.cars) {
-    if (o === car || o.road !== road || o.dir !== car.dir || o.away > 0) continue;
-    const gap = (o.x - car.x) * car.dir - o.half - car.half;
-    if (gap < 0 || gap > 40) continue;
+  const reach = car.half + LOOK + traffic.widest;
+  for (let j = i + 1; j < lane.length; j++) {
+    const o = lane[j];
+    const ahead = (o.x - car.x) * car.dir;
+    if (ahead > reach) break;
+    if (o.away > 0) continue;
+    const gap = ahead - o.half - car.half;
+    if (gap < 0 || gap > LOOK) continue;
     want = Math.min(want, Math.max(0, (gap - GAP) * 2.2));
   }
   if (!road.motorway)
@@ -223,8 +255,8 @@ function respawn(game: BattleGame, car: Car, left: number, right: number): void 
 }
 
 function trafficPass(game: BattleGame, traffic: Traffic): RenderPass {
-  const art = artLookup(game);
-  const wreckK = () => art(assetArt("carwreck"));
+  const art = assetLookup(game);
+  const wreckK = () => art("carwreck");
   return {
     name: "traffic",
     order: 160,
@@ -233,24 +265,25 @@ function trafficPass(game: BattleGame, traffic: Traffic): RenderPass {
       const night = g.sky.night;
       // The far lane first, a shade darker, so the near lane drives in front of it
       for (const lane of [-1, 1] as const)
-        for (const car of traffic.cars) {
-          if (car.dir !== lane || car.away > 0) continue;
-          const x = car.x - off;
-          if (x + car.half < v.left - 20 || x - car.half > v.right + 20) continue;
-          const y = car.road.y - (lane < 0 ? 1 : 0);
-          const k = car.wreck >= COOK ? wreckK() : art(assetArt(car.id));
-          const frame = g.art.frame(k, 0, car.dir);
-          if (frame < 0) continue;
-          // A little bounce on the move
-          const bob = car.speed > 4 && Math.floor(v.time * 8 + car.x) % 4 === 0 ? -1 : 0;
-          const tint = car.wreck >= 0 && car.wreck < COOK ? 0x8a7a70ff : lane < 0 ? 0xc8ccd8ff : 0xffffffff;
-          f.sprites.push(frame, x, y + bob, LAYER.PROPS, 0, tint, 1, 0);
-          if (night > 0.3 && car.wreck < 0 && f.lights.count < g.budgets.maxLights >> 1) {
-            const a = Math.min(1, (night - 0.3) * 2);
-            f.lights.push(x + car.dir * (car.half + 6), y - 4, 22, 0xfff0c0, 0.9 * a);
-            f.lights.push(x - car.dir * (car.half - 1), y - 4, 8, 0xff3b3b, 0.7 * a);
+        for (const road of traffic.roads)
+          for (const car of road.lanes[lane > 0 ? 0 : 1]) {
+            if (car.away > 0) continue;
+            const x = car.x - off;
+            if (x + car.half < v.left - 20 || x - car.half > v.right + 20) continue;
+            const y = car.road.y - (lane < 0 ? 1 : 0);
+            const k = car.wreck >= COOK ? wreckK() : art(car.id);
+            const frame = g.art.frame(k, 0, car.dir);
+            if (frame < 0) continue;
+            // A little bounce on the move
+            const bob = car.speed > 4 && Math.floor(v.time * 8 + car.x) % 4 === 0 ? -1 : 0;
+            const tint = car.wreck >= 0 && car.wreck < COOK ? 0x8a7a70ff : lane < 0 ? 0xc8ccd8ff : 0xffffffff;
+            f.sprites.push(frame, x, y + bob, LAYER.PROPS, 0, tint, 1, 0);
+            if (night > 0.3 && car.wreck < 0 && f.lights.count < g.budgets.maxLights >> 1) {
+              const a = Math.min(1, (night - 0.3) * 2);
+              f.lights.push(x + car.dir * (car.half + 6), y - 4, 22, 0xfff0c0, 0.9 * a);
+              f.lights.push(x - car.dir * (car.half - 1), y - 4, 8, 0xff3b3b, 0.7 * a);
+            }
           }
-        }
     },
   };
 }

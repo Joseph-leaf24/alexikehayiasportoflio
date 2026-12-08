@@ -1,6 +1,6 @@
 /**
  * Read-only questions about the terrain in world px, for bodies, shots and AI. Below the world is solid (bedrock);
- * above it and outside the stored columns is air, as in the old engine's `kindAt`.
+ * above it and outside the stored columns is air.
  */
 import type { Terrain } from "./grid";
 import { LEVEL_H, MASK, ROWS, TILE } from "./constants";
@@ -56,7 +56,7 @@ export function surfaceY(t: Terrain, px: number, fromY = 0): number {
 
 /**
  * Whether the segment between two points is clear of solid cells, walking every cell it crosses (a DDA). The cells
- * holding the two end points don't count, as in the old engine, so a shooter pressed against a wall can still fire.
+ * holding the two end points don't count, so a shooter pressed against a wall can still fire.
  */
 export function lineOfSight(t: Terrain, x0: number, y0: number, x1: number, y1: number): boolean {
   let col = Math.floor(x0 / TILE);

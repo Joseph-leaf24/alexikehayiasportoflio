@@ -1,5 +1,5 @@
 /**
- * The attack dog (the old `updateDog`, game.ts:4124-4150): it waits until it scents a squad member within 230 px,
+ * The attack dog: it waits until it scents a squad member within 230 px,
  * sprints at them, leaps when close and bites.
  */
 import { BODY_GROUNDED, indexOf } from "@/engine";

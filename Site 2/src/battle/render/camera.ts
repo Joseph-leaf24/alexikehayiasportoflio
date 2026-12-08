@@ -1,7 +1,6 @@
 /**
  * The camera, simulated in the "camera" phase so on-screen rules (targeting, spawning ahead, respawns) are part of
- * the deterministic simulation. It eases towards a target that a feature provides (the squad sets the old
- * `cameraTarget` framing), never shows columns before the oldest stored one, and carries the shake amplitude.
+ * the deterministic simulation. It eases towards a target that a feature provides (the squad sets its framing), never shows columns before the oldest stored one, and carries the shake amplitude.
  */
 import { LEVEL_H, TILE, type System } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
@@ -23,7 +22,7 @@ export class Camera {
   zoom = 1;
   /** Shake amplitude, px; decays every tick. */
   shake = 0;
-  /** Easing rates towards the target, per second (the old scene's 3 and 2). */
+  /** Easing rates towards the target, per second. */
   rateX = 3;
   rateY = 2;
   /** Jump straight to the next target instead of easing (a new level, a teleport). */

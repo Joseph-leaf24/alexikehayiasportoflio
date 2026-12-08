@@ -1,7 +1,7 @@
 /**
- * The level's barrels and mines (the old `barrels`): oil drums, fuel tanks, ammo boxes, propane tanks and gas
+ * The level's barrels and mines: oil drums, fuel tanks, ammo boxes, propane tanks and gas
  * cylinders (which take off on a jet of flame first), chemical canisters, TNT, tankers and land mines, placed where
- * the old generator put them as they come into view. Shot to nothing, or caught in any blast, one goes off a moment
+ * the generator put them as they come into view. Shot to nothing, or caught in any blast, one goes off a moment
  * later and sets off its neighbours in a chain; a mine goes off when a squad member steps on it. The squad shoots a
  * barrel with enemies next to it (`findTarget`).
  *
@@ -22,7 +22,7 @@ import { EFFECTS as LIBRARY } from "../render/library";
 import { LAYER } from "../render/layers";
 import { SQUAD } from "./squad";
 
-/** A barrel kind, from the old tables (`SIZE`, the hp at spawn, `BARREL_BLAST`, the blast palettes). */
+/** A barrel kind, (`SIZE`, the hp at spawn, `BARREL_BLAST`, the blast palettes). */
 interface Barrel {
   readonly hw: number;
   readonly h: number;
@@ -48,7 +48,7 @@ const KINDS: Readonly<Record<string, Barrel>> = {
   tnt: { hw: 4, h: 8, hp: 1, blast: { r: 32 } },
 };
 
-/** The old fireball palettes: gas, chemical and napalm blasts. */
+/** Fireball palettes: gas, chemical and napalm blasts. */
 const fireball = (colors: readonly number[], light: number): EffectDef => ({
   ...LIBRARY["blast.fire"],
   colors,
@@ -130,7 +130,7 @@ const drawFuse =
 
 const STILL = { speed: 0, jump: 0, climb: 0, swim: false, autoJump: false, ladders: false };
 
-/** Unit ids by the old spawn kind. */
+/** Unit ids by spawn kind. */
 const IDS: Readonly<Record<string, string>> = Object.fromEntries(Object.keys(KINDS).map((k) => [k, `barrel.${k}`]));
 
 /** Mines underfoot, lit fuses burning down, and the level's barrels placed as they come into view. */

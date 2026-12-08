@@ -61,8 +61,8 @@ function record(out: CarveResult, col: number, row: number, m: number): void {
 }
 
 /**
- * Blast at world px (x, y) with radius `r` px. `power` is the hits dealt at the centre (the old engine used
- * radius / 7); it falls off linearly to the edge, is divided by the material's blast resistance and halved for
+ * Blast at world px (x, y) with radius `r` px. `power` is the hits dealt at the centre (radius / 7 is typical);
+ * it falls off linearly to the edge, is divided by the material's blast resistance and halved for
  * reinforced cells. `power` 255 or more clears every breakable cell in range outright. Unbreakable cells (hp 255:
  * bedrock, water, lava) are never touched. Cells just outside the radius are scorched.
  */

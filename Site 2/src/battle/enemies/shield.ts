@@ -1,6 +1,5 @@
 /**
- * The riot shield trooper (generic infantry, shield: range 150, speed 22, a 50 px gap; the shield block,
- * game.ts:6128-6140): it advances behind a shield that sparks bullets off from the front, bashes anyone who gets
+ * The riot shield trooper (range 150, speed 22, a 50 px gap): it advances behind a shield that sparks bullets off from the front, bashes anyone who gets
  * too close; the troopers just behind it shelter there (`shieldShelter` in `infantry.ts`).
  */
 import { indexOf } from "@/engine";

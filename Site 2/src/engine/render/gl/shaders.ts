@@ -9,7 +9,7 @@ precision highp float;
 precision highp int;
 `;
 
-/** 4×4 ordered dither, as in the old engine's sky bands. */
+/** 4×4 ordered dither for the sky bands. */
 const BAYER = `
 const float BAYER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
 float bayer(ivec2 p) { return (BAYER[(p.y & 3) * 4 + (p.x & 3)] + 0.5) / 16.0; }
@@ -164,7 +164,7 @@ void main() {
   vec2 sp = vec2(gl_FragCoord.x, uH - gl_FragCoord.y);
   ivec2 ip = ivec2(sp);
   float t = clamp(sp.y / uH, 0.0, 1.0);
-  // Ten flat bands with dithered steps between them, like the old sky
+  // Ten flat bands with dithered steps between them
   float p = t * 9.0;
   float band = floor(p);
   if (clamp((p - band - 0.62) / 0.38, 0.0, 1.0) > bayer(ip)) band += 1.0;

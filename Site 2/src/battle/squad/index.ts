@@ -1,5 +1,5 @@
 /**
- * The squad feature: P1–P8 in their own colours and loadout sprites, each with the old weapon of its number, the
+ * The squad feature: P1–P8 in their own colours and loadout sprites, each with the weapon of its number, the
  * formation's advance, respawns by parachute, grenades and the jetpack, supply crates (`supply.ts`), the level's
  * barrels and mines (`barrels.ts`), each player's special (`specials.ts`), and the camera's framing.
  *
@@ -47,7 +47,7 @@ export const PLAYER: UnitDef = {
   weapon: "squad.rifle",
   ai: { think: playerThink, every: 1 },
   draw: drawJetpack,
-  // The old game's 3 a blast downed the squad too often with grenades about
+  // Fixed damage per blast: at 3, grenades downed the squad too often
   blastTaken: 2,
   crushTaken: 2,
   corpse: 0,
@@ -75,7 +75,7 @@ function dropIn(game: BattleGame): void {
       const i = indexOf(id);
       game.world.add(id, player);
       player.id[i] = p;
-      // Player n starts with weapon n, as in the old game
+      // Player n starts with weapon n
       equip(game, id, p);
     } else place(game.world, id, x, y);
   }
@@ -103,6 +103,7 @@ export function install(game: BattleGame): void {
     sq.advance += e.dx;
     sq.holdAt += e.dx;
     sq.focus += e.dx;
+    sq.cut += e.dx;
   });
   game.world.events.on("playerDown", (e) =>
     game.popup(`P${e.player + 1} DOWN`, e.x, e.y - 20, game.world.res(SQUAD).colors[e.player])

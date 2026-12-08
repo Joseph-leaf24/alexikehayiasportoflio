@@ -132,14 +132,14 @@ const HOVER_AI: AiMachine = {
     },
     hold: {
       enter(game, id, i) {
-        // b: where it holds; below half health it backs off first
+        // b: where it holds, in true px (it outlasts an origin shift); below half health it backs off first
         const s = scratch(game, id);
         const { health, pos } = game.core;
-        s.b = pos.x[i] + (health.hp[i] < health.max[i] / 2 ? BACK : 0);
+        s.b = pos.x[i] + (health.hp[i] < health.max[i] / 2 ? BACK : 0) + game.origin.x;
       },
       run(game, id, i, dt) {
         const s = scratch(game, id);
-        hover(game, i, s.b);
+        hover(game, i, s.b - game.origin.x);
         const tgt = aim(game, id, i, dt);
         if (game.c.ai.t[i] >= REST && tgt !== 0) return "charge";
       },
@@ -220,14 +220,9 @@ export const HOVER_TANK: UnitDef = {
       sink.light(x + f * MX, y + MY, 10 + 10 * k, 0xff3b3b, 0.8);
     }
     // Heat shimmer drifting down from the drive, and its glow on the ground at night
-    if (game.rng.fx.chance(0.3))
-      sink.particle(
-        Math.round(x + (game.rng.fx.next() - 0.5) * 20),
-        Math.round(y + game.rng.fx.next() * 3),
-        1,
-        0xff8a7a30,
-        0
-      );
+    const r = game.frames.rng;
+    if (r.chance(0.3))
+      sink.particle(Math.round(x + (r.next() - 0.5) * 20), Math.round(y + r.next() * 3), 1, 0xff8a7a30, 0);
     if (game.sky.night > 0.2) sink.light(x, y + 2, 26, 0xff3b3b, game.sky.night * 0.7);
   },
   onDeath(game, id) {

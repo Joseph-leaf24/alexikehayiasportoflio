@@ -607,11 +607,18 @@ export default function IceScene() {
       document.documentElement.dataset.sky = d > 0.5 ? "day" : "night";
     };
 
+    // Resizing re-creates the composer's render targets (the scene's and a dozen bloom ones), so a burst of resize
+    // events (dragging the window's edge) is applied once, at the next frame, and only if the size really changed
+    let sized = "";
+    let resizePending = false;
     const resize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       // Re-read: browser zoom and moving to another monitor change it
       dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const key = `${w}x${h}@${dpr}`;
+      if (key === sized) return;
+      sized = key;
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
       composer.setPixelRatio(dpr);
@@ -624,7 +631,10 @@ export default function IceScene() {
       updateDaylight();
     };
     resize();
-    window.addEventListener("resize", resize);
+    const onResize = () => {
+      resizePending = true;
+    };
+    window.addEventListener("resize", onResize);
 
     /* ---------------- Interaction + animation state ---------------- */
     const pointerNdc = new THREE.Vector2();
@@ -721,6 +731,10 @@ export default function IceScene() {
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (!running) return;
+      if (resizePending) {
+        resizePending = false;
+        resize();
+      }
       const nowMs = performance.now();
       const rafDt = nowMs - lastRaf;
       lastRaf = nowMs;
@@ -1034,13 +1048,17 @@ export default function IceScene() {
       }
     };
 
-    // Compile shaders up-front so the first visible frame doesn't hitch
+    // Compile the shaders before the first frame so it doesn't hitch: in the background where the browser can
+    // (KHR_parallel_shader_compile), so the loader keeps animating meanwhile. Compiling is an optimisation only
+    let disposed = false;
+    const begin = () => {
+      if (!disposed) raf = requestAnimationFrame(tick);
+    };
     try {
-      renderer.compile(scene, camera);
+      renderer.compileAsync(scene, camera).then(begin, begin);
     } catch {
-      /* compile is an optimisation only */
+      begin();
     }
-    raf = requestAnimationFrame(tick);
 
     // Render only while the tab is visible and the WebGL context is alive
     let contextLost = false;
@@ -1063,8 +1081,9 @@ export default function IceScene() {
     canvas.addEventListener("webglcontextrestored", onRestored);
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
       for (const ev of INPUT_EVENTS) window.removeEventListener(ev, onInput);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onLost);

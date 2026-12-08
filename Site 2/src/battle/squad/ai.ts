@@ -1,5 +1,5 @@
 /**
- * The squad's AI (the old `updatePlayer`): keep a formation slot off the advance point, shoot the nearest enemy on
+ * The squad's AI: keep a formation slot off the advance point, shoot the nearest enemy on
  * screen in range and in sight (or a barrel with enemies next to it), lob a grenade now and then, take a big climb on
  * the jetpack, and get unstuck: back off from an overhang and jump for its edge, fly over or blast through a wall,
  * and drop back in if no progress comes.
@@ -27,7 +27,7 @@ function enemyBeside(game: BattleGame, x: number, y: number): boolean {
 /**
  * The best target for player index `i`: nearest by a distance that favours targets ahead and bosses, on screen,
  * and in sight unless the weapon lobs or the target flies; but a barrel in sight with an enemy beside it comes
- * first (the old `findTarget`).
+ * first.
  */
 export function findTarget(game: BattleGame, i: number, range: number, lobbed: boolean): number {
   const { pos, body } = game.core;
@@ -67,7 +67,7 @@ export function findTarget(game: BattleGame, i: number, range: number, lobbed: b
   return best;
 }
 
-/** The old `grenade`: a lob towards x, 30–140 px out. */
+/** A grenade lob towards x, 30–140 px out. */
 export function throwGrenade(game: BattleGame, id: number, tx: number): void {
   const i = indexOf(id);
   const x = game.core.pos.x[i],
@@ -77,7 +77,7 @@ export function throwGrenade(game: BattleGame, id: number, tx: number): void {
   game.shoot("squad.grenade", x, y - 12, dir * dist * 1.05, -170, { owner: id });
 }
 
-/** Jetpack flight (the old `jet`): along a few blocks over the ground ahead, over anything in the way. */
+/** Jetpack flight along a few blocks over the ground ahead, over anything in the way. */
 function fly(game: BattleGame, i: number, dir: number, dt: number): void {
   const { pos } = game.core;
   const { motor, intent, player, unit } = game.c;
@@ -88,7 +88,7 @@ function fly(game: BattleGame, i: number, dir: number, dt: number): void {
   motor.mode[i] = MODE_FLY;
   const below = Math.min(t.surfaceY(x, y - 100), t.surfaceY(x + dir * 14, y - 100));
   const ty = below - 34 + Math.sin(game.now * 3 + player.id[i]) * 4;
-  // Locomotion eases towards up × speed: the old climb, 3 px/s for every px off, up to 120
+  // Locomotion eases towards up × speed: 3 px/s for every px off, up to 120
   intent.up[i] = Math.max(-120, Math.min(120, (y - ty) * 3)) / motor.speed[i];
   const fx = game.rng.fx;
   const bx = x - unit.facing[i] * 3;

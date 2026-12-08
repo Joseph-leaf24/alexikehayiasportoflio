@@ -12,6 +12,7 @@ import {
   type ParallaxLayer,
   type RenderFrame,
 } from "@/engine";
+import { assetArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";
 import { MODE_CHUTE, MODE_TUMBLE, UNIT_ALLIED, UNIT_DEAD, UNIT_HIDDEN } from "../game/components";
 import type { DrawSink } from "../game/defs";
@@ -40,6 +41,16 @@ export function artLookup(game: BattleGame) {
   };
 }
 
+/** `artLookup` for an asset's own art (`assetArt`), by the asset's id: for passes that look up many a frame. */
+export function assetLookup(game: BattleGame) {
+  const cache = new Map<string, number>();
+  return (id: string) => {
+    let k = cache.get(id);
+    if (k === undefined) cache.set(id, (k = game.art.index(assetArt(id))));
+    return k;
+  };
+}
+
 /** Sky gradient, ambient light, colour grade, the backdrop's parallax layers and the clouds. */
 export function skyPass(game: BattleGame): RenderPass {
   const art = artLookup(game);
@@ -52,13 +63,13 @@ export function skyPass(game: BattleGame): RenderPass {
       const night = sky.night;
       sky.colors(f.sky);
       f.ambient = sky.ambient;
-      // The old scene's fog and rain overlays, as a paler, flatter, or darker grade; the biome's colour cast on top
+      // Fog and rain overlays, as a paler, flatter, or darker grade; the biome's colour cast on top
       const grade = f.effects.grade;
       grade.saturation = (1.1 - night * 0.25) * (1 - 0.3 * sky.fog);
       grade.contrast = 1.05 * (1 - 0.35 * sky.fog);
       grade.exposure = (1 + 0.2 * sky.fog) * (1 - 0.16 * sky.wet);
       grade.tint = sky.tinted(mixRgb(0xfff4e8, 0xd8e4ff, night));
-      // The backdrop stands on the horizon as the old scene placed it (`parallaxBase`), for this view height
+      // The backdrop stands on the horizon as the level's base ground places it, for this view height
       const H = v.h / v.zoom;
       const hz = sky.horizon;
       const B = sky.horizonY;
@@ -74,7 +85,7 @@ export function skyPass(game: BattleGame): RenderPass {
         l.y = b.top ? f.camera.y * b.factor - H / 2 : H * hz - H / 2 + (H / 2 + B - H * hz) * b.factor + b.lift;
         l.tint = (rgb * 256 + Math.round(alpha * 255)) >>> 0;
       };
-      // At a biome border, each depth's old layer fades out under the new one
+      // At a biome border, each depth's previous layer fades out under the new one
       const fade = sky.fade;
       for (let i = 0; i < Math.max(sky.backdrop.length, sky.previous.length); i++) {
         if (fade < 1) push(sky.previous[i], 1 - fade);
@@ -203,7 +214,7 @@ export function unitsPass(game: BattleGame): RenderPass {
   };
 }
 
-/** Shots in flight: a rotated sprite, or the old engine's pixel streaks; glowing ones light the night. */
+/** Shots in flight: a rotated sprite, or pixel streaks; glowing ones light the night. */
 export function projectilesPass(game: BattleGame): RenderPass {
   const { pos, prev, vel } = game.core;
   const { projectile } = game.c;

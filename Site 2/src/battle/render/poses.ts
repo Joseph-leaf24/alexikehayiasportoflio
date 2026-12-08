@@ -1,5 +1,5 @@
 /**
- * Pose pickers: which frame of a unit's art set to draw from its state. The old troop and player sprites share one
+ * Pose pickers: which frame of a unit's art set to draw from its state. Troop and player sprites share one
  * layout (idle, four running frames, jumping), so `humanoidPose` serves every soldier.
  */
 import { BODY_GROUNDED } from "@/engine";

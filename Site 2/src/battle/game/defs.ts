@@ -94,7 +94,7 @@ export interface UnitDef {
   readonly score?: number;
   /** Art set id (`content.art`). */
   readonly art: string;
-  /** Default: the humanoid poses (idle, run ×4, jump), as the old troop and player sprites are laid out. */
+  /** Default: the humanoid poses (idle, run ×4, jump). */
   readonly pose?: PoseFn;
   readonly draw?: UnitDrawFn;
   /** Sprite layer (default by team: players 8, everyone else 7). */
@@ -109,9 +109,9 @@ export interface UnitDef {
   readonly armour?: number;
   /** Killed and flung outright by a blast that reaches it (light infantry), instead of only damaged. */
   readonly blastKills?: boolean;
-  /** Takes this fixed damage from any hostile blast in reach (the squad's 3), instead of the falloff. */
+  /** Takes this fixed damage from any hostile blast in reach (the squad's 2), instead of the falloff. */
   readonly blastTaken?: number;
-  /** Takes this damage from a falling chunk instead of being crushed outright (the squad: the old game never was). */
+  /** Takes this damage from a falling chunk instead of being crushed outright (the squad never is). */
   readonly crushTaken?: number;
   /** Effect id played where it dies. */
   readonly deathFx?: string;
@@ -177,11 +177,11 @@ export interface WeaponDef {
 export interface BlastSpec {
   /** Radius, px. */
   readonly r: number;
-  /** Terrain hits at the centre (default r / 7, as the old engine); 255 clears outright. */
+  /** Terrain hits at the centre (default r / 7); 255 clears outright. */
   readonly power?: number;
-  /** Carve radius as a fraction of `r` (default 0.62, the old dig). */
+  /** Carve radius as a fraction of `r` (default 0.62). */
   readonly dig?: number;
-  /** Damage at the centre, on top of 3 anywhere in reach, to units not killed outright (default 10; the old ×r/22). */
+  /** Damage at the centre, on top of 3 anywhere in reach, to units not killed outright (default 10). */
   readonly damage?: number;
   /** Fling speed at the centre, px/s (default 220). */
   readonly knock?: number;
@@ -309,8 +309,8 @@ export interface ArtDef {
   /** Paints every frame, in pose order; called once, in a browser, the first time the set is needed. */
   readonly paint: () => readonly ArtFrame[];
   /**
-   * Frames per pose: 2 when the painter supplies a left-facing copy after each right-facing frame (the old
-   * painters do), 1 when the renderer mirrors it.
+   * Frames per pose: 2 when the painter supplies a left-facing copy after each right-facing frame (as
+   * the vehicle painters do), 1 when the renderer mirrors it.
    */
   readonly facings?: 1 | 2;
   /** Paint at boot rather than on first use (backdrops and anything drawn every frame). */

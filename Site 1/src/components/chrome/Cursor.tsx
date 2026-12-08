@@ -26,6 +26,7 @@ export default function Cursor() {
     let visible = false;
     let magnet: HTMLElement | null = null;
     const stick = { x: 0, y: 0 };
+    const centre = { x: 0, y: 0 };
     // The pull's transform transition is appended to the control's own transitions, so its colour
     // fill keeps animating, and taken off again once the control has settled back
     const own = new WeakMap<HTMLElement, string>();
@@ -56,11 +57,17 @@ export default function Cursor() {
       if (next !== magnet) {
         if (magnet) release(magnet);
         magnet = next;
+        // Its centre, measured once as the pointer arrives: measured on every move it would include the pull
+        // written since (and still easing in), and drift with it. A scroll lets the control go (`onScroll`)
+        if (magnet) {
+          const r = magnet.getBoundingClientRect();
+          centre.x = r.left + r.width / 2;
+          centre.y = r.top + r.height / 2;
+        }
       }
       if (magnet) {
-        const r = magnet.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
+        const cx = centre.x;
+        const cy = centre.y;
         const dx = Math.max(-14, Math.min(14, (pos.x - cx) * 0.28));
         const dy = Math.max(-10, Math.min(10, (pos.y - cy) * 0.38));
         glide(magnet, 0.25);

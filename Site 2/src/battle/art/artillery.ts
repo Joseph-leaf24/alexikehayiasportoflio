@@ -1,6 +1,5 @@
 /**
- * The artillery's art: the old gun emplacements (`drawEmplacement`, art.ts:4362), drawn larger and in more detail.
- * Four pieces dug in behind sandbags: a field howitzer on its wheeled carriage, a rocket pod's tilting launch box,
+ * The artillery's art. Four pieces dug in behind sandbags: a field howitzer on its wheeled carriage, a rocket pod's tilting launch box,
  * a twin flak gun and a SAM site's missile rail. Each set faces right, pivoted at the gun's feet: per barrel angle a
  * resting pose and a recoiled one, then a charred wreck.
  */

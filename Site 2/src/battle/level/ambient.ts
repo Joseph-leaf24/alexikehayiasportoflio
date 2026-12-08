@@ -1,9 +1,8 @@
 /**
- * The level's ambient effects, as the old game's `ambient` made them: flames over
- * fires, braziers and the sprite props that burn (`asset(id).flames`), smoke from their `smoke`, and spray at a
- * waterfall's foot. The old ran every frame, about 60 times a second; this runs 15 times, so it makes four times as
- * much per run (two flames where the old made one at even odds, and so on). Campfires and braziers also spit embers
- * and campfires send up a column of wood smoke; after dark moths flutter round the lamps.
+ * The level's ambient effects: flames over fires, braziers and the sprite props that burn (`asset(id).flames`),
+ * smoke from their `smoke`, and spray at a waterfall's foot. It runs 15 times a second, so each run makes four times
+ * what a 60 Hz frame would (two flames where one frame would make one at even odds, and so on). Campfires and
+ * braziers also spit embers and campfires send up a column of wood smoke; after dark moths flutter round the lamps.
  */
 import { asset } from "@/battle/art/assets";
 import { PARTICLE_ADDITIVE, PARTICLE_EMISSIVE, TILE, type System } from "@/engine";
@@ -16,7 +15,7 @@ import type { LevelSource } from "./generator";
 const UP = -Math.PI / 2;
 
 const EFFECTS: Readonly<Record<string, EffectDef>> = {
-  /** The old `flame`: a lick of fire rising off a campfire, a brazier or a wreck. */
+  /** A lick of fire rising off a campfire, a brazier or a wreck. */
   "level.flame": {
     count: 1,
     speed: [26, 46],
@@ -29,7 +28,7 @@ const EFFECTS: Readonly<Record<string, EffectDef>> = {
     ramp: true,
     flags: PARTICLE_EMISSIVE | PARTICLE_ADDITIVE,
   },
-  /** The old `puff`: dark smoke drifting up. */
+  /** Dark smoke drifting up. */
   "level.smoke": {
     count: 1,
     speed: [8, 22],
@@ -120,7 +119,7 @@ export function registerAmbientEffects(content: Content): void {
   for (const [id, def] of Object.entries(EFFECTS)) content.effects.register(id, def);
 }
 
-/** Two flames at (x, y), each up to 4 px either side, as two frames of the old. */
+/** Two flames at (x, y), each up to 4 px either side, as two frames. */
 function flames(game: BattleGame, x: number, y: number): void {
   for (let k = 0; k < 2; k++) emitEffect(game, "level.flame", x + (game.rng.fx.next() - 0.5) * 8, y);
 }

@@ -65,6 +65,8 @@ function Telemetry() {
   const blocksRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let current = sceneState.formation;
+    // The same breakpoint as the CSS that shows it: a media query's answer is cached, computed style is not
+    const wide = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 1280px)") : null;
     const id = window.setInterval(() => {
       if (!sceneState.webgl) {
         setWebgl(false);
@@ -72,8 +74,7 @@ function Telemetry() {
         return;
       }
       // Hidden by CSS below 1280 px wide: nothing to update
-      const root = rootRef.current;
-      if (!root || getComputedStyle(root).display === "none") return;
+      if (!rootRef.current || wide?.matches === false) return;
       if (sceneState.formation !== current) {
         current = sceneState.formation;
         setFormation(current);

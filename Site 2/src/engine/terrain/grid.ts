@@ -54,11 +54,11 @@ export type TerrainGenerator = (terrain: Terrain, colFrom: number, colTo: number
 export interface TerrainOptions {
   /** Seeds tile variants and every random choice the simulation makes. */
   seed?: number;
-  /** Called by `ensure` to fill new columns, like the old engine's `extend()`. */
+  /** Called by `ensure` to fill new columns. */
   generate?: TerrainGenerator;
   /**
    * Wake the physics on freshly generated columns so loose ground and liquids settle at once. Off by default:
-   * generated terrain stays as placed (as in the old engine) until something disturbs it.
+   * generated terrain stays as placed until something disturbs it.
    */
   wakeOnGenerate?: boolean;
   /** Columns a generator may write past the stretch it was asked for (default 128); kept free ahead of it. */

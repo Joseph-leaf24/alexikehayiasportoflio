@@ -1,7 +1,7 @@
 /**
  * The squad: eight players P1–P8 with stable entities for the whole run, the advance point their formation moves
- * along (the old `moveSquad`: it pushes on, holds while there's a fight just ahead, never runs away from the squad),
- * downed players coming back by parachute, and the camera's framing of them (the old `cameraTarget`).
+ * along (it pushes on, holds while there's a fight just ahead, never runs away from the squad),
+ * downed players coming back by parachute, and the camera's framing of them.
  */
 import { BODY_SOLID_TO_SHOTS, BODY_UNINDEXED, indexOf, LEVEL_H, place, resource, TILE, type System } from "@/engine";
 import { PLAYER_COLORS } from "@/data/squad";
@@ -22,7 +22,7 @@ const DROP_GAP = 0.4;
 export class Squad {
   /** The formation's anchor, world px. */
   advance = START_X;
-  /** How fast it moves on, px/s (the old jungle theme's 38). */
+  /** How fast it moves on, px/s. */
   speed = 38;
   /** Seconds a fight just ahead has held the squad up; past 4 it pushes on regardless. */
   holdT = 0;
@@ -30,6 +30,8 @@ export class Squad {
   holdAt = Infinity;
   /** A point the camera eases a little toward (a live boss), or NaN. */
   focus = NaN;
+  /** A highlight the director cuts to (`level/director.ts`), or NaN; a boss's focus wins. */
+  cut = NaN;
   /** Player entities by player id 0–7. */
   readonly players: number[] = [];
   /** Player ids waiting to drop back in, and seconds until the next drop. */
@@ -78,7 +80,7 @@ export function release(game: BattleGame, id: number, x: number, y: number): voi
 
 /**
  * Take a player out until the next drop: hidden, off to the left of the view, queued. One still up (stuck, or left
- * behind) is benched, not killed: no "DOWN", as in the old game.
+ * behind) is benched, not killed: no "DOWN".
  */
 export function queueDrop(game: BattleGame, id: number): void {
   const sq = game.world.res(SQUAD);
@@ -101,7 +103,7 @@ export function queueDrop(game: BattleGame, id: number): void {
 
 const near: number[] = [];
 
-/** The advance point ("director" phase), after the old `moveSquad`. */
+/** The advance point ("director" phase). */
 export function advanceSystem(game: BattleGame): System {
   return {
     name: "squad.advance",
@@ -210,6 +212,7 @@ export function squadCamera(game: BattleGame): { x: number; y: number } {
   framing.x = left + W / 2;
   framing.y = top + H / 2;
   // A little toward the focus, never more than a fifth of the view
-  if (!Number.isNaN(sq.focus)) framing.x += Math.max(-W * 0.2, Math.min(W * 0.2, (sq.focus - framing.x) * 0.25));
+  const lean = Number.isNaN(sq.focus) ? sq.cut : sq.focus;
+  if (!Number.isNaN(lean)) framing.x += Math.max(-W * 0.2, Math.min(W * 0.2, (lean - framing.x) * 0.25));
   return framing;
 }

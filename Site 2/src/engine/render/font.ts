@@ -3,7 +3,7 @@ import { makeCanvas } from "./canvas";
 import type { SpriteBuffer } from "./types";
 
 /**
- * The 3×5 pixel font, ported from the old game's `pixelText`: each glyph is five rows
+ * The 3×5 pixel font: each glyph is five rows
  * of three bits. The second block adds the symbols the HUD and debug overlay need.
  */
 export const GLYPHS: Readonly<Record<string, string>> = {
@@ -71,7 +71,7 @@ export const GLYPHS: Readonly<Record<string, string>> = {
   "·": "000000010000000",
 };
 
-/** The outline colour of the old font. */
+/** The outline colour. */
 export const INK = 0x0d0b14ff;
 export const GLYPH_W = 3;
 export const GLYPH_H = 5;
@@ -89,13 +89,13 @@ export const GLYPH_OF = (() => {
   return t;
 })();
 
-/** The atlas frames for each glyph and its outline (the old font's 4-way outline plus a drop shadow). */
+/** The atlas frames for each glyph and its outline (a 4-way outline plus a drop shadow). */
 export interface FontFrames {
   glyph: Int32Array;
   outline: Int32Array;
 }
 
-/** The outline mask: the glyph moved by each of the old offsets, in a 5×7 cell with its pivot at (1, 1). */
+/** The outline mask: the glyph moved by each outline offset, in a 5×7 cell with its pivot at (1, 1). */
 export function outlineBits(bits: string): Uint8Array {
   const out = new Uint8Array(5 * 7);
   const offs = [

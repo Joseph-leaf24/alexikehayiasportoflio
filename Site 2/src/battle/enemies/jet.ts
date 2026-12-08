@@ -1,6 +1,5 @@
 /**
- * Jets on bombing runs (`PLANES`, `PLANE_MIX`, game.ts:224-268; the runs, game.ts:6694-6920; `drawPlane`,
- * art.ts:4220-4361): they streak right to left across the top of the view and drop their bombs over the squad. The
+ * Jets on bombing runs: they streak right to left across the top of the view and drop their bombs over the squad. The
  * bomber, fighter and attacker carry a few; the heavy bomber flies high and slow and lays a carpet; the dive bomber
  * dives at the squad, lets go low down and pulls back up; the rocket jet fires three rockets ahead of it. Fighters
  * draw a pale streak at speed, low jets a shadow on the ground; shot down, they crash and explode where they land.
@@ -32,7 +31,7 @@ interface Plane {
   weight: number;
 }
 
-/** The old `PLANES` (hp × 1.6 below), with each one's share of the runs. */
+/** The jet types (hp × 1.6 below), with each one's share of the runs. */
 const PLANES: Record<JetType, Plane> = {
   bomber: { speed: 170, bombs: 8, more: 4, hp: 4, hw: 26, drop: 0.25, weight: 2 },
   fighter: { speed: 300, bombs: 2, more: 0, hp: 2, hw: 14, drop: 0.25, weight: 2 },

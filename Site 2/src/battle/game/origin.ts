@@ -2,7 +2,8 @@
  * The floating origin for the endless level. Positions are f32, so once the camera is two terrain rings
  * (8,192 px) out, everything slides back by one ring (4,096 px): entity positions, the terrain's column window (a
  * whole ring, so every cell keeps its ring slot), the camera, particles, lights and every tracked world-x column.
- * It waits for the terrain's structure work to be idle, because a support check in progress holds absolute columns.
+ * It waits for the terrain's structure work to be idle, because a support check in progress holds absolute columns,
+ * and for a moment with no delayed calls waiting, because those hold world x.
  */
 import { RING, shiftOrigin, TILE, type ComponentBase } from "@/engine";
 import type { BattleGame } from "./BattleGame";
@@ -38,6 +39,9 @@ export class Origin {
   update(): void {
     const g = this.game;
     if (g.camera.x < this.threshold || g.terrain.structure.pending) return;
+    // Delayed calls (a chain of blasts down a wreck) hold world x: shift once none is waiting, unless the camera has
+    // gone a whole ring past the threshold without such a moment
+    if (g.timers.pending > 0 && g.camera.x < this.threshold + ORIGIN_STEP) return;
     this.shift(-ORIGIN_STEP * Math.floor((g.camera.x - this.threshold) / ORIGIN_STEP + 1));
   }
 

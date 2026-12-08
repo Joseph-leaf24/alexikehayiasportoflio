@@ -19,7 +19,7 @@ import { lobAt } from "../physics/weapons";
 import { factionOf } from "./factions";
 import { makeGiant, spawnAirship, spawnBehemoth } from "./giants";
 import type { FootKind } from "./roster";
-import type { ScheduleEntry } from "./schedule";
+import { airY, type ScheduleEntry } from "./schedule";
 
 /** What the events need from the enemies feature. */
 export interface EventKit {
@@ -70,7 +70,7 @@ function bring(game: BattleGame, e: ScheduleEntry, n: number, gap: number): void
       if (g.stats.enemies >= g.enemyCap) return;
       const cam = g.camera;
       const x = cam.right + 60 + (k % 2) * 30;
-      const y = e.air ? cam.top + 40 + (k % 3) * 16 : g.terrain.surfaceY(x, 0);
+      const y = e.air ? airY(g, x, cam.top + 40 + (k % 3) * 16) : g.terrain.surfaceY(x, 0);
       if (e.spawn) e.spawn(g, x, y);
       else g.spawn(e.id, x, y, { facing: -1 });
     });

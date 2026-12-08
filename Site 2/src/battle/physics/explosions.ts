@@ -1,5 +1,5 @@
 /**
- * Explosions, after the old engine's `explode`: carve the terrain (soft ground breaks at once, rock needs a big or
+ * Explosions: carve the terrain (soft ground breaks at once, rock needs a big or
  * repeated blast), throw debris in the colours of what broke, kill or hurt and fling the units in reach, then the
  * look: fireball and smoke, a shockwave, a flash of light, screen shake and, for big ones, a white flash. Emits
  * `blast`. Light infantry caught in a blast is killed and flung; armour and bosses take damage; props (barrels,

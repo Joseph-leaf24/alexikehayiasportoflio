@@ -1,5 +1,5 @@
 /**
- * Artillery (the old `updateEmplacement`): the guns a level digs in behind sandbags (its "howitzer", "rocketpod",
+ * Artillery: the guns a level digs in behind sandbags (its "howitzer", "rocketpod",
  * "flakgun" and "samsite" spawns), and a battery the Regime brings up now and then. A piece never moves: it trains
  * on the nearest squad member in range and fires. The howitzer lobs a heavy shell, the rocket pod ripples off a
  * salvo of six, the flak gun pumps out airbursts (at anything flying first), the SAM site sends up a pair of homing

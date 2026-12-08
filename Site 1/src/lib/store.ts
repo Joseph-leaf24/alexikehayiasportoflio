@@ -87,7 +87,10 @@ export function onAppReady(cb: () => void): () => void {
  * Formations the cubes morph between: one per home section (village → shatter → clusters →
  * network → bars → villageTop), plus "cube" for project pages and "lost" for the 404.
  */
-export type LayoutKey = "village" | "shatter" | "clusters" | "network" | "bars" | "villageTop" | "cube" | "lost";
+export const LAYOUT_KEYS = ["village", "shatter", "clusters", "network", "bars", "villageTop", "cube", "lost"] as const;
+export type LayoutKey = (typeof LAYOUT_KEYS)[number];
+export const isLayoutKey = (s: string | undefined): s is LayoutKey =>
+  (LAYOUT_KEYS as readonly string[]).includes(s ?? "");
 
 /** Written by the pages and input handlers and read by the scene on every frame. Not reactive. */
 export const sceneState = {

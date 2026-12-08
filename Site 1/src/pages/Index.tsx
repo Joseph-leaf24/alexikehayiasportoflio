@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import Hero from "@/components/Hero";
 import About from "@/components/About";
@@ -7,7 +7,7 @@ import Skills from "@/components/Skills";
 import Work from "@/components/Work";
 import Contact from "@/components/Contact";
 import { specializations } from "@/data/profile";
-import { nav, sceneState, ui, type LayoutKey } from "@/lib/store";
+import { isLayoutKey, nav, sceneState, ui } from "@/lib/store";
 import { refreshScroll, scrollToTarget } from "@/lib/smoothScroll";
 import { HOME_Y, readNumber, save, SPEC } from "@/lib/session";
 
@@ -74,10 +74,11 @@ const Index = () => {
     sceneState.override = null;
     const sections = Array.from(document.querySelectorAll<HTMLElement>("[data-scene]"));
     const measure = () => {
-      sceneState.stops = sections.map((el) => ({
-        y: el.getBoundingClientRect().top + window.scrollY,
-        layout: el.dataset.scene as LayoutKey,
-      }));
+      // A section naming a layout the scene doesn't have is skipped (the scene would have nothing to draw)
+      sceneState.stops = sections.flatMap((el) => {
+        const layout = el.dataset.scene;
+        return isLayoutKey(layout) ? [{ y: el.getBoundingClientRect().top + window.scrollY, layout }] : [];
+      });
     };
     measure();
     const ro = new ResizeObserver(() => {
@@ -108,14 +109,21 @@ const Index = () => {
     };
   }, []);
 
+  // The sections around Work don't change with the open specialization: made once, so switching it re-renders only
+  // Work, not the whole page (Skills alone is a few hundred elements)
+  const [hero, about, domains, skills, contact] = useMemo(
+    () => [<Hero />, <About />, <Domains onExplore={setActive} />, <Skills />, <Contact />],
+    []
+  );
+
   return (
     <>
-      <Hero />
-      <About />
-      <Domains onExplore={setActive} />
-      <Skills />
+      {hero}
+      {about}
+      {domains}
+      {skills}
       <Work active={active} setActive={setActive} />
-      <Contact />
+      {contact}
     </>
   );
 };

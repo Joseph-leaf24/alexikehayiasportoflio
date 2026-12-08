@@ -1,5 +1,5 @@
 /**
- * The sniper (game.ts:3816-3822; its laser sight, PixelScene.tsx:2230): it holds its spot on high ground, paints its
+ * The sniper: it holds its spot on high ground, paints its
  * target with a red laser for 0.9 s, then fires one hard, fast round. The laser runs steady and brighter just before
  * the shot, and at night the scope glints.
  */

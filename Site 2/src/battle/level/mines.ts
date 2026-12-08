@@ -12,6 +12,7 @@ import { asset } from "../art/assets";
 import { assetArt, registerShapeArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";
 import { artLookup, emitEffect, LAYER, type RenderPass } from "../render";
+import type { Spawn } from "./blocks";
 import type { LevelSource } from "./generator";
 
 /** A cage's round trip: waiting at the bottom, rising, waiting at the top, falling, in s. */
@@ -91,7 +92,19 @@ export class Mines {
   readonly rails: Rail[] = [];
   readonly belts: Belt[] = [];
   readonly mills: Mill[] = [];
-  readonly seen = new WeakSet<object>();
+  /** The mine spawns placed but not yet near the camera. */
+  readonly pending: Spawn[] = [];
+}
+
+const MINE_KINDS = new Set<string>(["minelift", "minerail", "conveyor", "stampmill"]);
+/** How far behind the camera the machinery is dropped, px. */
+const BEHIND = 600;
+
+/** Drop the entries of `list` that `end` puts well behind `left`, in place. */
+function prune<T>(list: T[], end: (e: T) => number, left: number): void {
+  let n = 0;
+  for (const e of list) if (end(e) >= left - BEHIND) list[n++] = e;
+  list.length = n;
 }
 
 function registerMineArt(game: BattleGame): void {
@@ -228,6 +241,9 @@ function registerMineArt(game: BattleGame): void {
 export function installMines(game: BattleGame, level: LevelSource): void {
   registerMineArt(game);
   const mines = new Mines();
+  level.onSpawn((s) => {
+    if (MINE_KINDS.has(s.kind)) mines.pending.push(s);
+  });
   game.world.events.on("levelStart", () => {
     mines.lifts.length = mines.rails.length = mines.belts.length = mines.mills.length = 0;
   });
@@ -242,8 +258,10 @@ export function installMines(game: BattleGame, level: LevelSource): void {
       const left = cam.left + off,
         right = cam.right + off;
       const r = game.rng.fx;
-      for (const s of level.spawns) {
-        if (mines.seen.has(s) || s.x > right + 400) continue;
+      for (let k = mines.pending.length - 1; k >= 0; k--) {
+        const s = mines.pending[k];
+        if (s.x > right + 400) continue;
+        mines.pending.splice(k, 1);
         const ex = s.extra ?? [];
         const phase = r.next() * 30;
         if (s.kind === "minelift") {
@@ -267,10 +285,13 @@ export function installMines(game: BattleGame, level: LevelSource): void {
           });
         else if (s.kind === "conveyor")
           mines.belts.push({ x0: ex[0] ?? s.x, x1: ex[1] ?? s.x + 40, y: s.y, ore: ex[2] ?? COAL });
-        else if (s.kind === "stampmill") mines.mills.push({ x: s.x, y: s.y });
-        else continue;
-        mines.seen.add(s);
+        else mines.mills.push({ x: s.x, y: s.y });
       }
+      // Machinery well behind: gone
+      prune(mines.lifts, (e) => e.wx + 20, left);
+      prune(mines.rails, (e) => e.x1, left);
+      prune(mines.belts, (e) => e.x1, left);
+      prune(mines.mills, (e) => e.x + 20, left);
       const t = game.now;
       // Sparks off the cart wheels on the move, dust where the stamps fall
       for (const rail of mines.rails) {

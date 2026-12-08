@@ -199,6 +199,27 @@ describe("frame loop", () => {
     expect(world.time.tick).toBe(t + 2);
   });
 
+  it("asleep and held, still draws its first frame and redraws once after invalidate (a resize), without ticking", () => {
+    const { fake, world, renders, loop } = setup({ sleep: () => true, slowmo: () => 0 });
+    loop.start();
+    fake.frame(0);
+    expect(renders.length).toBe(1);
+    const t = world.time.tick;
+    fake.frame(100);
+    fake.timer();
+    fake.frame(200);
+    expect(renders.length).toBe(1);
+    loop.invalidate();
+    fake.timer();
+    fake.frame(300);
+    expect(renders.length).toBe(2);
+    fake.timer();
+    fake.frame(400);
+    expect(renders.length).toBe(2);
+    expect(world.time.tick).toBe(t);
+    loop.stop();
+  });
+
   it("clamps a long stall to maxFrameDt and the step cap", () => {
     const { fake, world, loop } = setup({ maxFrameDt: 0.1 });
     loop.start();

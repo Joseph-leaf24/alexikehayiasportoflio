@@ -48,6 +48,21 @@ describe("battle vertical slice (headless)", () => {
     expect(hashWorld(drawn.world)).toBe(hashWorld(plain.world));
   });
 
+  it("building a frame leaves the world exactly as it was, every tick of a long run with a boss and warships (seed 1)", () => {
+    const g = new BattleGame({ seed: 1 });
+    const frame = createFrame();
+    let changed = -1;
+    runHeadless(g.world, 70, {
+      onTick: (w, tick) => {
+        const before = hashWorld(w);
+        g.buildFrame(frame, 0.5);
+        if (hashWorld(w) !== before) changed = tick;
+        return changed < 0;
+      },
+    });
+    expect(changed, "first tick a frame build changed the world").toBe(-1);
+  }, 60_000);
+
   it("downed players drop back in by parachute", () => {
     const g = new BattleGame({ seed: 3 });
     const down: number[] = [];

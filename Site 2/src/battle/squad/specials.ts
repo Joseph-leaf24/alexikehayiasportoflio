@@ -275,7 +275,7 @@ const persuade: SpecialFn = (game, _p, id) => {
   }
 };
 
-/** Back to their own side: the old team, no target, no tint. */
+/** Back to their own side: the original team, no target, no tint. */
 function turnBack(game: BattleGame, e: number, was: Persuaded): void {
   if (!game.world.alive(e)) return;
   const j = indexOf(e);

@@ -1,5 +1,5 @@
 /**
- * The squad's arms: the old game's 17 weapons (`WEAPONS`) in their old order, the projectile guns in `guns.ts` and
+ * The squad's arms: the 17 weapons (`WEAPONS`), the projectile guns in `guns.ts` and
  * the beams in `rays.ts`, plus the hand grenade thrown as each player's special. Player n starts with weapon n;
  * supply crates hand out the rest for a while.
  */
@@ -10,7 +10,7 @@ import { playerArt } from "../art";
 import { registerGuns } from "./guns";
 import { installRays, registerRays } from "./rays";
 
-/** Weapon ids by the old weapon number. */
+/** Weapon ids by weapon number. */
 export const ARSENAL = [
   "squad.rifle",
   "squad.shotgun",
@@ -44,7 +44,7 @@ export const GRENADE: ProjectileDef = {
   look: { colors: [0x3a5a2aff], size: 2, blink: 0xff3b3bff },
 };
 
-/** Put weapon `w` (the old number, 0–16) in a unit's hands, starting a fresh burst; a player is drawn holding it. */
+/** Put weapon `w` (its number, 0–16) in a unit's hands, starting a fresh burst; a player is drawn holding it. */
 export function equip(game: BattleGame, id: number, w: number): void {
   const i = indexOf(id);
   const { weapon, player, unit } = game.c;

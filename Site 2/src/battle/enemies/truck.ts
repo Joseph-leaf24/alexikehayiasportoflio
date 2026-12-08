@@ -1,5 +1,5 @@
 /**
- * The troop truck (`updateTruck`, game.ts:5478-5506; `drawTruck`, art.ts:2304-2363): it drives up, exhaust puffing,
+ * The troop truck: it drives up, exhaust puffing,
  * parks near the squad, drops its tailgate and up to five troops pile out of the back, already alert; empty, it drives
  * back off to the right. Destroyed, it explodes with whoever is still in it and leaves a burning wreck.
  */

@@ -1,6 +1,5 @@
 /**
- * The art feature: registers the art sets content draws with (painted lazily in a browser by the old engine's
- * painters) and the terrain tile painter. Ids: `player.<0-7>.<weapon 0-16>`, `troop.<look>.<kind>`,
+ * The art feature: registers the art sets content draws with (painted lazily in a browser) and the terrain tile painter. Ids: `player.<0-7>.<weapon 0-16>`, `troop.<look>.<kind>`,
  * `backdrop.<theme>.<peaks|far|mid|near>`, `prop.<name>`, `asset.<id>`, `sky.cloud`, `fx.chute`. Other features add sets the
  * same way (`registerTroopArt` for another theme's uniforms, `registerStripArt` for runs of colour drawn at any size,
  * `registerShapeArt` for small shapes drawn by hand, or `game.content.art.register` for their own).
@@ -30,7 +29,7 @@ import {
 export { ArtBook, tilesFromSheet, type TilePainter } from "./ArtBook";
 export { HUMANOID_POSES, STRIP_PIECE, type ShapeSpec, type TroopKind } from "./painters";
 
-/** The old game's weapon count: every player can be painted holding any of them. */
+/** The weapon count: every player can be painted holding any of them. */
 export const WEAPON_ART = 17;
 
 const TROOP_KINDS: readonly TroopKind[] = [
@@ -74,7 +73,7 @@ export const playerArt = (p: number, w: number): string => `player.${p}.${w}`;
 export const troopArt = (look: string, kind: TroopKind): string => `troop.${look}.${kind}`;
 
 export const backdropArt = (kind: string, layer: BackdropLayerName): string => `backdrop.${kind}.${layer}`;
-/** Art id of an old scene prop (`ASSETS`): pose 0 lit, pose 1 in shadow, two facings. */
+/** Art id of a scene prop: pose 0 lit, pose 1 in shadow, two facings. */
 export const assetArt = (id: string): string => `asset.${id}`;
 
 /** A run of plain colour (`paintStrip`), for things drawn at any size; one already registered is left as it is. */
@@ -104,11 +103,18 @@ export function registerTroopArt(content: Content, look: Backdrop): void {
  * A theme's backdrop layers, painted on first use, or at boot when `eager` (the first level's, drawn from the first
  * frame); a backdrop already registered is left as it is.
  */
+const BACKDROP_LAYERS = ["peaks", "far", "mid", "near"] as const satisfies readonly BackdropLayerName[];
+
 export function registerBackdropArt(content: Content, kind: Backdrop, eager = false): void {
-  for (const layer of ["peaks", "far", "mid", "near"] as const satisfies readonly BackdropLayerName[]) {
+  for (const layer of BACKDROP_LAYERS) {
     const id = backdropArt(kind, layer);
     if (!content.art.has(id)) content.art.register(id, { paint: () => paintBackdrop(kind, layer), eager });
   }
+}
+
+/** Paint a backdrop's layers ahead of time, in idle time (`ArtBook.warm`): the land after the next border's. */
+export function warmBackdrop(game: BattleGame, kind: Backdrop): void {
+  game.art.warm(BACKDROP_LAYERS.map((layer) => backdropArt(kind, layer)));
 }
 
 export function install(game: BattleGame): void {

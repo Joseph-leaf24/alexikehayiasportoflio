@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Linkedin } from "lucide-react";
-import profilePhoto from "@/assets/profile_photo.jpg";
+import profilePhoto from "@/assets/profile_photo.webp";
 import { allProjects, profile, specializations } from "@/data/profile";
 import { SKILLS } from "@/data/skills";
 import { gsap, prefersReducedMotion } from "@/lib/smoothScroll";

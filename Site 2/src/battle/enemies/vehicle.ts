@@ -13,7 +13,7 @@ import { hostileTo, TEAM_NEUTRAL } from "../game/teams";
 import { LAYER } from "../render/layers";
 import { SQUAD } from "../squad/squad";
 
-/** The squad's advance point (the old `this.advance`), or the view's left edge without a squad. */
+/** The squad's advance point, or the view's left edge without a squad. */
 export function advanceX(game: BattleGame): number {
   return game.world.tryRes(SQUAD)?.advance ?? game.camera.left;
 }

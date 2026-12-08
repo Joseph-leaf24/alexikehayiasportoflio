@@ -56,6 +56,8 @@ describe("HUD", () => {
 
   it("shows live telemetry, the clock, the scroll meter and the current section", () => {
     useAnimationTimers();
+    // Wide enough for the CSS to show the telemetry: it isn't updated where it's hidden
+    media["(min-width: 1280px)"] = true;
     sceneState.blocks = 12941;
     sceneState.formation = "network";
     sceneState.cam.x = -1.5;

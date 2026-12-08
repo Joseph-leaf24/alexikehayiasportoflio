@@ -1,5 +1,5 @@
 /**
- * The boss bar (the old one, PixelScene.tsx:2604-2628): while a boss lives, its name at the top centre of the view
+ * The boss bar: while a boss lives, its name at the top centre of the view
  * over a 120 × 4 px bar, red by its health on a dark ground, in a light 1 px border.
  *
  * Pass: bosses.bar (690, under the banners).

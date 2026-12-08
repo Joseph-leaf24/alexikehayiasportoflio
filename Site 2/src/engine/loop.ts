@@ -34,7 +34,10 @@ export interface LoopOptions {
   maxFps?: number;
   /** An extra slow-motion factor read every frame, on top of `world.time.slowmo`. */
   slowmo?: () => number;
-  /** While this returns true the loop sleeps: no ticks, no renders (the Wallpaper when windows cover it). */
+  /**
+   * While this returns true the loop sleeps: no ticks, no renders (the Wallpaper when windows cover it), except one
+   * redraw after `invalidate()`.
+   */
   sleep?: () => boolean;
   /** Longest real frame counted, in seconds (default 0.25), so a stall or a breakpoint doesn't fast-forward. */
   maxFrameDt?: number;
@@ -171,7 +174,7 @@ export class Loop {
   /** One frame at time `ms` (the rAF timestamp). Public so hosts that own their frame clock can drive it. */
   frame(ms: number): void {
     if (!this.isRunning) return;
-    if (this.hidden || this.opts.sleep?.()) {
+    if (this.hidden || (!this.dirty && this.opts.sleep?.())) {
       this.last = -1;
       if (!this.raf && !this.timer) this.timer = this.host.setTimer(this.onTimer, SLEEP_POLL_MS);
       return;

@@ -14,11 +14,16 @@ name: Deploy to GitHub Pages
 #    (e.g. Joseph-leaf24/alexikehayiasportoflio) and the *secret* PAGES_DEPLOY_KEY.
 #    The source stays private; only the compiled site in Site 1/dist/ is pushed to the
 #    public repo's gh-pages branch (as a single commit, no history).
-#    See DEPLOYMENT.md.
 
 on:
   push:
     branches: [main]
+    # Only changes that can alter the live site (or how it's built and checked) deploy it:
+    # a push touching only Site 2/, Wallpaper/, Projects/ or docs doesn't start the ~10-minute
+    # pipeline. Run it by hand (workflow_dispatch) to redeploy anyway.
+    paths:
+      - 'Site 1/**'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:

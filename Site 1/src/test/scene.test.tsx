@@ -21,7 +21,10 @@ vi.mock("three", async (importOriginal) => {
     }
     setSize() {}
     setClearColor() {}
-    compile() {}
+    // Done at once, so the tests' first frame comes as soon as it would after a real compile
+    compileAsync() {
+      return { then: (done: () => void) => done() };
+    }
     dispose() {}
   }
   return { ...actual, WebGLRenderer: FakeRenderer };

@@ -70,7 +70,7 @@ import { beam } from "../render/beams";
 export { ROSTER, type FootKind } from "./roster";
 export { INFANTRY_AI, REGIME_BULLET, REGIME_GRENADE, REGIME_RIFLE, TROOPER, infantryAi } from "./infantry";
 
-/** The jungle's `enemies`: the theme numbers scale the spawner relative to it, so the jungle stays as it was. */
+/** The jungle's `enemies`: the theme numbers scale the spawner relative to it. */
 const BASE_ENEMIES = 4.8;
 
 /** A troop kind by the theme's weights. */

@@ -1,7 +1,7 @@
 /**
- * The warships' art. The battleship is the old one (`battleshipFacingLeft`, art.ts:2532), painted facing right: a
+ * The warships' art. The battleship is painted facing right: a
  * stepped bridge, a funnel, a lattice mast with a sweeping radar, lifeboats, three main turrets and the quad flak
- * mounts, a bow wave and a wake. The aircraft carrier is new: a long grey hull with hangar bays and a red boot
+ * mounts, a bow wave and a wake. The aircraft carrier: a long grey hull with hangar bays and a red boot
  * topping, a flight deck with its markings, jets parked aft and a helicopter forward, the island with its bridge,
  * stack and radar, and flak mounts at the deck edges. Both pivot at the waterline; their poses run through the
  * radar's sweep (× the turrets' aims for the battleship), then a charred wreck, listing.
@@ -23,7 +23,7 @@ export const CARRIER_WRECK = SHIP_FRAMES;
 export const SUB_OPEN = SHIP_FRAMES;
 export const SUB_WRECK = SHIP_FRAMES * 2;
 
-/** The old battleship, facing left, its waterline at `y`: its turrets trained at `aim` (a world angle, facing left). */
+/** The battleship, facing left, its waterline at `y`: its turrets trained at `aim` (a world angle, facing left). */
 function battleshipFacingLeft(c: Ctx, x: number, y: number, t: number, aim: number) {
   const by = Math.round(y + Math.sin(t * 1.2) * 0.6);
   const hullC = "#6a7280";
@@ -134,7 +134,7 @@ function battleshipFacingLeft(c: Ctx, x: number, y: number, t: number, aim: numb
     if (Math.sin(t * 5 - k * 0.9) > 0.1) c.fillRect(x + 54 + k * 2, by + 1 - (k % 3 === 0 ? 1 : 0), k < 8 ? 2 : 1, 1);
 }
 
-/** Facing right: the old painter mirrored, its turrets at `aim` (facing right, negative up). */
+/** Facing right: the left-facing painter mirrored, its turrets at `aim` (facing right, negative up). */
 function battleship(c: Ctx, t: number, aim: number): void {
   c.save();
   c.scale(-1, 1);

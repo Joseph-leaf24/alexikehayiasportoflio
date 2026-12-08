@@ -178,7 +178,8 @@ describe("Work", () => {
 });
 
 describe("ProjectCard", () => {
-  it("links to the project and tilts toward the pointer", () => {
+  it("links to the project and tilts toward the pointer, once a frame", () => {
+    useAnimationTimers();
     const project = projectData.dataAnalytics.projects[0];
     renderRoute(<ProjectCard project={project} category="dataAnalytics" index={0} />);
     // The title is the link, stretched over the card by CSS; the card is the tilting article
@@ -188,12 +189,16 @@ describe("ProjectCard", () => {
     expect(card.tagName).toBe("ARTICLE");
     // No "Live dashboard" badge on the cards; the dashboards are on the project pages
     expect(screen.queryByText(/live dashboard/i)).toBeNull();
-    vi.spyOn(card, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 200, height: 100 } as DOMRect);
-    fireEvent(
-      card,
-      new PointerEvent("pointermove", { pointerType: "mouse", clientX: 150, clientY: 25, bubbles: true })
-    );
+    const box = vi
+      .spyOn(card, "getBoundingClientRect")
+      .mockReturnValue({ left: 0, top: 0, width: 200, height: 100 } as DOMRect);
+    // A burst of moves: measured once, written once, on the next frame, at the last position
+    for (const clientX of [20, 90, 150])
+      fireEvent(card, new PointerEvent("pointermove", { pointerType: "mouse", clientX, clientY: 25, bubbles: true }));
+    expect(card.style.getPropertyValue("--ry")).toBe("");
+    advance(20);
     expect(card.style.getPropertyValue("--ry")).toBe("2.25deg");
+    expect(box).toHaveBeenCalledTimes(1);
     fireEvent(card, new PointerEvent("pointermove", { pointerType: "touch", clientX: 0, clientY: 0, bubbles: true }));
     expect(card.style.getPropertyValue("--ry")).toBe("2.25deg");
     fireEvent.pointerLeave(card);

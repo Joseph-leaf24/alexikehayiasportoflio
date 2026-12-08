@@ -8,7 +8,7 @@ import { allProjects, projectPath, specializations } from "@/data/profile";
 import { projectData } from "@/data/projects";
 import { buildLayouts } from "@/components/gl/layouts";
 import { sceneState } from "@/lib/store";
-import { flush, renderRoute, resetState } from "./utils";
+import { advance, flush, renderRoute, resetState, useAnimationTimers } from "./utils";
 import { io } from "./setup";
 
 beforeEach(resetState);
@@ -133,6 +133,7 @@ describe("DepthImage", () => {
   });
 
   it("tilts toward a mouse pointer and settles when it leaves", () => {
+    useAnimationTimers();
     const { container } = render(<DepthImage src="a.png" alt="" />);
     const root = container.querySelector(".depth") as HTMLElement;
     vi.spyOn(root, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 200, height: 100 } as DOMRect);
@@ -140,6 +141,7 @@ describe("DepthImage", () => {
       root,
       new PointerEvent("pointermove", { pointerType: "mouse", clientX: 150, clientY: 25, bubbles: true })
     );
+    advance(20);
     expect(root.style.getPropertyValue("--dy")).toBe("3.5deg");
     expect(root.style.getPropertyValue("--dx")).toBe("2.5deg");
     fireEvent(root, new PointerEvent("pointermove", { pointerType: "touch", clientX: 0, clientY: 0, bubbles: true }));
@@ -149,9 +151,11 @@ describe("DepthImage", () => {
   });
 
   it("copes with an element that has no size yet", () => {
+    useAnimationTimers();
     const { container } = render(<DepthImage src="a.png" alt="" />);
     const root = container.querySelector(".depth") as HTMLElement;
     fireEvent(root, new PointerEvent("pointermove", { pointerType: "mouse", clientX: 10, clientY: 10, bubbles: true }));
+    advance(20);
     expect(root.style.getPropertyValue("--dx")).toBe("0deg");
   });
 });

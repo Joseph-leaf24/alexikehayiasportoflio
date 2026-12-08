@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { sceneState, triggerPulse, ui } from "@/lib/store";
 import { prefersReducedMotion, setScrollLocked } from "@/lib/smoothScroll";
 import { profile } from "@/data/profile";
-import profilePhoto from "@/assets/profile_photo.jpg";
+import profilePhoto from "@/assets/profile_photo.webp";
 
 /** Boot log lines and the progress (0..1) at which each one appears. */
 const LOG = [

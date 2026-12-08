@@ -1,9 +1,8 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { HashRouter, Route, Routes } from "react-router-dom";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import ProjectDetails from "./pages/ProjectDetails";
-import IceScene from "./components/gl/IceScene";
 import Hud from "./components/chrome/Hud";
 import Cursor from "./components/chrome/Cursor";
 import Loader from "./components/chrome/Loader";
@@ -12,6 +11,9 @@ import { TransitionProvider } from "./components/chrome/Transition";
 import PageBoundary from "./components/chrome/PageBoundary";
 import { initSmoothScroll } from "./lib/smoothScroll";
 import { sceneState } from "./lib/store";
+
+// The 3D backdrop and three.js load after the page's first paint: the loader waits for its first frame (or 7 s)
+const IceScene = lazy(() => import("./components/gl/IceScene"));
 
 /**
  * Everything around the routed page: the WebGL backdrop, HUD, cursor and loader. Also
@@ -62,7 +64,9 @@ function Shell() {
       >
         Skip to content
       </a>
-      <IceScene />
+      <Suspense fallback={null}>
+        <IceScene />
+      </Suspense>
       <Hud />
       <main id="main" tabIndex={-1} className="site-main">
         <PageBoundary>

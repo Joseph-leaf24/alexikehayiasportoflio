@@ -1,4 +1,4 @@
-/** A2: the destructible cell terrain. Materials are re-exported as a namespace from the engine root (`materials`). */
+/** The destructible cell terrain. Materials are re-exported as a namespace from the engine root (`materials`). */
 export * from "./constants";
 export { Terrain, type TerrainGenerator, type TerrainOptions, type SetOptions, type TerrainStats } from "./grid";
 export { DEFAULT_PHYSICS, type PhysicsConfig } from "./physics";

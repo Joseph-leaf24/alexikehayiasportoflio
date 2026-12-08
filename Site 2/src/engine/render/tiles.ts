@@ -11,15 +11,16 @@ export class TileSheet {
   canvas: AtlasSource | null = null;
   materials = 0;
   private copy = new Int32Array(0);
-  private atlasVersion = -1;
+  /** The atlas's `replaced` count when the sheet was built: art painted later, mid-battle, doesn't rebuild it. */
+  private atlasReplaced = -1;
   /** Bumped when the sheet is rebuilt, so the GPU copy knows to re-upload. */
   version = 0;
 
-  /** Rebuilds the sheet if the table or the atlas changed; returns true when it did. */
+  /** Rebuilds the sheet if the table changed or one of the atlas's frames was replaced; returns true when it did. */
   sync(view: TerrainView, atlas: Atlas): boolean {
     const t = view.tiles;
-    if (atlas.version === this.atlasVersion && sameTable(t, this.copy)) return false;
-    this.atlasVersion = atlas.version;
+    if (atlas.replaced === this.atlasReplaced && sameTable(t, this.copy)) return false;
+    this.atlasReplaced = atlas.replaced;
     if (this.copy.length !== t.length) this.copy = new Int32Array(t.length);
     this.copy.set(t);
     const T = view.tile;

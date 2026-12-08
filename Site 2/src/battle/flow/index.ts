@@ -1,5 +1,5 @@
 /**
- * The level loop, after the old engine's: intensity waves set how many enemies the spawner keeps in the fight, each
+ * The level loop: intensity waves set how many enemies the spawner keeps in the fight, each
  * 18-40 s and dealt at random (never the same twice running, the big pushes likelier as the level wears on); five to
  * seven minutes in comes the finale (an ICBM salvo, a nuke, a carpet of bombs or an artillery barrage, never the
  * same twice running), then the scene is blown up, the screen whites
@@ -32,7 +32,7 @@ declare module "../game/options" {
   }
 }
 
-/** The old intensity waves: `k` scales how many enemies the spawner keeps in the fight. */
+/** The intensity waves: `k` scales how many enemies the spawner keeps in the fight. */
 export const WAVES = [
   { name: "Lull", k: 0.5 },
   { name: "Skirmish", k: 1 },
@@ -45,7 +45,7 @@ const LEVEL_SPAN = 120;
 
 export type Finale = "salvo" | "nuke" | "carpet" | "barrage";
 export const FINALES: readonly Finale[] = ["salvo", "nuke", "carpet", "barrage"];
-/** Banner, sub-line and the "Level complete" card's line for each ending (the old `FINALE_TEXT`). */
+/** Banner, sub-line and the "Level complete" card's line for each ending. */
 const FINALE_TEXT: Record<Finale, [string, string, string]> = {
   salvo: ["Missiles inbound", "Danger close", "Called in: ICBM salvo"],
   nuke: ["Nuke inbound", "Brace brace brace", "Called in: one very big warhead"],

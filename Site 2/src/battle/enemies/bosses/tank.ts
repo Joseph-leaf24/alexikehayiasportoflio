@@ -1,5 +1,5 @@
 /**
- * Boss: the siege tank (`updateWalker`'s tank branch, game.ts:5677-5734; `drawTank`, art.ts:2679-2714). It rolls in
+ * Boss: the siege tank. It rolls in
  * to 170 px ahead of the squad, rakes them with its MG and every 2.2 s lobs a big shell; below half health its hull
  * smokes and sparks. Destroyed, its wreck burns for the rest of the level.
  */

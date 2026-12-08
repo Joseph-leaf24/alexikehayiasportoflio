@@ -1,8 +1,7 @@
 /**
- * The squad's guns: the old `fire()` cases that launch shots, with the old numbers
- * (cadence, bursts, spread, speeds, damage, pierce, life), and each shot kind as the old shots update and scene made
- * it: gravity (`SHOT_GRAV`), blasts (`BLAST_R`), saw blades ricocheting, the flame stream licking fire, rockets
- * speeding up in smoke, and the old tracers and streaks. Weapons with a light `flash` also get the old muzzle cross
+ * The squad's guns: the weapons that launch shots, with their numbers
+ * (cadence, bursts, spread, speeds, damage, pierce, life), and each shot kind: gravity (`SHOT_GRAV`), blasts (`BLAST_R`), saw blades ricocheting, the flame stream licking fire, rockets
+ * speeding up in smoke, and the tracers and streaks. Weapons with a light `flash` also get a muzzle cross
  * in the player's colour (`physics/weapons.ts`).
  */
 import { disc, INK as INK_CSS } from "@/battle/art/sprites";
@@ -57,7 +56,7 @@ const EFFECTS: Readonly<Record<string, EffectDef>> = {
     ramp: true,
     fade: true,
   },
-  /** The flamethrower's stream: fire licking up off each blob (the old FLAME particles). */
+  /** The flamethrower's stream: fire licking up off each blob. */
   "squad.fire": {
     count: 1,
     speed: [0, 10],
@@ -81,7 +80,7 @@ const EFFECTS: Readonly<Record<string, EffectDef>> = {
     colors: [WHITE, 0xfff6c8ff],
     flags: GLOW,
   },
-  /** A crossbow bolt's blast, in the old plasma palette. */
+  /** A crossbow bolt's blast, in the plasma palette. */
   "squad.blast.plasma": {
     ...LIBRARY["blast.fire"],
     colors: [0xbafcffff, 0x4ad8ffff, 0x8a6affff, 0xc84ae8ff],
@@ -89,7 +88,7 @@ const EFFECTS: Readonly<Record<string, EffectDef>> = {
   },
 };
 
-/** The old tracer: two yellow pixels and an orange tail. */
+/** A tracer: two yellow pixels and an orange tail. */
 const TRACER: ProjectileLook = { colors: [0xffe27aff, 0xffe27aff, 0xffb020ff], spacing: 2, flags: PARTICLE_EMISSIVE };
 
 const bullet = (speed: number, life: number, damage: number): ProjectileDef => ({
@@ -216,7 +215,7 @@ const pulseFire: FireFn = (game, shooter, gx, gy, ax, ay) => {
   muzzle(game, gx + game.c.unit.facing[indexOf(shooter)] * 2, gy, 0xffffff, 0.04);
 };
 
-/** The bolt leaves turned 0.05 rad anticlockwise, as the old did. */
+/** The bolt leaves turned 0.05 rad anticlockwise. */
 const crossbowFire: FireFn = (game, shooter, gx, gy, ax, ay) => {
   const a = Math.atan2(ay - gy, ax - gx) - 0.05;
   game.shoot("squad.bolt", gx, gy, Math.cos(a) * 330, Math.sin(a) * 330, { owner: shooter });

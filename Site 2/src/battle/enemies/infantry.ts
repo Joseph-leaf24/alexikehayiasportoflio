@@ -1,5 +1,5 @@
 /**
- * Regime infantry: the old mook, as a small state machine, and `infantryAi`, the factory every foot soldier's AI
+ * Regime infantry: a small state machine, and `infantryAi`, the factory every foot soldier's AI
  * comes from with its own numbers. It patrols a stretch around where it was placed; once a squad member is on screen,
  * in range and in sight it engages. Like the squad it keeps moving: every few seconds it picks a new distance to
  * fight from (its own, so a group fans out, now and then rushing in close), steps away from a comrade at its elbow,
@@ -19,7 +19,7 @@ import { troopArt } from "../art";
 import { lobAt } from "../physics/weapons";
 import { GRAVITY } from "../physics/locomotion";
 
-/** The old mook's numbers (15 px tall, 2 hp × 1.6, 150 px range), quicker on its feet: 44 px/s, 22 on patrol. */
+/** The basic trooper's numbers (15 px tall, 2 hp × 1.6, 150 px range), quicker on its feet: 44 px/s, 22 on patrol. */
 const RANGE = 150;
 const PUSH = 44;
 /** How far either side of its post a patrol goes, px. */
@@ -62,7 +62,7 @@ export const REGIME_GRENADE: ProjectileDef = {
   look: { colors: [0x4a5a30ff], size: 2, blink: 0xff3b3bff },
 };
 
-/** How a foot soldier fights: the old per-kind `ranges`, `ADV` speeds, `fixed` kinds and grenade throwers. */
+/** How a foot soldier fights: its range, advance speed, whether it holds its ground, and whether it throws grenades. */
 export interface InfantryOptions {
   /** Weapon and sight range, px (default 150). */
   range?: number;
@@ -104,7 +104,7 @@ export function infantryOptions(o: InfantryOptions): Opts {
 const near: number[] = [];
 const lob = { vx: 0, vy: 0 };
 
-/** The nearest squad member on screen, in range and (with `sight`) in sight (the old `nearestFoe`), or 0. */
+/** The nearest squad member on screen, in range and (with `sight`) in sight, or 0. */
 function scan(game: BattleGame, i: number, o: Opts): number {
   const { pos, body } = game.core;
   const x = pos.x[i],
@@ -275,7 +275,7 @@ export function shieldShelter(game: BattleGame, i: number): number {
   return NaN;
 }
 
-/** The trooper's AI with a foot unit's own numbers (the old generic infantry AI, game.ts:3760-3878). */
+/** The trooper's AI with a foot unit's own numbers. */
 export function infantryAi(opts: InfantryOptions): AiMachine {
   const o = infantryOptions(opts);
   return {

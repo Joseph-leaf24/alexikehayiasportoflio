@@ -257,6 +257,8 @@ function pickCargo(game: BattleGame): CarKind {
 export function spawnTrain(game: BattleGame, x: number): number {
   const r = game.rng.spawn;
   const links = coupling(game);
+  // Cars culled off-screen never die, so their couplings are dropped here, before a new train adds its own
+  for (const id of links.keys()) if (!game.world.alive(id)) links.delete(id);
   const ground = (cx: number) => game.terrain.surfaceY(cx, 0);
   const engine = game.spawn(carUnit("loco"), x, ground(x), { facing: -1 });
   if (!engine) return 0;

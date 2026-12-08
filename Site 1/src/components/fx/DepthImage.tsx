@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
+import { usePointerTilt } from "@/lib/tilt";
 
 interface Props {
   src: string;
@@ -27,29 +28,25 @@ export default function DepthImage({ src, alt, fit = "cover" }: Props) {
     return () => io.disconnect();
   }, []);
 
-  const onMove = (e: PointerEvent<HTMLDivElement>) => {
-    const el = ref.current;
-    if (!el || e.pointerType !== "mouse") return;
-    const r = el.getBoundingClientRect();
-    const x = r.width ? (e.clientX - r.left) / r.width : 0.5;
-    const y = r.height ? (e.clientY - r.top) / r.height : 0.5;
-    el.style.setProperty("--dx", `${(0.5 - y) * 10}deg`);
-    el.style.setProperty("--dy", `${(x - 0.5) * 14}deg`);
-  };
-  const onLeave = () => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.setProperty("--dx", "0deg");
-    el.style.setProperty("--dy", "0deg");
-  };
+  const tilt = usePointerTilt(
+    ref,
+    (el, x, y) => {
+      el.style.setProperty("--dx", `${(0.5 - y) * 10}deg`);
+      el.style.setProperty("--dy", `${(x - 0.5) * 14}deg`);
+    },
+    (el) => {
+      el.style.setProperty("--dx", "0deg");
+      el.style.setProperty("--dy", "0deg");
+    }
+  );
 
   return (
     <div
       ref={ref}
       className={cn("depth", `depth--${fit}`)}
       data-live={live ? "" : undefined}
-      onPointerMove={onMove}
-      onPointerLeave={onLeave}
+      onPointerMove={tilt.onPointerMove}
+      onPointerLeave={tilt.onPointerLeave}
     >
       {fit === "contain" ? (
         <img className="depth__back" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />

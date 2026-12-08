@@ -1,8 +1,9 @@
 name: Site health
 
 # Weekly (and on demand): is the live site up and serving the app, and do the links
-# it shows (LinkedIn, Power BI dashboards, fonts) still work? A failed run
-# emails you like any other failed workflow.
+# it shows (Power BI dashboards, fonts) still work? LinkedIn is skipped: it blocks
+# automated checks (see Site 1/lychee.toml). A failed run emails you like any other
+# failed workflow.
 #
 # The site URL defaults to the GitHub Pages address; set the repository variable
 # SITE_URL to override it (e.g. after adding a custom domain).

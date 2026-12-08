@@ -1,5 +1,5 @@
 /**
- * What the squad is given: supply crates parachuted in ahead of it every 5–11 s (the old `drops`), each a random
+ * What the squad is given: supply crates parachuted in ahead of it every 5–11 s, each a random
  * weapon for 16 s or, one in five, a jetpack for 7 s, picked up by whoever passes; and the jetpack's look, its pack
  * and flame drawn on a flying player (the flight itself is the AI's, `ai.ts`).
  *
@@ -43,7 +43,7 @@ export const CRATE: UnitDef = {
   move: { speed: 0, jump: 0, climb: 0, swim: false, autoJump: false, ladders: false, chuteFall: 45 },
 };
 
-/** The jetpack's flame, licking down out of the pack (the old FLAME particles). */
+/** The jetpack's flame, licking down out of the pack. */
 const JET_FLAME: EffectDef = {
   count: 1,
   speed: [60, 100],
@@ -56,7 +56,7 @@ const JET_FLAME: EffectDef = {
   flags: PARTICLE_EMISSIVE | PARTICLE_ADDITIVE,
 };
 
-/** The pack on a player's back: pose = flame colour (bit 0) and flame length 2–4 (pose >> 1), as the old scene. */
+/** The pack on a player's back: pose = flame colour (bit 0) and flame length 2–4 (pose >> 1). */
 const JETPACK_ART = "squad.jetpack";
 
 /** Draws the jetpack on a player who is flying on it (`PLAYER.draw`). */

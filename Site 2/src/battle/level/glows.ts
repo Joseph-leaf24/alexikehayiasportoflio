@@ -1,8 +1,8 @@
 /**
- * The night glows of the old scene's lighting pass (after the glowing blocks), drawn after
+ * The night glows, drawn after
  * each prop: lit lamps as emissive runs (they skip the dark and bloom), soft glows (a cone, a halo, a beam) as
- * additive emissive shapes faded by their tint, and the light they throw around with `pen.light`. Same colours and
- * offsets as the old; a kind is one draw function in `GLOWS`.
+ * additive emissive shapes faded by their tint, and the light they throw around with `pen.light`. A kind is one draw
+ * function in `GLOWS`.
  */
 import { pixelText } from "@/battle/art/sprites";
 import { ASSETS, asset } from "@/battle/art/assets";

@@ -11,6 +11,7 @@ import { TILE } from "@/engine";
 import { assetArt } from "../art";
 import type { BattleGame } from "../game/BattleGame";
 import { artLookup, emitEffect, LAYER, type RenderPass } from "../render";
+import type { Spawn } from "./blocks";
 import type { LevelSource } from "./generator";
 
 type Phase = "away" | "land" | "roll" | "stand" | "takeoff";
@@ -41,7 +42,8 @@ const LIFT_SPEED = 95;
 
 export class AirTraffic {
   readonly planes: Plane[] = [];
-  readonly seen = new WeakSet<object>();
+  /** Runways placed but not yet near the camera. */
+  readonly pending: Spawn[] = [];
 }
 
 function begin(p: Plane, phase: Phase, hold = 0): void {
@@ -52,6 +54,9 @@ function begin(p: Plane, phase: Phase, hold = 0): void {
 
 export function installAirport(game: BattleGame, level: LevelSource): void {
   const air = new AirTraffic();
+  level.onSpawn((s) => {
+    if (s.kind === "runway") air.pending.push(s);
+  });
   game.world.events.on("levelStart", () => {
     air.planes.length = 0;
   });
@@ -77,9 +82,10 @@ export function installAirport(game: BattleGame, level: LevelSource): void {
     run(_w, dt) {
       const off = game.origin.cols * TILE;
       const right = game.camera.right + off;
-      for (const s of level.spawns) {
-        if (s.kind !== "runway" || air.seen.has(s) || s.x > right + 600) continue;
-        air.seen.add(s);
+      for (let k = air.pending.length - 1; k >= 0; k--) {
+        const s = air.pending[k];
+        if (s.x > right + 600) continue;
+        air.pending.splice(k, 1);
         const x0 = s.extra?.[0] ?? s.x,
           x1 = s.extra?.[1] ?? s.x + 500;
         const p: Plane = { x0, x1, y: s.y, phase: "away", t: 0, hold: 0, x: x0, alt: 0, speed: 0, dir: 1, pitch: 0 };

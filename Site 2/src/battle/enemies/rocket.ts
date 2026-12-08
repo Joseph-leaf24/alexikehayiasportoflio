@@ -1,5 +1,5 @@
 /**
- * The rocket trooper (`enemyFire`'s rocket branches, game.ts:4040-4070; `updateMissiles`, game.ts:6532): a slow
+ * The rocket trooper: a slow
  * rocket every 3 s or so that speeds up and explodes, and two shots in five a homing missile that curves onto the
  * ground under its target. Both trail smoke, and each launch kicks a back-blast out behind the trooper.
  */

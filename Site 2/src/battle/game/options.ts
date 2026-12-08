@@ -52,7 +52,7 @@ export interface BattleOptions {
   debug?: boolean;
   /** Report a throwing system and carry on (`world.onError`), for long unattended runs. */
   unattended?: boolean;
-  /** Seconds per day–night cycle (the old game's 240); and where in it the battle starts, 0..1. */
+  /** Seconds per day–night cycle (default 240); and where in it the battle starts, 0..1. */
   dayLength?: number;
   timeOfDay?: number;
   /** The feature list to install, in order (default `INSTALLS`). */

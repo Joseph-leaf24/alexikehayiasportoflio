@@ -1,8 +1,7 @@
 /**
- * Weather, and the sky's look per biome, as the old game and scene made them (`Game.ambient`, `updateSky`; the
- * scene's `skyOf`, overlays and `drawBolts`):
+ * Weather, and the sky's look per biome:
  * - a biome's theme sets its light and sky colours, fixed or from the day–night cycle (`skyLook`, `sky.show`);
- * - its weather particles fall at the old rates (`theme.ambient`), none while the view is buried under the crust;
+ * - its weather particles fall at the rates in `theme.ambient`, none while the view is buried under the crust;
  * - themes with a day cycle change their sky now and then (clear, cloud, rain, storm, fog): cloud cover greys the
  *   sky, rain and storms fall, and fog and wet ease in as the grade (`sky.fog`, `sky.wet`);
  * - storms throw lightning seconds apart: a flash, a shake and a forked bolt down from the top of the view.
@@ -20,7 +19,7 @@ import type { Ambient, Theme } from "./themes";
 
 type Sky = "clear" | "cloud" | "rain" | "storm" | "fog";
 
-/** The cycle's cloud cover per sky (the old scene's `OVERCAST`): its grey, and how far it greys the sky. */
+/** The cycle's cloud cover per sky: its grey, and how far it greys the sky. */
 const OVERCAST: Record<Sky, [number, number]> = {
   clear: [0x6a7280, 0],
   cloud: [0x6a7280, 0.35],
@@ -79,7 +78,7 @@ const EFFECTS: Readonly<Record<string, EffectDef>> = {
   },
 };
 
-/** A lightning bolt forking down from the top of the view (the old `drawBolts`), a few to pick from. */
+/** A lightning bolt forking down from the top of the view a few to pick from. */
 const BOLT_POSES = 4;
 const BOLT_W = 64;
 const BOLT_H = 150;
@@ -107,7 +106,7 @@ const BOLT = shape("weather.bolt", {
 
 const hex = (s: string) => parseInt(s.slice(1), 16);
 
-/** A theme's light and sky colours; its `tint` is the old overlay, "rgba(r,g,b,a)" or "". */
+/** A theme's light and sky colours; its `tint` is the overlay colour, "rgba(r,g,b,a)" or "". */
 export function skyLook(t: Theme): SkyLook {
   const m = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(t.tint);
   return {
@@ -127,7 +126,7 @@ function ambientOf(t: Theme, sky: Sky): Ambient {
   return t.ambient === "rain" || t.ambient === "storm" ? "none" : t.ambient;
 }
 
-/** One weather particle, placed and launched as the old ones were. */
+/** One weather particle, placed and launched. */
 function fall(game: BattleGame, amb: Ambient): void {
   const r = game.rng.fx;
   const cam = game.camera;
@@ -189,7 +188,7 @@ export function installWeather(game: BattleGame, level: LevelSource): void {
         skyT = 35 + r.next() * 40;
         [s.overcast, s.overcastK] = OVERCAST[sky];
       }
-      // Fog and wet ease towards the sky's, as the old 2% a frame did
+      // Fog and wet ease towards the sky's, about 2% a frame
       const cyc = theme.cycle ? sky : "clear";
       const ease = Math.min(1, dt * 1.2);
       s.fog += ((cyc === "fog" ? 1 : 0) - s.fog) * ease;

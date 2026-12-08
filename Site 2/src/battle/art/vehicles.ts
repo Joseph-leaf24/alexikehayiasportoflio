@@ -1,6 +1,5 @@
 /**
- * The old vehicle and boss painters, restored from the old engine for the army's units, and their art sets. The old
- * painters draw up from the vehicle's feet, centred; most face left, so their sets are painted mirrored to face right
+ * The vehicle and boss painters for the army's units, and their art sets. The painters draw up from the vehicle's feet, centred; most face left, so their sets are painted mirrored to face right
  * (the art book mirrors a single-facing set for units facing left). Every set ends with its charred poses, for the
  * burning wreck.
  */
@@ -11,7 +10,7 @@ import { disc, INK, LOOKS, mix, painter } from "./sprites";
 
 type Ctx = CanvasRenderingContext2D;
 
-/* ---------------------------------------------------------------- the old painters (art.ts), unchanged */
+/* ---------------------------------------------------------------- painters */
 
 /** A jeep with a gunner on a mounted machine gun. Faces left. */
 export function drawJeep(c: Ctx, x: number, y: number, anim: number, look: Backdrop, _t: number) {
@@ -136,7 +135,7 @@ export function drawLightTank(c: Ctx, x: number, y: number, anim: number, aim: n
   c.fillRect(x + 6, y - 27, 1, 9);
 }
 
-/* ---------------------------------------------------------------- aircraft (art.ts), unchanged */
+/* ---------------------------------------------------------------- aircraft */
 
 /** A helicopter centred on (x, y): `enemy` ones are dark with a red stripe, the squad's is olive. */
 export function drawHeli(c: Ctx, x: number, y: number, t: number, enemy: boolean, flip = false) {
@@ -354,7 +353,7 @@ export function drawPlane(c: Ctx, x: number, y: number, type: PlaneType, ally: b
   });
 }
 
-/* ---------------------------------------------------------------- bosses and allies (art.ts), unchanged */
+/* ---------------------------------------------------------------- bosses and allies */
 
 /** The boss gunship: twice the size, twin rotors, rocket pods and a chin gun. Faces left. */
 export function drawGunship(c: Ctx, x: number, y: number, t: number, hit: boolean) {
@@ -487,7 +486,7 @@ export function drawMech(c: Ctx, x: number, y: number, anim: number, aim: number
   }
 }
 
-/** The allied scout car and main battle tank (the old `drawArmor`, art.ts:3538-3696, only those two kinds). Faces
+/** The allied scout car and main battle tank (only those two kinds). Faces
  * right; `aim` is the gun's angle in the world. */
 export function drawAllyArmor(c: Ctx, x: number, y: number, type: "scoutcar" | "mbt", anim: number, aim: number) {
   const P = SIDE.ally;

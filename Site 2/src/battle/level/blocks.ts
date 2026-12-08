@@ -8,7 +8,7 @@ import { fbm1, noise2, ridged1, smoothstep } from "./noise";
 import { districts, landform, warp } from "./climate";
 import { asset, pickAsset, type AssetId } from "../art/assets";
 import { buildingsFor, SPEC_BY_KEY, type BuildingSpec, type Material } from "./buildings";
-import type { BossKind, Theme, Troop } from "./themes";
+import type { BossKind, SetPiece, Theme, Troop } from "./themes";
 
 /** Edge of one block, in scene pixels. */
 export const TILE = 8;
@@ -216,7 +216,10 @@ export interface Spawn {
     | "minerail"
     /** `extra`: the belt's ends in world px and its ore */
     | "conveyor"
-    | "stampmill";
+    | "stampmill"
+    | "dam"
+    | "outpost"
+    | "subway";
   x: number;
   y: number;
   extra?: number[];
@@ -425,7 +428,12 @@ export interface Level {
   intensity: number;
   rand: () => number;
   props: Prop[];
+  /** The last set pieces drawn, latest first: held back a while, so the land doesn't run the same one again and again. */
+  lastPieces: SetPiece[];
 }
+
+/** How much less likely the last set piece is to come again at once, and the one before it. */
+const AGAIN = [0.25, 0.55];
 
 /** Index into the stored grids for an absolute column and row. */
 export const cell = (c: number, r: number) => r * RING + (c & MASK);
@@ -481,6 +489,7 @@ export function createLevel(theme: Theme, seed = 1, opts: LevelOptions = {}): Le
     openSea: false,
     intensity: 1,
     rand,
+    lastPieces: [],
     props: [],
   };
 }
@@ -1658,7 +1667,14 @@ function feature(L: Level, out: Spawn[]) {
   // Between set pieces: a waterfall where the land climbs steeply, hill country more often in
   // mountainous themes, the odd military site, or else the theme's weighted pick
   // The weights drift along the world by district (`climate.ts`)
-  let choice = pick(districts(t.features, L.seed, c0), r);
+  const weights = districts(t.features, L.seed, c0);
+  L.lastPieces.forEach((f, k) => {
+    const w = weights[f];
+    if (w) weights[f] = w * AGAIN[k];
+  });
+  let choice = pick(weights, r);
+  L.lastPieces.unshift(choice);
+  if (L.lastPieces.length > AGAIN.length) L.lastPieces.pop();
   if (t.features.waterfall && L.h - terrainAt(L, c0 + 10) >= 4 && r() < 0.5) choice = "waterfall";
   else if (r() < 0.3 * t.relief * smoothstep(40, 120, c0)) {
     w = 12 + int(r, 18);
@@ -2127,6 +2143,33 @@ function feature(L: Level, out: Spawn[]) {
       if (r() < 0.6) out.push({ kind: "boat", x: (c0 + 3 + (lw >> 1)) * TILE, y: (g + 1) * TILE });
       break;
     }
+    case "dam": {
+      // A reservoir held back by a concrete dam over a low valley with a camp in it. When the battle reaches it,
+      // charges blow the dam and the reservoir floods the valley (`dams.ts`)
+      const g = L.h;
+      const rw = 16 + int(r, 10);
+      const top = g - 9;
+      // The upstream bank, the reservoir, the dam wall, then the valley
+      for (let c = c0; c < c0 + 3; c++) column(L, c, top);
+      for (let c = c0 + 3; c < c0 + 3 + rw; c++) {
+        const floor = g + 2 + int(r, 2);
+        column(L, c, floor);
+        put(L, c, floor, MUD);
+        for (let row = top + 1; row < floor; row++) put(L, c, row, WATER, 0);
+      }
+      const d0 = c0 + 3 + rw;
+      for (let c = d0; c < d0 + 3; c++) column(L, c, top - 1);
+      fill(L, d0, top - 1, 3, g + 4 - top, CONCRETE, CONCRETE);
+      const vw = 22;
+      for (let c = d0 + 3; c < d0 + 3 + vw; c++) column(L, c, g + 1);
+      L.h = g + 1;
+      for (let k = d0 + 5; k < d0 + vw; k += 5 + int(r, 3))
+        prop((["crates", "ammocrate", "sandbags"] as const)[int(r, 3)], k);
+      enemies(d0 + 4, vw - 4);
+      out.push({ kind: "dam", x: px(d0 + 1), y: top * TILE, extra: [d0, top - 1, g + 2, c0 + 3] });
+      w = 3 + rw + 3 + vw;
+      break;
+    }
     case "massif": {
       // A mountain 90 to 130 rows high: terraces and cliffs up, ladders on the tall cliffs, an outpost
       // on the summit, then big drops down the far side
@@ -2589,6 +2632,13 @@ function feature(L: Level, out: Spawn[]) {
         y: g * TILE,
         extra: [c0 * TILE, (c0 + w) * TILE, lights.length, ...lights, ...stops],
       });
+      // A subway line under the crossroads: a lined tunnel with its rails, a train running through (`underground.ts`)
+      if (r() < 0.7) {
+        fill(L, c0, g + 5, w, 1, CONCRETE, CONCRETE);
+        fill(L, c0, g + 6, w, 4, AIR, CONCRETE);
+        fill(L, c0, g + 10, w, 1, CONCRETE, CONCRETE);
+        out.push({ kind: "subway", x: px(c0), y: (g + 10) * TILE, extra: [c0 * TILE, (c0 + w) * TILE] });
+      }
       enemies(c0, w, -1, 0.6);
       break;
     }
@@ -3193,6 +3243,8 @@ function feature(L: Level, out: Spawn[]) {
       if (r() < 0.6) spawn("barrel", c0 + 24);
       enemies(c0 + 3, w - 4, -1, 1.4);
       if (t.troops.dog) spawn("dog", c0 + 20);
+      // Taken, it becomes an allied outpost (`front.ts`)
+      out.push({ kind: "outpost", x: px(c0 + 15), y: gy });
       break;
     }
     case "derrick": {

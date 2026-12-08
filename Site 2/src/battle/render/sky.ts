@@ -1,7 +1,7 @@
 /**
  * The day–night clock and what it colours: the sky gradient, stars, the ambient light and the backdrop's tint.
- * The clock runs in ticks (the old game's `clock`, one cycle per `dayLength` seconds). A biome's `SkyLook` says how
- * dark it is and its sky colours, fixed or from the clock (the old themes' `night`, `sky`, `cycle`), faded across a
+ * The clock runs in ticks (one cycle per `dayLength` seconds). A biome's `SkyLook` says how
+ * dark it is and its sky colours, fixed or from the clock, faded across a
  * biome border; `night` is that darkness, 0 for day, 0.7 at the cycle's midnight. The backdrop is a list of parallax
  * layers a level feature sets per theme.
  */
@@ -31,12 +31,12 @@ export interface SkyLook {
   readonly tintA: number;
 }
 
-/** Seconds a new backdrop takes to fade in over the last one (the old scene's biome change). */
+/** Seconds a new backdrop takes to fade in over the last one. */
 const BACKDROP_FADE = 1.2;
 /** The cycle's darkness at midnight. */
 const CYCLE_NIGHT = 0.7;
 
-/** Sky colours by time of day, from the old scene: top, middle and bottom of the gradient. */
+/** Sky colours by time of day: top, middle and bottom of the gradient. */
 const DAY = [0x3a78d0, 0x86b6e6, 0xd8eaf6];
 const DUSK = [0x2a2a5a, 0xc8607a, 0xffb070];
 const NIGHT = [0x04050e, 0x0c1030, 0x1e2848];
@@ -62,7 +62,7 @@ export class SkyClock {
   look: SkyLook = CYCLE_LOOK;
   lookFrom: SkyLook = CYCLE_LOOK;
   fade = 1;
-  /** The cycle's cloud cover (the old `OVERCAST`): grey (RGB) and how far it greys the sky, set by the weather. */
+  /** The cycle's cloud cover: grey (RGB) and how far it greys the sky, set by the weather. */
   overcast = 0x6a7280;
   overcastK = 0;
   /** Fog and wet overlays, 0..1, set by the weather. */
@@ -70,7 +70,7 @@ export class SkyClock {
   wet = 0;
   /** World y of the horizon the backdrop stands on (the level's base ground). */
   horizonY = 148 * 8;
-  /** Fraction of the view height the horizon sits at when the camera frames the squad (the old 0.68). */
+  /** Fraction of the view height the horizon sits at when the camera frames the squad. */
   horizon = 0.68;
   /** Clouds drift this fast, px/s, and are drawn when the art book has them and the sky is open. */
   cloudSpeed = 4;

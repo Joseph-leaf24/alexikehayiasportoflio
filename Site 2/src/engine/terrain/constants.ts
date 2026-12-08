@@ -1,6 +1,6 @@
 /**
- * Terrain layout, shared by every terrain file. The scale matches the level generator (`battle/level/blocks.ts`), so
- * its generator and art port unchanged: 8 px cells, 240 rows, a ring of 512 columns that scrolls endlessly right.
+ * Terrain layout, shared by every terrain file. The scale matches the level generator (`battle/level/blocks.ts`):
+ * 8 px cells, 240 rows, a ring of 512 columns that scrolls endlessly right.
  */
 
 /** Edge of one cell, in world px. */
@@ -22,7 +22,7 @@ export const CHUNK_ROWS = ROWS / CHUNK;
 export const CHUNK_COLS = RING / CHUNK;
 export const CHUNKS = CHUNK_ROWS * CHUNK_COLS;
 
-/** Tile variants per material, as in the old art (`art.ts` VARIANTS). */
+/** Tile variants per material. */
 export const VARIANTS = 4;
 
 /** Ticks a chunk stays awake after its last change. */

@@ -227,15 +227,15 @@ const QUEEN_AI: AiMachine = {
       enter(game, id, i) {
         under(game, i, true);
         game.c.motor.speed[i] = TUNNEL_SPEED;
-        // y: where she set off from
-        scratch(game, id).y = game.core.pos.x[i];
+        // y: where she set off from, in true px (it outlasts an origin shift)
+        scratch(game, id).y = game.core.pos.x[i] + game.origin.x;
       },
       run(game, id, i) {
         const { pos } = game.core;
         const f = advanceX(game) >= pos.x[i] ? 1 : -1;
         game.c.intent.move[i] = f;
         game.effect("brood.rumble", pos.x[i], game.terrain.surfaceY(pos.x[i], pos.y[i] - 20));
-        const gone = Math.abs(pos.x[i] - scratch(game, id).y);
+        const gone = Math.abs(pos.x[i] + game.origin.x - scratch(game, id).y);
         if (gone >= TUNNEL || game.c.ai.t[i] > TUNNEL / TUNNEL_SPEED + 1) return "erupt";
       },
     },

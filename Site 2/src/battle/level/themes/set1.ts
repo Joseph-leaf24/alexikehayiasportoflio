@@ -1,4 +1,4 @@
-/** Themes, part 1 of 3: split in the old file's order, which the theme deck's shuffle reads. */
+/** Themes, part 1 of 3: split in order, which the theme deck's shuffle reads. */
 import { materials } from "@/engine";
 import { base, type Theme } from "./types";
 

@@ -14,7 +14,7 @@ const font: FontFrames = {
 };
 
 describe("pixel font", () => {
-  it("keeps the old engine's 3×5 glyphs", () => {
+  it("keeps the 3×5 glyphs", () => {
     expect(GLYPHS.A).toBe("010101111101101");
     expect(GLYPHS["0"]).toBe("111101101101111");
     expect(GLYPHS.W).toBe("101101111111101");

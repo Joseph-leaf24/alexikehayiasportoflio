@@ -1,5 +1,5 @@
 /**
- * Boss: the walker mech (`updateWalker`'s mech branch, game.ts:5677-5734; `drawMech`, art.ts:2715-2770). It strides
+ * Boss: the walker mech. It strides
  * in, each step shaking the ground and kicking dust at both feet, to 150 px ahead of the squad; there it sways, rakes
  * them with its gun arm, fires three-rocket volleys from its pod, and stomps whoever comes within 40 px. Destroyed,
  * its legs buckle before it goes up, and its wreck stays for the rest of the level.

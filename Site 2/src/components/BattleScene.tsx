@@ -1,14 +1,12 @@
 /**
- * The battle behind the site, on the new engine (`src/engine/` and `src/battle/`). It keeps the old scene's contract
- * with the page (`sceneState` in `src/lib/store.ts`): the same canvas and pixel scale, zoom steps and the
- * `scenezoom` event, a strike on a click and a barrage while held, pause, speed, a new level on a page change,
- * endless mode, and the numbers the page reads back. It runs at the screen's refresh rate, up to 120 fps (or the
- * Wallpaper's own cap), at any resolution up to 4K and past it: the pixel scale follows the screen's height and
- * pixel ratio (and follows the window to a screen with another ratio), and a frame governor watches each frame's
- * work and turns the effects' detail, then the frame cap, down when a machine can't keep up, and back up when it
- * can. It's self-playing: visitors only
- * watch. With reduced motion it shows one still frame; without WebGL2 or a 2D canvas it adds `no-canvas` to <html>
- * and draws nothing.
+ * The battle behind the site, on the engine (`src/engine/` and `src/battle/`). It talks to the page through
+ * `sceneState` (`src/lib/store.ts`): the canvas and pixel scale, zoom steps and the `scenezoom` event, a strike on
+ * a click and a barrage while held, pause, speed, a new level on a page change, endless mode, and the numbers the
+ * page reads back. It runs at the screen's refresh rate, up to 120 fps (or the Wallpaper's own cap), at any
+ * resolution up to 4K and past it: the pixel scale follows the screen's height and pixel ratio, and a frame
+ * governor turns the effects' detail, then the frame cap, down when a machine can't keep up, and back up when it
+ * can. It's self-playing: visitors only watch. With reduced motion it shows one still frame; without WebGL2 or a
+ * 2D canvas it adds `no-canvas` to <html> and draws nothing.
  */
 import { useEffect, useRef } from "react";
 import { createFrame, createRenderer, FrameGovernor, indexOf, Loop, type Renderer } from "@/engine";
@@ -21,7 +19,7 @@ import { LEVEL } from "@/battle/level";
 import { THEMES } from "@/battle/level/themes";
 import { SQUAD } from "@/battle/squad";
 
-/** About this many rows of scene pixels on any screen, as the old scene. */
+/** About this many rows of scene pixels on any screen. */
 const TARGET_ROWS = 360;
 /** The most frames a second: the screen's refresh rate, up to this. */
 const MAX_FPS = 120;
@@ -42,6 +40,8 @@ export default function BattleScene() {
         quality: quality.tier,
         maxSprites: 16384,
         maxParticles: 16384,
+        // The GPU's frame time too, where the browser reports it, for the frame governor: at 4K the GPU is the limit
+        gpuTiming: true,
       });
     } catch {
       sceneState.canvas = false;
@@ -53,7 +53,7 @@ export default function BattleScene() {
     let scale = 2;
     let zoomed = -1;
     let scaleK = -1;
-    /** Fit the pixel scale to the screen, the zoom steps and `scaleK`, as the old scene did. */
+    /** Fit the pixel scale to the screen, the zoom steps and `scaleK`. */
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
       const base = Math.max(2, Math.round((window.innerHeight * dpr) / TARGET_ROWS));
@@ -101,16 +101,20 @@ export default function BattleScene() {
     let strikeT = 0;
     let shown = false;
 
-    /** Visitor input and page state, once per frame before the ticks. */
+    const held = () => sceneState.covered || sceneState.paused || (reduced && shown);
+
+    /** Visitor input and page state, once per frame. */
     const steer = (dt: number) => {
       if (sceneState.zoom !== zoomed || sceneState.scaleK !== scaleK) {
         resize();
         game.resize(renderer.width, renderer.height);
+        loop.invalidate();
       }
       if (sceneState.override !== lastOverride) {
         // A page change starts a new level behind the page transition
         lastOverride = sceneState.override;
         startLevel(game, game.level.no + 1, game.world.res(LEVEL).biome.name);
+        loop.invalidate();
       }
       game.world.res(FLOW).endless = sceneState.endless;
       game.chaos = sceneState.chaos;
@@ -175,8 +179,16 @@ export default function BattleScene() {
     };
     const loop = new Loop(game.world, {
       maxFps: MAX_FPS,
-      slowmo: () => sceneState.speed,
-      sleep: () => sceneState.covered || sceneState.paused || (reduced && shown),
+      // Held (paused, covered, or reduced motion's one frame shown): time stands still and the loop sleeps, waking
+      // to redraw after a resize and to take a zoom or a page change
+      slowmo: () => (held() ? 0 : sceneState.speed),
+      sleep: () => {
+        if (!held()) return false;
+        if (sceneState.zoom === zoomed && sceneState.scaleK === scaleK && sceneState.override === lastOverride)
+          return true;
+        loop.invalidate();
+        return false;
+      },
       render(alpha) {
         game.buildFrame(frame, alpha);
         renderer.render(frame);
@@ -221,6 +233,8 @@ export default function BattleScene() {
       window.removeEventListener("resize", onResize);
       ratio?.removeEventListener("change", onRatio);
       game.dispose();
+      // Its GPU programs, buffers and textures, freed rather than left to the next mount (StrictMode, hot reload)
+      renderer.destroy();
     };
   }, []);
 

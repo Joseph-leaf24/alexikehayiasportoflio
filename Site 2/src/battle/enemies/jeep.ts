@@ -1,5 +1,5 @@
 /**
- * The jeep (`updateJeep`, game.ts:5600-5619; `drawJeep`, art.ts:2239-2262): it drives up in the theme's colours,
+ * The jeep: it drives up in the theme's colours,
  * kicking up dust, stops short of the squad and its gunner hoses them with the mounted gun. The gunner can be shot
  * off it (the first 4 hp of damage), after which it only drives; destroyed, it explodes and leaves a burning wreck.
  */

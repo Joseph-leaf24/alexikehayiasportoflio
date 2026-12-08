@@ -1,6 +1,6 @@
 /**
  * Allied transport jet that flies across when squad members are queued for respawn, drops them one by one under
- * parachutes via the existing `release()`, then departs. After the old game's transport jet.
+ * parachutes via the existing `release()`, then departs.
  *
  * System: squad.transport (spawn). UnitDef with fly movement so it glides over terrain without collisions.
  */
@@ -15,7 +15,7 @@ import { OFFSETS, release, SQUAD } from "./squad";
 
 /* ---------------------------------------------------------------- jet unit */
 
-/** Seconds between drops (the old `0.12`). */
+/** Seconds between drops. */
 const DROP_INTERVAL = 0.12;
 /** Jet speed: px/s across the scene. */
 const JET_SPEED = 380;
@@ -44,7 +44,7 @@ export const TRANSPORT: UnitDef = {
 
 /* ---------------------------------------------------------------- engine flame effect */
 
-/** Engine exhaust puff trailing behind the jet (the old FLAME particles on jets). */
+/** Engine exhaust puff trailing behind the jet. */
 const JET_EXHAUST: EffectDef = {
   count: 1,
   speed: [30, 60],
@@ -193,7 +193,7 @@ export function transportSystem(game: BattleGame): System {
       // Move the jet (fly: no gravity, moves where velocity points)
       vel.vx[i] = JET_SPEED;
       if (game.terrain.overlapsSolid(pos.x[i], pos.y[i] - 8, 12, 8)) {
-        // Hit terrain — climb over it (the old engine's "climb to avoid ground")
+        // Hit terrain — climb over it
         vel.vy[i] = -120;
       } else if (vel.vy[i] < 0) {
         // Damping on ascent once clear of terrain

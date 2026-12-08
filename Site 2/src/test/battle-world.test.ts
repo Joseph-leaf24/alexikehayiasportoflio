@@ -6,7 +6,16 @@ import { describe, expect, it } from "vitest";
 import { runHeadless, TICK } from "@/engine";
 import { BattleGame, TEAM_SQUAD, type Feature } from "@/battle";
 import { FLOW, startFinale } from "@/battle/flow";
-import { CLIMATE, climateAt, distance, districts, grad1, landform, nextBiome } from "@/battle/level/climate";
+import {
+  CLIMATE,
+  climateAt,
+  distance,
+  districts,
+  grad1,
+  landform,
+  nextBiome,
+  RECENT_LANDS,
+} from "@/battle/level/climate";
 import { createLevel, PEAK_ROW, terrainAt, VALLEY_ROW } from "@/battle/level/blocks";
 import { ROTATION, THEMES } from "@/battle/level/themes";
 import { EVENT_LIST, EVENTS, runEvent } from "@/battle/enemies/events";
@@ -70,27 +79,29 @@ describe("the climate", () => {
     for (const key of ROTATION) expect(CLIMATE[key]).toHaveLength(5);
   });
 
-  it("picks each next biome nearest the climate at its border, never the one it leaves, so the journey wanders", () => {
-    const seed = 11;
-    const order: string[] = [];
-    const recent: string[] = [];
-    let cur = "jungle";
-    for (let k = 1; k <= 40; k++) {
-      const col = k * 320;
-      const next = nextBiome(seed, col, cur, recent, ROTATION);
-      expect(next).not.toBe(cur);
-      // Within the jitter and the recency penalty of the true nearest
-      const here = climateAt(seed, col);
-      const d = distance(here, CLIMATE[next]);
-      for (const other of ROTATION)
-        if (other !== cur && !recent.includes(other))
-          expect(d).toBeLessThanOrEqual(distance(here, CLIMATE[other]) + 0.15);
-      order.push(next);
-      recent.push(next);
-      if (recent.length > 6) recent.shift();
-      cur = next;
-    }
-    expect(new Set(order).size).toBeGreaterThanOrEqual(12);
+  it("draws each next biome by its climate, never the one it leaves, and brings every land round", () => {
+    const walk = (seed: number, borders: number, start: string) => {
+      const order: string[] = [];
+      const recent: string[] = [];
+      const counts: Record<string, number> = { [start]: 1 };
+      let cur = start;
+      for (let k = 1; k <= borders; k++) {
+        const next = nextBiome(seed, k * 320, cur, recent, ROTATION, counts);
+        expect(next).not.toBe(cur);
+        expect(ROTATION).toContain(next);
+        counts[next] = (counts[next] ?? 0) + 1;
+        order.push(next);
+        recent.push(next);
+        if (recent.length > RECENT_LANDS) recent.shift();
+        cur = next;
+      }
+      return order;
+    };
+    // The same world every time
+    expect(walk(11, 30, "jungle")).toEqual(walk(11, 30, "jungle"));
+    // A wander, not a loop: most lands within the first thirty borders
+    const order = walk(11, 40, "jungle");
+    expect(new Set(order.slice(0, 30)).size).toBeGreaterThanOrEqual(20);
     // Neighbours are kin: consecutive lands lie nearer each other in climate space than lands paired at random
     let near = 0,
       any = 0;
@@ -98,6 +109,14 @@ describe("the climate", () => {
     for (let a = 0; a < ROTATION.length; a++)
       for (let b = 0; b < ROTATION.length; b++) any += distance(CLIMATE[ROTATION[a]], CLIMATE[ROTATION[b]]);
     expect(near / (order.length - 1)).toBeLessThan(any / ROTATION.length ** 2);
+    // Over many worlds every land comes up, and none several times as often as another (the nearest-climate pick
+    // alone never reached the far corners: desert, inferno, the hive)
+    const tally: Record<string, number> = {};
+    for (let seed = 1; seed <= 30; seed++)
+      for (const key of walk(seed, 40, ROTATION[seed % ROTATION.length])) tally[key] = (tally[key] ?? 0) + 1;
+    const n = ROTATION.map((k) => tally[k] ?? 0);
+    expect(Math.min(...n)).toBeGreaterThan(0);
+    expect(Math.max(...n) / Math.min(...n)).toBeLessThan(5);
   });
 
   it("shapes the land above the theme's hills: plateaus and basins, rugged and eroded stretches", () => {

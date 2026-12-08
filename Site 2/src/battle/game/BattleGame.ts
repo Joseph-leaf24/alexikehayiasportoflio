@@ -104,6 +104,8 @@ export class BattleGame {
   readonly popups = new Popups();
   readonly origin: Origin;
   readonly timers = new Timers();
+  /** True while a frame is being built: drawing reads the simulation and must leave it as it was. */
+  drawing = false;
   readonly art: ArtBook;
   readonly frames = new FrameBuilder();
   /**
@@ -194,7 +196,12 @@ export class BattleGame {
   /** Fill `frame` (from `createFrame()`) for drawing, interpolated `alpha` (0..1) of the way into the next tick. */
   buildFrame(frame: RenderFrame, alpha = this.world.time.alpha): void {
     clearFrame(frame);
-    this.frames.build(this, frame, alpha);
+    this.drawing = true;
+    try {
+      this.frames.build(this, frame, alpha);
+    } finally {
+      this.drawing = false;
+    }
   }
 
   /** The view in world px at zoom 1 (the renderer's internal size); on-screen rules follow it. */

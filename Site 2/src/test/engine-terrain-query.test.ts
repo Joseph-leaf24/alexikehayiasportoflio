@@ -24,7 +24,7 @@ function noisy(seed: number): Terrain {
   return t;
 }
 
-/** The old-engine semantics, by hand. */
+/** The expected semantics, by hand. */
 function solidCell(t: Terrain, c: number, r: number): boolean {
   if (r >= ROWS) return true;
   if (r < 0 || c < t.startCol || c >= t.endCol) return false;

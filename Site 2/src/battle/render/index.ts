@@ -27,7 +27,7 @@ import { registerSeaArt, seaPass } from "./sea";
 export { Camera, type CameraTarget } from "./camera";
 export { FrameBuilder, type RenderPass, type View } from "./extract";
 export { LAYER, TEXT_LAYER } from "./layers";
-export { artLookup } from "./passes";
+export { artLookup, assetLookup } from "./passes";
 export { beam, BEAMS, Beams, muzzle, PLAYER_RGB, zap } from "./beams";
 export { letterbox, LETTERBOX } from "./letterbox";
 export { humanoidPose, POSE_IDLE, POSE_JUMP, POSE_RUN } from "./poses";

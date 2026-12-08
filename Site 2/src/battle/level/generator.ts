@@ -1,17 +1,16 @@
 /**
- * The level generator: the old game's own (`blocks.ts` `createLevel` and `extend`, which runs
- * `feature`), used read-only like the old painters, and copied column by column into `Terrain`. The engine keeps the
- * old block ids, so cells copy straight across. The old generator is stateful and only runs forward, which is how
- * `Terrain.ensure` asks for columns; it works in true columns (`col + origin.cols`), so an origin shift doesn't
+ * The level generator: `blocks.ts` (`createLevel` and `extend`, which runs `feature`), used read-only and copied
+ * column by column into `Terrain`. The engine keeps its block ids, so cells copy straight across. The generator is
+ * stateful and only runs forward, which is how `Terrain.ensure` asks for columns; it works in true columns (`col + origin.cols`), so an origin shift doesn't
  * disturb it.
  *
- * Everything has to stand up to the engine's support check, which the old art never faced:
- * - Buildings stand on their walls. The old ones have open doorways through both ground-floor walls, which in a side
+ * Everything has to stand up to the engine's support check:
+ * - Buildings stand on their walls. Buildings have open doorways through both ground-floor walls, which in a side
  *   view leaves the floors above on nothing, so each doorway gets a wooden door leaf in its frame. The squad climbs
  *   over or blasts through; blasting a door away takes that side's support, and the building comes down. A building
  *   walled in stone, sandstone or limestone (terrain to the engine) is made one structure first, found from its
  *   doorway.
- * - What the old game drew standing on legs, posts or back-wall pillars (stilt huts, towers, station canopies, tin
+ * - Whatever is drawn standing on legs, posts or back-wall pillars (stilt huts, towers, station canopies, tin
  *   roofs, motorway decks) gets beams there: load-bearing cells that bodies and shots pass and blasts break.
  * - Cells that touch only at a corner (a ruin's slab over a wall stub, through a shell hole) are joined.
  */
@@ -19,7 +18,7 @@ import { cell, createLevel, extend, groundOf, type Level, type LevelOptions, typ
 import { F_STRUCTURAL, materials as M, ROWS, TILE, type Terrain, type TerrainGenerator } from "@/engine";
 import type { Theme } from "./themes";
 
-/** The old doorways are 3 rows tall. */
+/** Doorways are 3 rows tall. */
 const DOOR_ROWS = 3;
 /**
  * The least wall over a gap that gets a door leaf: a ruin's 2-row wall stub hangs under a floor slab, and must stand
@@ -32,11 +31,11 @@ const DOOR_HP = 6;
 const MAX_FRAME = 2000;
 /**
  * Columns generated past the one being copied: a feature reaches a few columns back (a palm's fronds, a pine's
- * boughs), so a column is only final once the next ones exist. The old game kept 40 columns built past the screen.
+ * boughs), so a column is only final once the next ones exist.
  */
 const LOOKAHEAD = 16;
 
-/** A run of beams in one true column, under something the old generator drew standing on a support. */
+/** A run of beams in one true column, under something the generator drew standing on a support. */
 interface Post {
   tc: number;
   top: number;
@@ -56,17 +55,19 @@ const postColumn = (p: PostProp, end: 0 | 1): number =>
 export class LevelSource {
   readonly old: Level;
   /**
-   * What the old generator placed (troops, barrels, crates), in true-column px; dropped once the ring passes it, or
+   * What the generator placed (troops, barrels, crates), in true-column px; dropped once the ring passes it, or
    * taken out by the feature that places it (the squad's barrels).
    */
   readonly spawns: Spawn[] = [];
+  /** Told of each spawn as it's placed (`onSpawn`). */
+  private readonly listeners: ((s: Spawn) => void)[] = [];
   /** Beams waiting for their column to be copied. */
   private posts: Post[] = [];
-  /** The old `legs` and `support` props already turned into posts. */
+  /** The `legs` and `support` props already turned into posts. */
   private readonly propped = new WeakSet<object>();
   /** Which ends of those props got beams (bit 0 the left, bit 1 the right). */
   private readonly held = new WeakMap<object, number>();
-  /** Old-ring cells (`cell(tc, row)`) of stone frames, made structural when their column is copied. */
+  /** Ring cells (`cell(tc, row)`) of stone frames, made structural when their column is copied. */
   private readonly framed = new Set<number>();
   private current: Theme;
 
@@ -79,7 +80,16 @@ export class LevelSource {
     this.current = theme;
   }
 
-  /** Walkable ground row of a true column (a cavern's floor); the base row outside the old ring. */
+  /**
+   * Tell `fn` of every spawn placed, those already in `spawns` first: for a system that wants a few kinds, so it
+   * needn't scan them all each tick.
+   */
+  onSpawn(fn: (s: Spawn) => void): void {
+    this.listeners.push(fn);
+    for (const s of this.spawns) fn(s);
+  }
+
+  /** Walkable ground row of a true column (a cavern's floor); the base row outside the ring. */
   ground(tc: number): number {
     return groundOf(this.old, tc);
   }
@@ -104,19 +114,20 @@ export class LevelSource {
   fill(t: Terrain, from: number, to: number, off: number): void {
     const L = this.old;
     for (let c = from; c < to; c++) {
-      // A feature at a time, only when needed: the old ring holds 512 columns, so generating a whole long stretch
+      // A feature at a time, only when needed: the ring holds 512 columns, so generating a whole long stretch
       // first would overwrite its start before it was copied
       const until = c + off + LOOKAHEAD + 1;
       if (until > L.next) {
         for (const s of extend(L, until)) {
           this.spawns.push(s);
+          for (const fn of this.listeners) fn(s);
           if (s.kind === "motorway") this.pillars(s);
         }
         this.supports();
       }
       this.column(t, c, c + off);
     }
-    // Drop what has left the old ring (a feature lists its troops in no particular order)
+    // Drop what has left the ring (a feature lists its troops in no particular order)
     const left = L.start * TILE;
     let n = 0;
     for (const s of this.spawns) if (s.x >= left) this.spawns[n++] = s;
@@ -141,15 +152,15 @@ export class LevelSource {
 
   /**
    * Whether the post at a `legs` or `support` prop's `end` still stands, in a terrain whose stored column 0 is true
-   * column `cols`: its beams are there, or it never had any (legs into water hold nothing up, but the old game drew
-   * them all the same).
+   * column `cols`: its beams are there, or it never had any (legs into water hold nothing up, but they are drawn
+   * all the same).
    */
   stands(t: Terrain, p: PostProp, end: 0 | 1, cols: number): boolean {
     if (!((this.held.get(p) ?? 0) & (1 << end))) return true;
     return t.get(postColumn(p, end) - cols, Math.round(p.y / TILE)) === M.BEAM;
   }
 
-  /** Posts under the old `legs` (one at each end of their span) and `support` props the generator has added. */
+  /** Posts under the `legs` (one at each end of their span) and `support` props the generator has added. */
   private supports(): void {
     for (const p of this.old.props) {
       if ((p.kind !== "legs" && p.kind !== "support") || this.propped.has(p)) continue;
@@ -197,7 +208,7 @@ export class LevelSource {
 
   /**
    * Close every doorway: a gap of at most `DOOR_ROWS` on solid ground, under a wall at least `WALL_ROWS` tall. A
-   * stone wall only counts where it's one cell thick (read from the old level, which has the next column already)
+   * stone wall only counts where it's one cell thick (read from the source level, which has the next column already)
    * over the street, which keeps tunnels, shafts and overhangs open, and only once its building is a structure.
    */
   private doors(t: Terrain, col: number, tc: number): void {
@@ -223,7 +234,7 @@ export class LevelSource {
 
   /**
    * Make a stone building one structure: everything solid joined to the wall at (tc, row) above its floor row,
-   * flagged structural now in copied columns and as the rest are copied. False, changing nothing, if it's too big
+   * flagged structural in copied columns and as the rest are copied. False, changing nothing, if it's too big
    * to be a building.
    */
   private frame(t: Terrain, off: number, tc: number, row: number, floor: number): boolean {

@@ -1,6 +1,5 @@
 /**
- * Unit locomotion on the cell terrain: everything that walks, swims, climbs or falls moves here, ported from the
- * old engine's `updatePlayer`/`integrate`/`swim`/`tumble` and made robust:
+ * Unit locomotion on the cell terrain: everything that walks, swims, climbs or falls moves here:
  *
  * - bodies move in sub-steps of at most half a cell per axis, so no speed skips a floor or a wall;
  * - ledges up to `stepUp` cells are stepped up without a jump; taller walls are jumped, then climbed;
@@ -41,10 +40,10 @@ import type { MoveSpec } from "../game/defs";
 
 const { LADDER, LAVA, ACID } = materials;
 
-/** px/s², the old engine's GRAV. */
+/** px/s². */
 export const GRAVITY = 620;
 
-/** The old squad's feel: RUN 56, JUMP 200, CLIMB 70, a 420 px/s terminal fall and a 55 px/s parachute. */
+/** The squad's feel: RUN 56, JUMP 200, CLIMB 70, a 420 px/s terminal fall and a 55 px/s parachute. */
 export const DEFAULT_MOVE: Readonly<MoveSpec> = {
   speed: 56,
   jump: 200,
@@ -277,7 +276,7 @@ export function moveUnit(game: BattleGame, i: number, dt: number): void {
   if (fl & UNIT_DEAD && mode !== MODE_TUMBLE) mode = MODE_TUMBLE;
   switch (mode) {
     case MODE_TUMBLE: {
-      // A corpse: bounces and slides to rest, spinning while airborne (the old `tumble`)
+      // A corpse: bounces and slides to rest, spinning while airborne
       const vx0 = s.vx;
       s.vy = deep ? Math.min(s.vy + g * 0.2 * dt, 30) : Math.min(s.vy + g * dt, maxFall);
       moveBox(t, s, hw, h, 0, dt);

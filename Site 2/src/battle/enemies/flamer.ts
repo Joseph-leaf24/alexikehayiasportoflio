@@ -1,5 +1,5 @@
 /**
- * The flamer (`enemyFire`'s flamer branch, game.ts:4071-4095): it rushes in to 40 px and hoses fire in long bursts,
+ * The flamer: it rushes in to 40 px and hoses fire in long bursts,
  * its nozzle flickering orange while it fires; its fuel tank bursts into flame when it dies.
  */
 import { indexOf } from "@/engine";
@@ -13,7 +13,7 @@ import { infantryAi } from "./infantry";
 
 const CADENCE = 0.05;
 
-/** The squad's flame (`squad.flame`) at the old enemy damage: an unseen blob that shows by the fire it sheds. */
+/** The squad's flame at the enemy's damage: an unseen blob that shows by the fire it sheds. */
 export const REGIME_FLAME: ProjectileDef = {
   speed: 130,
   life: 0.45,
@@ -56,7 +56,7 @@ export const FLAMER: UnitDef = {
     // Mid-burst the cooldown is the cadence: the nozzle burns
     const { weapon, intent, unit } = game.c;
     if (unit.flags[i] & UNIT_DEAD || !intent.fire[i] || weapon.cd[i] > CADENCE) return;
-    const flicker = 0.7 + game.rng.fx.next() * 0.5;
+    const flicker = 0.7 + game.frames.rng.next() * 0.5;
     sink.light(x + unit.facing[i] * 8, y - 9, 18, 0xff8a2a, flicker);
   },
   onDeath(game, id) {

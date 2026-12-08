@@ -64,9 +64,9 @@ describe("triggerPulse", () => {
 });
 
 describe("cn", () => {
-  it("merges and de-duplicates tailwind classes", () => {
+  it("joins class names, leaving out the falsy ones", () => {
     const hidden = Math.random() > 2;
-    expect(cn("p-2", hidden && "hidden", "p-4", "text-sm")).toBe("p-4 text-sm");
+    expect(cn("reveal", hidden && "is-hidden", "reveal-up", undefined)).toBe("reveal reveal-up");
   });
 });
 

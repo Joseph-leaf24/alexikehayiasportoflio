@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Index from "@/pages/Index";
 import ProjectDetails from "@/pages/ProjectDetails";
@@ -264,7 +264,8 @@ describe("App", () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/@gmail/);
     expect(screen.getByRole("status", { name: "Loading portfolio" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Skip to content" })).toBeInTheDocument();
-    expect(sceneState.webgl).toBe(false);
+    // The 3D scene loads after the page (lazily), then finds no WebGL
+    await waitFor(() => expect(sceneState.webgl).toBe(false));
     fireEvent(window, new PointerEvent("pointermove", { clientX: 512, clientY: 384, pointerType: "mouse" }));
     expect(sceneState.pointer.x).toBeCloseTo(0, 1);
     const before = sceneState.burst;
