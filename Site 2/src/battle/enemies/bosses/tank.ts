@@ -28,6 +28,7 @@ const SHELL_GRAVITY = 300;
 const RELOAD = 2.2;
 
 export const SIEGE_SHELL: ProjectileDef = {
+  art: "ord.shell",
   speed: 220,
   life: 4,
   damage: 0,

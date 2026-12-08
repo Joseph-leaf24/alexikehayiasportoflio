@@ -36,6 +36,7 @@ const LIGHT: TankSpec = { stop: 240, shell: 230, reload: 2.8, hull: 0 };
 const MEDIUM: TankSpec = { stop: 230, shell: 290, reload: 2.5, hull: WHEEL_FRAMES * TANK_AIMS.length };
 
 export const TANK_SHELL: ProjectileDef = {
+  art: "ord.tankshell",
   speed: 230,
   life: 4,
   damage: 0,

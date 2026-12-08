@@ -40,7 +40,10 @@ export function scanFor(game: BattleGame, i: number, range: number, reach: numbe
   return best;
 }
 
-const WRECK_LIFE = 6;
+/** A wreck burns this long, smoking, then is cleared away. */
+const WRECK_LIFE = 18;
+/** For the first part of it, it is still on fire. */
+const BURN = 0.6;
 const STILL = { speed: 0, jump: 0, climb: 0, swim: false, autoJump: false, ladders: false };
 
 /** A wreck's look: the art set and charred pose it shows, by entity. */
@@ -58,11 +61,21 @@ export const WRECK: UnitDef = {
   tags: TAG_PROP,
   move: STILL,
   ai: {
-    // Smoke rising every 0.3 s while it lies, then gone
+    // Burning and sending up a tall column of smoke at first, its fire flickering on the ground round it; then
+    // smouldering, and gone
     think(game, id, i, dt) {
       const { pos } = game.core;
-      game.effect("enemies.puff", pos.x[i] + (game.rng.fx.next() - 0.5) * 12, pos.y[i] - 10, { count: 0.5 });
-      if ((game.c.ai.t[i] += dt) >= WRECK_LIFE) game.world.destroy(id);
+      const r = game.rng.fx;
+      const x = pos.x[i],
+        y = pos.y[i];
+      const t = (game.c.ai.t[i] += dt);
+      game.effect("enemies.puff", x + (r.next() - 0.5) * 12, y - 10, { count: 0.5 });
+      if (t < WRECK_LIFE * BURN && game.camera.inViewX(x, 80)) {
+        game.effect("level.flame", x + (r.next() - 0.5) * 14, y - 6, { count: 2 * game.detail });
+        if (r.chance(0.6 * game.detail)) game.effect("enemies.column", x + (r.next() - 0.5) * 6, y - 14);
+        game.flash(x, y - 8, 40, 0xff8a30, 0.5 + r.next() * 0.5, 0.2);
+      }
+      if (t >= WRECK_LIFE) game.world.destroy(id);
     },
     every: 9,
   },

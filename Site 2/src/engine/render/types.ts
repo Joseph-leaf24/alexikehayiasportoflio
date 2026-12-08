@@ -96,6 +96,25 @@ export interface Shockwave {
   strength: number;
 }
 
+/** A patch of heat shimmer: a rect in world px, and its sideways wobble at the bottom edge in world px. */
+export interface Haze {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  strength: number;
+}
+
+/** A picture-in-picture close-up: the world point (x, y) magnified `zoom` times into a square of `size` screen px. */
+export interface Inset {
+  x: number;
+  y: number;
+  zoom: number;
+  size: number;
+  /** 0..1, how far it is open. */
+  open: number;
+}
+
 /** Colour grade; neutral is exposure 1, contrast 1, saturation 1, tint 0xffffff. */
 export interface Grade {
   exposure: number;
@@ -127,6 +146,17 @@ export interface RenderFrame {
     chroma: number; // 0..1 chromatic aberration punch
     bloom: number; // 0..1
     grade: Grade;
+    /** Heat shimmer over fires, lava, exhausts and sand; a renderer may skip it at low quality. */
+    haze?: Haze[];
+    /** A camera look: 0 none, 1 night vision, 2 thermal; `visionK` blends it in, 0..1. */
+    vision?: number;
+    visionK?: number;
+    /** 0..1: a lightning flash turning the bright sky white and everything before it black. */
+    silhouette?: number;
+    /** Wind: how far swaying cells (leaves, vines) bend, in world px; signed for its direction. */
+    wind?: number;
+    /** A picture-in-picture close-up, or null. */
+    inset?: Inset | null;
   };
   /** Sprite layers below this draw behind the terrain (default 4). */
   terrainLayer?: number;
@@ -157,6 +187,8 @@ export interface TerrainView {
   emissive?: Uint8Array;
   /** Per material id, the full hp, so the renderer can draw cracks as `hp` falls; 255 means unbreakable. */
   maxHp?: Uint8Array;
+  /** Per material id, how much it sways in the wind (`effects.wind`), 0..255. */
+  sway?: Uint8Array;
 }
 
 export interface RendererOptions {

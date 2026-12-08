@@ -1114,6 +1114,129 @@ html.no-canvas body {
   }
 }
 
+/* The run's statistics, beside the scene controls while the spectator space is in view */
+.run-stats {
+  position: fixed;
+  left: 16px;
+  top: 72px;
+  z-index: 62;
+  min-width: 190px;
+  padding: 8px 10px;
+  font-family: var(--font-label);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(13, 11, 20, 0.88);
+  box-shadow: 0 0 0 2px #2e3350;
+  pointer-events: none;
+}
+.run-stats__level {
+  font-family: var(--font-display);
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--gold);
+}
+.run-stats__stage {
+  margin-bottom: 6px;
+  color: var(--text);
+}
+.run-stats__rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 1.5;
+}
+.run-stats__rows dd {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.run-stats__log {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #2e3350;
+  font-size: 10px;
+  line-height: 1.5;
+}
+html.is-whiteout .run-stats {
+  opacity: 0;
+}
+@media (max-width: 640px) {
+  .run-stats {
+    display: none;
+  }
+}
+
+/* Photosensitivity warning: pops up at the top as the site loads */
+.flash-warning {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  z-index: 350;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 8px 8px 8px 12px;
+  font-family: var(--font-label);
+  font-size: 11px;
+  line-height: 1.45;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  background: rgba(13, 11, 20, 0.95);
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 6px 0 rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%);
+  animation: flash-warning-in 0.35s steps(4) both;
+}
+.flash-warning.is-leaving {
+  animation: flash-warning-out 0.3s steps(3) both;
+}
+.flash-warning__icon {
+  flex: none;
+  color: var(--gold);
+}
+.flash-warning strong {
+  color: var(--gold);
+  text-transform: uppercase;
+}
+.flash-warning button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.flash-warning button:hover,
+.flash-warning button:focus-visible {
+  color: var(--text);
+  background: #2e3350;
+}
+@keyframes flash-warning-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -16px);
+  }
+}
+@keyframes flash-warning-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -16px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash-warning,
+  .flash-warning.is-leaving {
+    animation: none;
+  }
+}
+
 /* Scene controls for the battle behind the page */
 .scene-controls {
   position: fixed;

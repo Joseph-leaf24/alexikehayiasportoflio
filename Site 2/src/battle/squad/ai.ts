@@ -10,6 +10,7 @@ import { MODE_CHUTE, MODE_CLIMB, MODE_FLY, MODE_WALK, UNIT_DEAD } from "../game/
 import { TAG_BOSS, TAG_FLYING, TAG_PROP } from "../game/defs";
 import { hostileTo, TEAM_SQUAD } from "../game/teams";
 import { OFFSETS, queueDrop, SQUAD } from "./squad";
+import { boardingAt, riding } from "./apc";
 
 const near: number[] = [];
 const props: number[] = [];
@@ -99,12 +100,21 @@ function fly(game: BattleGame, i: number, dir: number, dt: number): void {
 export function playerThink(game: BattleGame, id: number, i: number, dt: number): void {
   const sq = game.world.res(SQUAD);
   const { player, intent, motor, unit, weapon, ai } = game.c;
+  // Aboard the APC: the vehicle does the fighting
+  if (riding(game, id)) {
+    intent.move[i] = intent.fire[i] = intent.target[i] = 0;
+    ai.t[i] = 0;
+    motor.stuckT[i] = 0;
+    return;
+  }
   const { pos, vel, body } = game.core;
   const r = game.rng.ai;
   const p = player.id[i];
   const x = pos.x[i],
     y = pos.y[i];
-  const desired = sq.advance + OFFSETS[p] + Math.sin(game.now * 0.8 + p * 1.7) * 5;
+  // The APC waiting with its ramp down: everyone runs for it
+  const apc = boardingAt(game);
+  const desired = Number.isFinite(apc) ? apc : sq.advance + OFFSETS[p] + Math.sin(game.now * 0.8 + p * 1.7) * 5;
   const dx = desired - x;
   let dir = Math.abs(dx) > 4 ? Math.sign(dx) : 0;
   if (ai.cover[i] > 0) {

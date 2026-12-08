@@ -149,9 +149,12 @@ const alarm: Draw<"alarm"> = (pen, p, x, y) => {
   if (on) pen.light(x + 1, y - 2, 20, 0xff3b3b, 0.8);
 };
 
-const lamp: Draw<"lamp"> = (pen, _p, x, y) => {
-  pen.run(LAMP_GLOW, x, y + 1, 2, SPRITE_EMISSIVE);
-  pen.light(x + 1, y + 6, 18, 0xffd479, 0.6);
+/** A lamp under a roof: steady, but one in eight flickers as its tube fails. */
+const lamp: Draw<"lamp"> = (pen, p, x, y) => {
+  const bad = hash2(Math.round(p.x), 3) < 0.12;
+  const on = bad && hash2(Math.floor(pen.time * 9), Math.round(p.x)) < 0.45 ? 0.15 : 1;
+  pen.run(LAMP_GLOW, x, y + 1, 2, SPRITE_EMISSIVE, alpha(on));
+  if (on > 0.5) pen.light(x + 1, y + 6, 18, 0xffd479, 0.6);
 };
 
 /** After dusk a streetlight throws a cone of light onto a pool on the street, fading in. */
@@ -161,6 +164,7 @@ const streetlight: Draw<"streetlight"> = (pen, _p, x, y) => {
   pen.shape(STREET_GLOW, 0, x, y, GLOW, alpha(0.07 * a));
   pen.shape(STREET_GLOW, 1, x, y, GLOW, alpha(0.12 * a));
   pen.light(x + 5, y - 4, 28, 0xffe8a0, 0.8 * a);
+  pen.motes(x - 2, y - 20, 14, 18, 4);
 };
 
 /** The lit lamp glows, brighter at night. */
@@ -173,7 +177,9 @@ const stoplight: Draw<"stoplight"> = (pen, p, x, y) => {
 const sign: Draw<"sign"> = (pen, p, x, y) => {
   const s = p.neon ? NEON.get(neonName(p.text, p.ink)) : undefined;
   if (!s) return;
-  const on = hash2(Math.floor(pen.time * 8), Math.round(p.x)) > 0.04 ? 1 : 0.2;
+  // At dusk the tubes buzz and stutter as they warm up; after that only a blink now and then
+  const dusk = pen.night > 0.15 && pen.night < 0.35;
+  const on = hash2(Math.floor(pen.time * (dusk ? 14 : 8)), Math.round(p.x)) > (dusk ? 0.45 : 0.04) ? 1 : 0.2;
   pen.shape(s, 0, x, y, GLOW, alpha((0.1 + pen.night * 0.25) * on));
   if (pen.night > 0.2) pen.shape(s, 1, x, y, SPRITE_EMISSIVE);
 };
@@ -222,6 +228,7 @@ const floodlight: Draw<"floodlight"> = (pen, _p, x, y) => {
   pen.run(BULBS_ON[0], x - 5, y - 28, 4, SPRITE_EMISSIVE);
   pen.run(BULBS_ON[0], x + 2, y - 28, 4, SPRITE_EMISSIVE);
   pen.light(x, y - 12, 54, 0xfff0c8, 1.1 * a);
+  pen.motes(x - 12, y - 26, 24, 24, 6);
 };
 
 /** A lantern's flame, flickering, with a warm halo; brighter after dark. */

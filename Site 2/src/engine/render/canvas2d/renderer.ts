@@ -159,7 +159,41 @@ export class Canvas2DRenderer implements Renderer {
       c.fillStyle = "#fff";
       c.fillRect(0, 0, W, H);
     }
+    // Simple stand-ins for the camera looks: a lightning silhouette darkens, night vision greens, thermal burns
+    const sil = fx.silhouette ?? 0;
+    if (sil > 0) {
+      c.globalAlpha = Math.min(1, sil * 0.7);
+      c.fillStyle = "#05050c";
+      c.fillRect(0, 0, W, H);
+    }
+    const vk = fx.visionK ?? 0;
+    if (fx.vision && vk > 0) {
+      c.globalAlpha = Math.min(1, vk);
+      c.globalCompositeOperation = "multiply";
+      c.fillStyle = fx.vision === 1 ? "#30ff58" : "#ff7a20";
+      c.fillRect(0, 0, W, H);
+      c.globalCompositeOperation = "lighter";
+      c.globalAlpha = Math.min(1, vk) * 0.25;
+      c.fillRect(0, 0, W, H);
+      c.globalCompositeOperation = "source-over";
+    }
     c.globalAlpha = 1;
+    const ins = fx.inset;
+    if (ins && ins.open > 0) {
+      const v = view;
+      const size = Math.round(ins.size * ins.open);
+      const m = Math.round(H * 0.05);
+      const zoom = Math.max(1, ins.zoom);
+      const src = size / zoom;
+      const sx = (ins.x - v.left) * v.zoom - src / 2,
+        sy = (ins.y - v.top) * v.zoom - src / 2;
+      const dx = W - m - size,
+        dy = m + Math.round(H * 0.08);
+      c.drawImage(this.low, sx, sy, src, src, dx, dy, size, size);
+      c.strokeStyle = "#ebebe0";
+      c.lineWidth = 1;
+      c.strokeRect(dx - 0.5, dy - 0.5, size + 1, size + 1);
+    }
     if (fx.letterbox > 0) {
       const bar = Math.floor(fx.letterbox * H * 0.12);
       c.fillStyle = "#000";

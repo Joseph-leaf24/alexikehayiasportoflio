@@ -2,9 +2,10 @@
  * The level loop: intensity waves set how many enemies the spawner keeps in the fight, each
  * 18-40 s and dealt at random (never the same twice running, the big pushes likelier as the level wears on); five to
  * seven minutes in comes the finale (an ICBM salvo, a nuke, a carpet of bombs or an artillery barrage, never the
- * same twice running), then the scene is blown up, the screen whites
- * out, the "Level complete" card shows and the next level starts. Each level's mission (`missions.ts`) decides when:
- * assault on the clock, the others once their goal is met (`completeMission`); a lost mission ends in `failLevel`.
+ * same twice running), then the scene is blown up, the "Level complete" card shows and the next level carries straight
+ * on from where the squad stands: the levels never end, each one harder (`difficulty.ts`). Each level's mission
+ * (`missions.ts`) decides when: assault on the clock, the others once their goal is met (`completeMission`); a lost
+ * mission ends in `failLevel`. In endless mode there are no finales, but the levels still count up on the clock.
  *
  * Systems: flow.clock (director).
  */
@@ -15,9 +16,13 @@ import { TEAM_SQUAD } from "../game/teams";
 import { LEVEL } from "../level";
 import { hash } from "../level/noise";
 import { SQUAD } from "../squad/squad";
+import { b52Strike } from "../squad/bomber";
 import { FACTION_LINES, factionOf } from "../enemies/factions";
 import { installMissions } from "./missions";
 import { installOrbital } from "./orbital";
+import { tierOf } from "./difficulty";
+
+export { TIERS, tierOf, type Tier } from "./difficulty";
 
 export interface FlowOptions {
   /** The first level's name, shown under its banner. */
@@ -48,7 +53,7 @@ export const FINALES: readonly Finale[] = ["salvo", "nuke", "carpet", "barrage"]
 /** Banner, sub-line and the "Level complete" card's line for each ending. */
 const FINALE_TEXT: Record<Finale, [string, string, string]> = {
   salvo: ["Missiles inbound", "Danger close", "Called in: ICBM salvo"],
-  nuke: ["Nuke inbound", "Brace brace brace", "Called in: one very big warhead"],
+  nuke: ["Nuke inbound", "B-52 on the bombing run", "Called in: a B-52 and one very big bomb"],
   carpet: ["Bombers overhead", "Carpet bombing", "Called in: a carpet of bombs"],
   barrage: ["Artillery barrage", "Incoming, incoming", "Called in: every gun in range"],
 };
@@ -63,7 +68,7 @@ export class Flow {
   waveLen = 25;
   phase: "play" | "finale" | "clear" = "play";
   finale: Finale = "nuke";
-  /** Endless (the site's switch): levels run on with no finale. */
+  /** Endless (the site's switch): no finales; the levels still go up on the clock. */
   endless = false;
   /** Seconds into a level when the timed finale is due. */
   after = LEVEL_MIN + LEVEL_SPAN / 2;
@@ -92,8 +97,9 @@ export class Flow {
 export const FLOW = resource<Flow>("flow");
 
 /** The finale warheads: a falling streak with a glow, exploding on whatever it hits. */
-function warhead(r: number): ProjectileDef {
+function warhead(r: number, art: string): ProjectileDef {
   return {
+    art,
     speed: 260,
     life: 6,
     damage: 0,
@@ -104,8 +110,11 @@ function warhead(r: number): ProjectileDef {
   };
 }
 
-/** Start level `no`: its clock, the waves from the top, the `levelStart` event and the "Level n" banner. */
-export function startLevel(game: BattleGame, no: number, name: string): void {
+/**
+ * Start level `no`: its clock, the waves from the top, the `levelStart` event and the "Level n" banner. `seamless`
+ * (every level after the first): the squad fights on where it is rather than dropping in.
+ */
+export function startLevel(game: BattleGame, no: number, name: string, seamless = no > 1): void {
   const L = game.level;
   L.no = no;
   L.name = name;
@@ -115,10 +124,14 @@ export function startLevel(game: BattleGame, no: number, name: string): void {
     Object.assign(flow, { wave: 1, dealt: 0, waveT: 0, waveLen: 25, phase: "play", due: false, kOverride: NaN });
     flow.after = Number.isFinite(flow.fixed) ? flow.fixed : LEVEL_MIN + roll(game, 0) * LEVEL_SPAN;
   }
-  game.world.events.dispatch("levelStart", { no, name, time: 0 });
-  // The faction (dealt on levelStart) names itself under the level's name when it isn't the Regime
+  game.world.events.dispatch("levelStart", { no, name, time: 0, seamless });
+  // The faction (dealt on levelStart) names itself under the level's name when it isn't the Regime; the title names
+  // the level's difficulty tier
   const line = FACTION_LINES[factionOf(game)];
-  game.banner(`Level ${no}`, line ? `${name} · ${line}` : name, 0xffffffff, { hold: 2.4, priority: 10 });
+  game.banner(`Level ${no} · ${tierOf(no).name}`, line ? `${name} · ${line}` : name, 0xffffffff, {
+    hold: 2.4,
+    priority: 10,
+  });
 }
 
 /** End the level in play: the `levelEnd` event, with how long it lasted. */
@@ -198,14 +211,14 @@ export function startFinale(game: BattleGame, kind?: Finale): void {
     send(6.1, onSquad, "flow.warhead", 0.6);
     send(6.4, ahead, "flow.warhead", 0.6);
   } else {
-    send(1, ahead, "flow.warhead.small");
-    send(1.6, ahead, "flow.warhead.small");
-    send(2.8, onSquad, "flow.warhead.big");
+    // A B-52 comes over and drops the bomb a little way ahead; a heavy warhead follows it down on the squad's ground
+    const at = b52Strike(game, sq.advance + 140 + r.next() * 80);
+    send(at + 0.8, onSquad, "flow.warhead.big");
   }
   game.at(landing + 0.4, (g) => clearLevel(g));
 }
 
-/** After the last warhead: blow up the scene, white out, show the "Level complete" card, then start the next level. */
+/** After the last warhead: blow up the scene, show the "Level complete" card, then carry on into the next level. */
 function clearLevel(game: BattleGame): void {
   const flow = game.world.res(FLOW);
   flow.phase = "clear";
@@ -226,48 +239,41 @@ function clearLevel(game: BattleGame): void {
     }
   });
   game.shake(6);
-  game.at(1.4, (g) => (g.screen.whiteTarget = 1));
-  game.at(2.2, (g) => {
+  game.at(1.6, (g) => {
     endLevel(g);
     const title = CARD_TITLES[r.int(CARD_TITLES.length)];
     g.banner(title, FINALE_TEXT[flow.finale][2], 0xffffffff, { hold: 2.6, priority: 30 });
   });
   game.at(4.4, (g) => {
-    g.screen.whiteTarget = 0;
     g.world.res(SQUAD).holdAt = Infinity;
     startLevel(g, g.level.no + 1, g.world.res(LEVEL).biome.name);
   });
 }
 
-/** The mission is lost: white out, a red "Mission failed" card, then the next level (no warheads, no blasts). */
+/** Endless mode's level change on the clock: no finale and no card, just the next level's banner. */
+function nextLevel(game: BattleGame): void {
+  endLevel(game);
+  startLevel(game, game.level.no + 1, game.world.res(LEVEL).biome.name);
+}
+
+/** The mission is lost: a red "Mission failed" card, then the next level carries on (no warheads, no blasts). */
 export function failLevel(game: BattleGame, why = "The objective was lost"): void {
   const flow = game.world.res(FLOW);
   if (flow.phase !== "play") return;
   flow.phase = "clear";
   game.world.res(SQUAD).holdAt = Infinity;
-  game.at(0.3, (g) => (g.screen.whiteTarget = 1));
-  game.at(1.3, (g) => {
-    // Under the white-out the field is cleared without a show
-    const q = g.world.query(g.c.unit, g.core.team);
-    const n = q.collect(true);
-    for (let k = 0; k < n; k++) {
-      const i = q.idx[k];
-      if (g.core.team.id[i] !== TEAM_SQUAD) g.kill(g.world.idOf(i));
-    }
+  game.at(0.6, (g) => {
     endLevel(g);
     g.banner("Mission failed", why, RED, { hold: 2.6, priority: 30 });
   });
-  game.at(3.5, (g) => {
-    g.screen.whiteTarget = 0;
-    startLevel(g, g.level.no + 1, g.world.res(LEVEL).biome.name);
-  });
+  game.at(3.2, (g) => startLevel(g, g.level.no + 1, g.world.res(LEVEL).biome.name));
 }
 
 export function install(game: BattleGame): void {
   const opts = game.options.feature.flow ?? {};
-  game.content.projectiles.register("flow.warhead", warhead(56));
-  game.content.projectiles.register("flow.warhead.small", warhead(36));
-  game.content.projectiles.register("flow.warhead.big", warhead(110));
+  game.content.projectiles.register("flow.warhead", warhead(56, "ord.icbm"));
+  game.content.projectiles.register("flow.warhead.small", warhead(36, "ord.bomb.big"));
+  game.content.projectiles.register("flow.warhead.big", warhead(110, "ord.icbm.big"));
   const flow0 = new Flow();
   if (opts.finaleAfter !== undefined) flow0.fixed = flow0.after = opts.finaleAfter;
   game.world.setRes(FLOW, flow0);
@@ -289,9 +295,13 @@ export function install(game: BattleGame): void {
       }
       // A mission done early still leaves the level at least half its length (unless the options fix the length)
       const due = flow.due && (Number.isFinite(flow.fixed) || game.level.t >= flow.after * 0.5);
-      if (!flow.endless && (due || game.level.t >= flow.after) && !flow.holds.some((hold) => hold(game)))
-        startFinale(game);
+      if ((due || game.level.t >= flow.after) && !flow.holds.some((hold) => hold(game)))
+        if (flow.endless) nextLevel(game);
+        else startFinale(game);
     },
   });
-  game.onBoot(() => startLevel(game, 1, game.options.feature.flow?.name ?? "Jungle landing"));
+  // The first level is named for whichever land was dealt for it
+  game.onBoot(() =>
+    startLevel(game, 1, game.options.feature.flow?.name ?? game.world.tryRes(LEVEL)?.biome.name ?? "Jungle landing")
+  );
 }

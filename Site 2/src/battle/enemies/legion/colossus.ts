@@ -162,6 +162,7 @@ function paintColossus(c: CanvasRenderingContext2D, pose: number): void {
 }
 
 export const COLOSSUS_SHELL: ProjectileDef = {
+  art: "ord.shell",
   speed: 200,
   life: 4,
   damage: 0,

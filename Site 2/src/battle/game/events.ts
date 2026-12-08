@@ -72,6 +72,8 @@ export interface LevelEvent {
   name: string;
   /** Seconds it lasted (levelEnd), 0 at the start. */
   time: number;
+  /** levelStart: it carries on from the last level where the squad stands (every level after the first). */
+  seamless?: boolean;
 }
 
 export interface OriginShiftEvent {

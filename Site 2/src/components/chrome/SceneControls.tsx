@@ -88,7 +88,7 @@ export default function SceneControls() {
         type="button"
         className="scene-controls__endless"
         aria-pressed={endless}
-        aria-label="Endless levels: no finale every 20"
+        aria-label="Endless: no finales, the levels still count up"
         onClick={() => {
           sceneState.endless = !sceneState.endless;
           setEndless(sceneState.endless);

@@ -28,6 +28,7 @@ export class TerrainPass {
   private matData = new Uint8Array(256 * 4);
   private chunkXY = new Int32Array(2);
   private emissiveRef: Uint8Array | undefined;
+  private swayRef: Uint8Array | undefined;
   private maxHpRef: Uint8Array | undefined;
   /** Chunks uploaded by the last `sync`. */
   uploaded = 0;
@@ -43,6 +44,7 @@ export class TerrainPass {
       "uInvZoom",
       "uH",
       "uTime",
+      "uWind",
       "uRows",
       "uRing",
       "uStart",
@@ -146,7 +148,9 @@ export class TerrainPass {
 
   /** Re-uploads the material table when the terrain hands over different tables (normally once). */
   private material(view: TerrainView) {
-    if (view.emissive === this.emissiveRef && view.maxHp === this.maxHpRef && this.mat) return;
+    if (view.emissive === this.emissiveRef && view.maxHp === this.maxHpRef && view.sway === this.swayRef && this.mat)
+      return;
+    this.swayRef = view.sway;
     const gl = this.gl;
     this.emissiveRef = view.emissive;
     this.maxHpRef = view.maxHp;
@@ -154,7 +158,7 @@ export class TerrainPass {
     for (let m = 0; m < 256; m++) {
       d[m * 4] = view.emissive?.[m] ?? 0;
       d[m * 4 + 1] = view.maxHp?.[m] ?? 255;
-      d[m * 4 + 2] = 0;
+      d[m * 4 + 2] = view.sway?.[m] ?? 0;
       d[m * 4 + 3] = 255;
     }
     if (!this.mat) {
@@ -169,7 +173,7 @@ export class TerrainPass {
   }
 
   /** Draws the terrain into the bound scene target (premultiplied blending already set). Returns draw calls. */
-  draw(view: View, time: number, empty: WebGLVertexArrayObject): number {
+  draw(view: View, time: number, empty: WebGLVertexArrayObject, wind = 0): number {
     const t = this.view;
     if (!t || !this.cells || !this.tiles || !this.top || !this.mat) return 0;
     const gl = this.gl;
@@ -187,6 +191,7 @@ export class TerrainPass {
     gl.uniform1f(u.uInvZoom, 1 / view.zoom);
     gl.uniform1f(u.uH, view.h);
     gl.uniform1f(u.uTime, time % 3600);
+    gl.uniform1f(u.uWind, wind);
     gl.uniform1i(u.uRows, t.rows);
     gl.uniform1i(u.uRing, t.ring);
     gl.uniform1i(u.uStart, t.startCol);

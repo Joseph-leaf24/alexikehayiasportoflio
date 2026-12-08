@@ -14,6 +14,7 @@ import { assetLookup, emitEffect, LAYER, type RenderPass } from "../render";
 import { lightState } from "./drawn";
 import type { Spawn } from "./blocks";
 import type { LevelSource } from "./generator";
+import { headBeam } from "./lightshow";
 
 interface Road {
   /** Its ends and its surface, in true-column px. */
@@ -282,6 +283,7 @@ function trafficPass(game: BattleGame, traffic: Traffic): RenderPass {
               const a = Math.min(1, (night - 0.3) * 2);
               f.lights.push(x + car.dir * (car.half + 6), y - 4, 22, 0xfff0c0, 0.9 * a);
               f.lights.push(x - car.dir * (car.half - 1), y - 4, 8, 0xff3b3b, 0.7 * a);
+              headBeam(g, f, x + car.dir * car.half, y - 4, car.dir, a, v.time);
             }
           }
     },

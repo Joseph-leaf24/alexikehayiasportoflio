@@ -16,6 +16,7 @@ import { artLookup, emitEffect, LAYER, type SkyLook } from "../render";
 import { shape } from "./drawn";
 import type { LevelSource } from "./generator";
 import type { Ambient, Theme } from "./themes";
+import { silhouette } from "./optics";
 
 type Sky = "clear" | "cloud" | "rain" | "storm" | "fog";
 
@@ -194,13 +195,20 @@ export function installWeather(game: BattleGame, level: LevelSource): void {
       s.fog += ((cyc === "fog" ? 1 : 0) - s.fog) * ease;
       s.wet += ((cyc === "rain" ? 0.6 : cyc === "storm" ? 1 : cyc === "cloud" ? 0.25 : 0) - s.wet) * ease;
       const amb = ambientOf(theme, sky);
+      // Snow settles slowly and melts faster; the wind picks up in rain and storms
+      const snowing = amb === "snow" ? 1 : 0;
+      s.snow += (snowing - s.snow) * Math.min(1, dt * (snowing ? 0.035 : 0.12));
+      const gusty = amb === "storm" ? 2.2 : amb === "rain" || amb === "snow" ? 1.4 : amb === "sand" ? 1.6 : 0.7;
+      s.wind += (gusty - s.wind) * Math.min(1, dt * 0.5);
       const cam = game.camera;
       if (amb === "storm" && (boltT -= dt) <= 0) {
         // Seconds apart, so it never strobes
         boltT = 5 + r.next() * 9;
         bolts.push({ x: cam.left + (cam.right - cam.left) * (0.1 + r.next() * 0.8), t: 0, pose: r.int(BOLT_POSES) });
-        game.shake(1.5);
+        // Thunder: the land goes black against the white sky, and the camera shakes with it
+        game.shake(3.5);
         game.screen.flash = Math.max(game.screen.flash, 0.24);
+        silhouette(game, 0.85);
       }
       for (const b of bolts) b.t += dt;
       while (bolts.length > 0 && bolts[0].t >= 0.35) bolts.shift();

@@ -157,7 +157,7 @@ describe("battle props", () => {
   });
 
   it("draw a curve as one run per stretch at a height, covering every column once", () => {
-    const { g, p, x, draw } = propsAt("city", 3, "rope");
+    const { g, p, x, draw } = propsAt("jungle", 3, "rope");
     const rope = runs(g, draw(), "strip.rope").filter(([rx]) => rx >= x && rx <= x + p.w);
     const cols = rope.flatMap(([rx, , len]) => Array.from({ length: len }, (_, k) => rx + k));
     expect(cols).toEqual(Array.from({ length: p.w + 1 }, (_, k) => x + k));

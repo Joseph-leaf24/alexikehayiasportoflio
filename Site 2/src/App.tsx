@@ -6,6 +6,8 @@ import ProjectDetails from "./pages/ProjectDetails";
 import BattleScene from "./components/BattleScene";
 import Hud from "./components/chrome/Hud";
 import SceneControls from "./components/chrome/SceneControls";
+import RunStats from "./components/chrome/RunStats";
+import FlashWarning from "./components/chrome/FlashWarning";
 import Cursor from "./components/chrome/Cursor";
 import Loader from "./components/chrome/Loader";
 import Shortcuts from "./components/chrome/Shortcuts";
@@ -70,6 +72,7 @@ function Shell() {
       <BattleScene />
       <Hud />
       <SceneControls />
+      <RunStats />
       <main id="main" tabIndex={-1} className="site-main">
         <Routes>
           <Route path="/" element={<Index />} />
@@ -80,6 +83,7 @@ function Shell() {
       <Cursor />
       <Loader />
       <Shortcuts />
+      <FlashWarning />
     </>
   );
 }

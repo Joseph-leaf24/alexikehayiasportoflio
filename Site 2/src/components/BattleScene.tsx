@@ -14,13 +14,30 @@ import { getQuality } from "@/lib/device";
 import { prefersReducedMotion } from "@/lib/smoothScroll";
 import { sceneState } from "@/lib/store";
 import { BattleGame, budgetsFromQuality, UNIT_DEAD } from "@/battle";
-import { FLOW, startFinale, startLevel } from "@/battle/flow";
+import { FLOW, startFinale, startLevel, tierOf } from "@/battle/flow";
 import { LEVEL } from "@/battle/level";
 import { THEMES } from "@/battle/level/themes";
 import { SQUAD } from "@/battle/squad";
 
 /** About this many rows of scene pixels on any screen. */
 const TARGET_ROWS = 360;
+const BEST_KEY = "battle.bestLevel";
+/** The highest level reached on this device (0 when storage is off). */
+function readBest(): number {
+  try {
+    return Math.max(0, Number(localStorage.getItem(BEST_KEY)) || 0);
+  } catch {
+    return 0;
+  }
+}
+function writeBest(no: number): void {
+  try {
+    localStorage.setItem(BEST_KEY, String(no));
+  } catch {
+    // Storage blocked: the record lasts the visit
+  }
+}
+
 /** The most frames a second: the screen's refresh rate, up to this. */
 const MAX_FPS = 120;
 
@@ -77,6 +94,8 @@ export default function BattleScene() {
     if (params.has("chaos")) sceneState.chaos = true;
     const game = new BattleGame({
       seed: 1 + Math.floor(Math.random() * 100000),
+      // Every visit starts somewhere new: a random land (unless ?theme=) at a random hour
+      timeOfDay: Math.random(),
       viewW: renderer.width,
       viewH: renderer.height,
       budgets: budgetsFromQuality(quality),
@@ -85,6 +104,19 @@ export default function BattleScene() {
     });
     game.paintArt(renderer.atlas);
     if (params.has("finale")) game.at(3, (g) => startFinale(g));
+    // The run's record: levels finished, the last few with their kills and times, and the best level on this device
+    const intel = sceneState.intel;
+    intel.best = readBest();
+    let levelKills0 = 0;
+    game.world.events.on("levelStart", (e) => {
+      levelKills0 = game.stats.kills;
+      if (e.no > intel.best) writeBest((intel.best = e.no));
+    });
+    game.world.events.on("levelEnd", (e) => {
+      intel.cleared++;
+      intel.log.unshift({ no: e.no, name: e.name, kills: game.stats.kills - levelKills0, time: e.time });
+      if (intel.log.length > 5) intel.log.length = 5;
+    });
     const frame = createFrame();
 
     /** The pointer (normalised -1..1) in world px, through the camera the last frame used. */
@@ -113,7 +145,7 @@ export default function BattleScene() {
       if (sceneState.override !== lastOverride) {
         // A page change starts a new level behind the page transition
         lastOverride = sceneState.override;
-        startLevel(game, game.level.no + 1, game.world.res(LEVEL).biome.name);
+        startLevel(game, game.level.no + 1, game.world.res(LEVEL).biome.name, false);
         loop.invalidate();
       }
       game.world.res(FLOW).endless = sceneState.endless;
@@ -144,8 +176,9 @@ export default function BattleScene() {
       sceneState.level = game.level.no;
       sceneState.stage = game.level.name;
       sceneState.white = reduced ? 0 : game.screen.white;
-      const intel = sceneState.intel;
       intel.wave = game.world.res(FLOW).waveName;
+      intel.tier = tierOf(game.level.no).name;
+      intel.levelKills = game.stats.kills - levelKills0;
       intel.hostiles = game.stats.enemies;
       intel.levelTime = game.level.t;
       intel.uptime = game.now;

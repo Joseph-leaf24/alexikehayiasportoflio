@@ -9,7 +9,7 @@ describe("battle vertical slice (headless)", () => {
     const g = new BattleGame({ seed: 4 });
     runHeadless(g.world, TICK);
     expect(g.level.no).toBe(1);
-    expect(g.banners.current?.text).toBe("Level 1");
+    expect(g.banners.current?.text).toBe("Level 1 · Easy");
     const sq = g.world.res(SQUAD);
     expect(sq.players).toHaveLength(SQUAD_SIZE);
     for (const id of sq.players) expect(g.c.motor.mode[ix(id)]).toBe(MODE_CHUTE);

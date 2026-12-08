@@ -1,9 +1,8 @@
 name: Deploy to GitHub Pages
 
-# On every push to main: run all the quality checks (quality.yml), build, deploy,
-# then confirm the live site is serving the new build. The deploy also publishes
-# the README badge data (test, coverage, audit and Lighthouse numbers from the
-# quality checks) as JSON under /badges/ on the site.
+# TEMPORARY: deploys Site 2 (the pixel-art preview) with no quality checks, so it can be looked at
+# live. The full pipeline for Site 1 (quality.yml first, badges, live-site verification) is in this
+# file's history: restore it from the commit before this one when the preview is done.
 #
 # Two deploy modes, chosen automatically:
 #
@@ -11,18 +10,14 @@ name: Deploy to GitHub Pages
 #    itself to GitHub Pages.
 #
 #  • Private-source mode: set the repository *variable* PUBLIC_PAGES_REPO
-#    (e.g. Joseph-leaf24/alexikehayiasportoflio) and the *secret* PAGES_DEPLOY_KEY.
-#    The source stays private; only the compiled site in Site 1/dist/ is pushed to the
-#    public repo's gh-pages branch (as a single commit, no history).
+#    and the *secret* PAGES_DEPLOY_KEY. Only the compiled site in Site 2/dist/
+#    is pushed to the public repo's gh-pages branch (as a single commit, no history).
 
 on:
   push:
     branches: [main]
-    # Only changes that can alter the live site (or how it's built and checked) deploy it:
-    # a push touching only Site 2/, Wallpaper/, Projects/ or docs doesn't start the ~10-minute
-    # pipeline. Run it by hand (workflow_dispatch) to redeploy anyway.
     paths:
-      - 'Site 1/**'
+      - 'Site 2/**'
       - '.github/**'
   workflow_dispatch:
 
@@ -35,35 +30,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  quality:
-    name: Quality checks
-    uses: ./.github/workflows/quality.yml
-
   build:
-    name: Build
-    needs: quality
+    name: Build Site 2
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The website lives in "Site 1/"
     defaults:
       run:
-        working-directory: Site 1
-    outputs:
-      bundle: ${{ steps.bundle.outputs.path }}
+        working-directory: Site 2
     steps:
-      # Skips the large Projects/ folder and Site 2/. (Sparse cone mode also checks out the
-      # files directly in "Site 1/": package.json, the lockfile and the configs.)
-      - name: Checkout (website source only)
+      # (sparse cone mode also checks out the files directly in "Site 2/": package.json, the lockfile, configs)
+      - name: Checkout (Site 2 source only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
-            Site 1/src
-            Site 1/public
-            Site 1/scripts
+            Site 2/src
+            Site 2/public
 
-      # No dependency cache here: a release build shouldn't restore files that other
-      # (e.g. pull-request) runs could have written
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -73,25 +56,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Pages serves the site under the repository's name
       - name: Build
-        run: npm run build
-
-      - name: Badge data for the README (published under /badges/)
         env:
-          BADGE_PASSED: ${{ needs.quality.outputs.passed }}
-          BADGE_FAILED: ${{ needs.quality.outputs.failed }}
-          BADGE_COVERAGE: ${{ needs.quality.outputs.coverage }}
-          BADGE_VULNERABILITIES: ${{ needs.quality.outputs.vulnerabilities }}
-          BADGE_LIGHTHOUSE: ${{ needs.quality.outputs.lighthouse }}
-        run: node scripts/badges.mjs write dist/badges
-
-      - name: Record the app bundle name (used to verify the deploy)
-        id: bundle
-        run: |
-          set -euo pipefail
-          path=$(grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' dist/index.html | head -1)
-          test -n "$path"
-          echo "path=$path" >> "$GITHUB_OUTPUT"
+          SITE_BASE: /${{ github.event.repository.name }}/
+        run: npm run build
 
       # ---- Default mode: deploy from this repo ---------------------------
       - name: Setup Pages
@@ -102,7 +71,7 @@ jobs:
         if: ${{ vars.PUBLIC_PAGES_REPO == '' }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: ./Site 1/dist
+          path: ./Site 2/dist
 
       # ---- Private-source mode: push only the compiled site --------------
       - name: Publish compiled site to the public repo
@@ -112,7 +81,7 @@ jobs:
           deploy_key: ${{ secrets.PAGES_DEPLOY_KEY }}
           external_repository: ${{ vars.PUBLIC_PAGES_REPO }}
           publish_branch: gh-pages
-          publish_dir: ./Site 1/dist
+          publish_dir: ./Site 2/dist
           force_orphan: true
           user_name: 'github-actions[bot]'
           user_email: 'github-actions[bot]@users.noreply.github.com'
@@ -130,46 +99,7 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    outputs:
-      page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-  verify:
-    name: Verify the live site
-    needs: [build, deploy]
-    # Runs after either deploy mode (in private-source mode the deploy job is skipped)
-    if: ${{ always() && needs.build.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Wait until the new build is live
-        env:
-          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
-          PUBLIC_REPO: ${{ vars.PUBLIC_PAGES_REPO }}
-          BUNDLE: ${{ needs.build.outputs.bundle }}
-        run: |
-          set -euo pipefail
-          if [ -n "$PUBLIC_REPO" ]; then
-            owner="${PUBLIC_REPO%%/*}"
-            url="https://${owner,,}.github.io/${PUBLIC_REPO#*/}/"
-          else
-            url="$PAGE_URL"
-          fi
-          echo "Checking $url for $BUNDLE"
-          # Pages can take a minute or two to publish; the query string skips the CDN cache
-          for attempt in $(seq 1 30); do
-            html=$(curl -fsSL "${url}?deploy=${GITHUB_SHA}" || true)
-            if grep -qF "$BUNDLE" <<<"$html"; then
-              curl -fsS -o /dev/null "${url}${BUNDLE}"
-              curl -fsS -o /dev/null "${url}badges/tests.json"
-              grep -q 'Content-Security-Policy' <<<"$html"
-              echo "Live after $attempt check(s): $url serves $BUNDLE" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "::error title=Deploy verification::$url is not serving $BUNDLE after 7.5 minutes"
-          exit 1

@@ -9,6 +9,7 @@
  */
 import { indexOf, LEVEL_H, TILE } from "@/engine";
 import { FLOW } from "../flow";
+import { tierOf } from "../flow/difficulty";
 import type { BattleGame } from "../game/BattleGame";
 import { UNIT_COUNTED } from "../game/components";
 import { TAG_INFANTRY } from "../game/defs";
@@ -266,14 +267,16 @@ export function install(game: BattleGame): void {
         // The level's intensity wave scales it (none during a finale), and so does the theme's
         const k = game.world.tryRes(FLOW)?.k ?? 1;
         const theme = game.world.res(LEVEL).biome.enemies / BASE_ENEMIES;
-        // Chaos mode: three times as many, in bigger groups
+        // The level's difficulty tier ramps it up level by level; chaos mode: three times as many, in bigger groups
+        const tier = tierOf(game.level.no).k;
         const want = Math.min(
           game.enemyCap,
-          Math.round(((cam.viewW / cam.zoom) * (opts.density ?? 2.5) * k * theme * game.more(3)) / 100)
+          Math.round(((cam.viewW / cam.zoom) * (opts.density ?? 2.25) * k * tier * theme * game.more(3)) / 100)
         );
         if (ahead >= want || game.now < 1.5) return;
         const group = Math.min(want - ahead, (2 + r.int(3)) * game.more(2));
-        const chute = r.chance(0.25);
+        // Paratroopers, except under a roof of rock
+        const chute = r.chance(0.25) && !game.world.res(LEVEL).biome.ceiling;
         // Now and then a group works round behind the squad; most come in ahead. Paratroopers come down anywhere
         // over the view, and everyone keeps well apart
         const flank = !chute && r.chance(0.1);

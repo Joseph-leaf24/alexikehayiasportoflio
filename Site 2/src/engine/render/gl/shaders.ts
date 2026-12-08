@@ -190,7 +190,7 @@ uniform sampler2D uTiles;
 uniform sampler2D uMat;
 uniform ivec2 uBase;
 uniform vec2 uFrac;
-uniform float uInvZoom, uH, uTime;
+uniform float uInvZoom, uH, uTime, uWind;
 uniform int uRows, uRing, uStart, uT, uVariants;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out vec4 oEmit;
@@ -208,6 +208,29 @@ void main() {
   ivec2 cell = uBase + local / uT;
   ivec2 px = local - (local / uT) * uT;
   uvec4 c = cellAt(cell);
+  if (uWind != 0.0) {
+    // Leaves and vines bend in the wind: sample the cell the gust pushed here, if it sways; a swaying cell blown off
+    // its spot shows what is behind it
+    float gust = sin(uTime * 2.3 + float(cell.x) * 0.35 + float(cell.y) * 0.21) + 0.6 * sin(uTime * 3.7 + float(cell.x) * 0.9);
+    int dx = int(floor(gust * uWind * 0.5 + 0.5));
+    if (dx != 0) {
+      ivec2 l2 = local - ivec2(dx, 0);
+      ivec2 c2 = uBase + l2 / uT;
+      if (l2.x < 0) c2.x = uBase.x + (l2.x - uT + 1) / uT;
+      uvec4 s2 = cellAt(c2);
+      // Only over air or other foliage: a leaf blown over a solid block never punches holes in it
+      bool here = c.r != 0u && texelFetch(uMat, ivec2(int(c.r), 0), 0).b > 0.0;
+      if (s2.r != 0u && (c.r == 0u || here) && texelFetch(uMat, ivec2(int(s2.r), 0), 0).b > 0.0) {
+        local = l2;
+        cell = c2;
+        c = s2;
+        px = local - (local / uT) * uT;
+        if (px.x < 0) px.x += uT;
+      } else if (here) {
+        c.r = 0u;
+      }
+    }
+  }
   if (c.r == 0u && c.g == 0u) discard;
   int top = int(texelFetch(uTop, ivec2(ringCol(cell.x), 0), 0).r);
   int depth = cell.y - top - 6;
@@ -287,6 +310,7 @@ void main() {
 }`;
 
 export const MAX_WAVES = 16;
+export const MAX_HAZE = 8;
 
 /** Lighting composite and every post effect in one pass; each is skipped by a uniform branch when off. */
 export const POST_FS = `${HEAD}${BAYER}
@@ -299,7 +323,18 @@ uniform float uChroma, uBloomK, uVignette, uFlash, uWhite, uLetterbox, uLightSte
 uniform int uGrade;
 uniform vec4 uGradeA;
 uniform vec3 uTint;
+uniform int uHazes;
+uniform vec4 uHaze[${MAX_HAZE}];
+uniform float uHazeS[${MAX_HAZE}];
+uniform float uTime, uSil;
+uniform int uVision;
+uniform float uVisionK;
+uniform vec4 uInset;
+uniform vec3 uInsetSrc;
 out vec4 oColor;
+float noise(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
 vec3 litAt(ivec2 p, vec2 uv) {
   p = clamp(p, ivec2(0), ivec2(uSize) - 1);
   vec4 s = texelFetch(uScene, p, 0);
@@ -326,6 +361,26 @@ void main() {
       crest += k * k * uWaveS[i] * 0.012;
     }
   }
+  for (int i = 0; i < ${MAX_HAZE}; i++) {
+    if (i >= uHazes) break;
+    vec4 h = uHaze[i];
+    vec2 q = (fp - h.xy) / max(h.zw, vec2(1.0));
+    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+      // Strongest at the hot bottom edge (y up), fading to the top and the sides
+      float k = (1.0 - q.y) * (1.0 - abs(q.x * 2.0 - 1.0));
+      off.x += sin(fp.y * 0.55 + uTime * 7.0 + fp.x * 0.03) * k * uHazeS[i];
+      off.y += cos(fp.x * 0.21 + uTime * 5.0) * k * uHazeS[i] * 0.35;
+    }
+  }
+  bool inset = false, edge = false;
+  if (uInset.z > 0.0) {
+    vec2 q = fp - uInset.xy;
+    if (q.x >= -1.0 && q.y >= -1.0 && q.x <= uInset.z + 1.0 && q.y <= uInset.w + 1.0) {
+      inset = true;
+      edge = q.x < 0.0 || q.y < 0.0 || q.x > uInset.z || q.y > uInset.w;
+      off = uInsetSrc.xy + (q - uInset.zw * 0.5) / uInsetSrc.z - fp;
+    }
+  }
   vec2 sp = floor(fp + off);
   vec3 c;
   if (uChroma > 0.0) {
@@ -340,7 +395,11 @@ void main() {
     vec3 g = texture(uBloom, (sp + 0.5) / uSize).rgb * uBloomK;
     c += floor(g * 24.0 + bayer(ip)) / 24.0;
   }
-  c += crest;
+  if (!inset) c += crest;
+  if (uSil > 0.0) {
+    float L = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(c, L > 0.5 ? vec3(0.86, 0.9, 1.0) : vec3(0.02, 0.02, 0.05), uSil);
+  }
   if (uGrade != 0) {
     c *= uGradeA.x;
     c = (c - 0.5) * uGradeA.y + 0.5;
@@ -352,6 +411,28 @@ void main() {
     float v = smoothstep(0.3, 0.75, length(q * vec2(1.0, uSize.y / uSize.x) * 1.25));
     c *= 1.0 - uVignette * v;
   }
+  if (uVision != 0 && uVisionK > 0.0) {
+    vec3 v;
+    float L = dot(c, vec3(0.299, 0.587, 0.114));
+    float grain = noise(vec2(ip) + fract(uTime) * 91.0);
+    if (uVision == 1) {
+      // Night vision: amplified, green, grainy, with faint scan lines
+      float a = clamp(L * 3.2 + 0.04, 0.0, 1.0) * (0.86 + 0.14 * grain) * (mod(fp.y, 3.0) < 1.0 ? 0.82 : 1.0);
+      v = vec3(0.15, 1.0, 0.32) * a + vec3(0.0, 0.05, 0.0);
+    } else {
+      // Thermal: heat from what glows and is lit, on the iron palette
+      vec2 tp = clamp(sp, vec2(0.0), uSize - 1.0);
+      vec3 e = texelFetch(uEmit, ivec2(tp), 0).rgb;
+      vec3 l = texture(uLight, (tp + 0.5) / uSize).rgb * 1.9921875;
+      float h = clamp(L * 0.55 + dot(e, vec3(0.4)) * 1.6 + max(dot(l, vec3(0.33)) - 0.45, 0.0) * 1.4, 0.0, 1.0);
+      h = floor(h * 10.0 + bayer(ip)) / 10.0;
+      v = h < 0.33 ? mix(vec3(0.02, 0.0, 0.12), vec3(0.45, 0.0, 0.55), h * 3.0)
+        : h < 0.66 ? mix(vec3(0.45, 0.0, 0.55), vec3(1.0, 0.35, 0.0), h * 3.0 - 1.0)
+        : mix(vec3(1.0, 0.35, 0.0), vec3(1.0, 1.0, 0.75), h * 3.0 - 2.0);
+    }
+    c = mix(c, v, uVisionK);
+  }
+  if (edge) c = vec3(0.92, 0.92, 0.88);
   c += uFlash;
   c = mix(c, vec3(1.0), uWhite);
   if (uLetterbox > 0.0) {

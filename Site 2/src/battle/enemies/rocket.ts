@@ -18,6 +18,7 @@ const MISSILE_MAX = 420;
 const TURN = 3;
 
 export const REGIME_ROCKET: ProjectileDef = {
+  art: "ord.rocket",
   speed: LAUNCH,
   life: 2.2,
   damage: 0,
@@ -33,6 +34,7 @@ export const REGIME_ROCKET: ProjectileDef = {
 const AIMS = resource<Map<number, { x: number; y: number }>>("enemies.missiles");
 
 export const REGIME_MISSILE: ProjectileDef = {
+  art: "ord.missile",
   speed: MISSILE,
   life: 3,
   damage: 0,

@@ -50,7 +50,7 @@ interface Whale {
 }
 
 /** Biomes with no open sky for birds, and the open country deer graze in. */
-const ROOFED = new Set(["cave", "hive", "depths", "inferno"]);
+const ROOFED = new Set(["cave", "hive", "depths", "inferno", "metroline"]);
 const GRAZING = new Set(["autumn", "sakura", "farmland", "tundra", "snow", "savanna", "village", "summit", "jungle"]);
 const CLOTHES = [0xffffffff, 0xffd8b0ff, 0xc8d8ffff, 0xd8ffc8ff, 0xffc8d8ff, 0xe0e0e0ff];
 const WHALE_LIFE = 3.2;
@@ -79,10 +79,16 @@ export function installWildlife(game: BattleGame, level: LevelSource): void {
     const off = game.origin.cols * TILE;
     for (const fl of flocks) if (!fl.up && Math.abs(fl.x - off - e.x) < e.r + 160) scatter(game, fl);
     for (const r of runners) {
-      if (Math.abs(r.x - off - e.x) > e.r + 110) continue;
+      const d = r.x - off - e.x;
+      if (Math.abs(d) > e.r + 160) continue;
+      // Away from the blast: deer bolt at once, people duck, then run for it
       r.fled = true;
-      if (r.deer) r.vx = 80 + game.rng.fx.next() * 20;
-      else r.cower = 1.2 + game.rng.fx.next();
+      const away = d < 0 ? -1 : 1;
+      if (r.deer) r.vx = away * (85 + game.rng.fx.next() * 25);
+      else {
+        r.cower = Math.abs(d) < e.r + 60 ? 0.8 + game.rng.fx.next() : 0;
+        r.vx = away * (62 + game.rng.fx.next() * 18);
+      }
     }
   });
 
@@ -158,7 +164,7 @@ export function installWildlife(game: BattleGame, level: LevelSource): void {
         if (!r.fled && sq.advance > x - (r.deer ? 160 : 210)) {
           r.fled = true;
           r.vx = r.deer ? 75 + rng.next() * 25 : 42 + rng.next() * 20;
-        } else if (r.fled && !r.deer && r.vx < 30) r.vx = 42 + rng.next() * 20;
+        } else if (r.fled && !r.deer && Math.abs(r.vx) < 30) r.vx = (r.vx < 0 ? -1 : 1) * (42 + rng.next() * 20);
         if (r.cower > 0) {
           r.cower -= dt;
           continue;
@@ -245,10 +251,11 @@ function wildlifePass(flocks: Flock[], runners: Runner[], whales: Whale[]): Rend
       for (const r of runners) {
         const x = r.x - off;
         if (x < v.left - 16 || x > v.right + 16) continue;
-        const moving = r.vx > 1 && r.cower <= 0;
+        const moving = Math.abs(r.vx) > 1 && r.cower <= 0;
         const pose = r.cower > 0 ? 2 : moving ? Math.floor(r.step / 5) % 2 : 0;
         const fr = g.art.frame(r.deer ? kd : kc, r.deer ? Math.min(pose, 1) : pose, 1);
-        if (fr >= 0) f.sprites.push(fr, Math.round(x), Math.round(r.y), LAYER.PROPS, 0, r.tint, 1, 0);
+        const flip = r.vx < -1 ? SPRITE_FLIP_X : 0;
+        if (fr >= 0) f.sprites.push(fr, Math.round(x), Math.round(r.y), LAYER.PROPS, flip, r.tint, 1, 0);
       }
       for (const wh of whales) {
         const x = wh.x - off;

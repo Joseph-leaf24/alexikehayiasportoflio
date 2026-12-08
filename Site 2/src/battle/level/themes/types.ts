@@ -60,7 +60,11 @@ export type SetPiece =
   | "park"
   | "citybridge"
   | "waterplant"
-  | "station";
+  | "station"
+  | "deepmetro"
+  | "sewers"
+  | "powerplant"
+  | "milbase";
 
 /** Enemy foot-soldier kinds. */
 export type Troop =

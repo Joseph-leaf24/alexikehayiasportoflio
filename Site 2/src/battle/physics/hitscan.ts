@@ -8,6 +8,7 @@ import type { BattleGame } from "../game/BattleGame";
 import { UNIT_DEAD } from "../game/components";
 import { hostileTo } from "../game/teams";
 import { hurt } from "./damage";
+import { markHole } from "../render/marks";
 
 export interface HitscanOptions {
   damage: number;
@@ -83,6 +84,7 @@ export function hitscan(
   if (result.wall) {
     result.x = ray.x;
     result.y = ray.y;
+    markHole(game, ray.x, ray.y, ray.col, ray.row);
     if (o.chip && game.terrain.damage(ray.col, ray.row, o.chip))
       game.effect("death.trooper", ray.col * 8 + 4, ray.row * 8 + 4, { count: 0.5 });
   }

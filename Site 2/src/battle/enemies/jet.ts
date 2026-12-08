@@ -42,6 +42,7 @@ const PLANES: Record<JetType, Plane> = {
 };
 
 export const BOMB: ProjectileDef = {
+  art: "ord.bomb",
   speed: 0,
   life: 4,
   damage: 0,

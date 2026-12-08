@@ -28,6 +28,7 @@ import {
   AIR,
   BEDROCK,
   EMISSIVE,
+  SWAY,
   FLAMMABLE,
   FUEL,
   HP,
@@ -132,6 +133,7 @@ export class Terrain implements TerrainView {
   /** Atlas frame per material tile: `tiles[material * VARIANTS + variant]`, -1 until the game paints it. */
   readonly tiles = new Int32Array(MATERIAL_COUNT * VARIANTS).fill(-1);
   readonly emissive = EMISSIVE;
+  readonly sway = SWAY;
   readonly maxHp = HP;
 
   /** Oldest stored column, and one past the newest. Columns outside are air. */
@@ -197,6 +199,12 @@ export class Terrain implements TerrainView {
     if (row >= ROWS) return BEDROCK;
     if (col < this.startCol || col >= this.startCol + RING) return AIR;
     return this.fg[(col & MASK) * ROWS + row];
+  }
+
+  /** Back-wall material at a cell (air outside the world). */
+  getBg(col: number, row: number): number {
+    if (row < 0 || row >= ROWS || col < this.startCol || col >= this.startCol + RING) return AIR;
+    return this.bg[(col & MASK) * ROWS + row];
   }
 
   /**

@@ -25,6 +25,7 @@ import {
   type ShapeSpec,
   type TroopKind,
 } from "./painters";
+import { registerOrdnanceArt } from "./ordnance";
 
 export { ArtBook, tilesFromSheet, type TilePainter } from "./ArtBook";
 export { HUMANOID_POSES, STRIP_PIECE, type ShapeSpec, type TroopKind } from "./painters";
@@ -117,6 +118,8 @@ export function warmBackdrop(game: BattleGame, kind: Backdrop): void {
   game.art.warm(BACKDROP_LAYERS.map((layer) => backdropArt(kind, layer)));
 }
 
+export { ORDNANCE } from "./ordnance";
+
 export function install(game: BattleGame): void {
   const art = game.content.art;
   for (let p = 0; p < PLAYER_COLORS.length; p++)
@@ -128,5 +131,6 @@ export function install(game: BattleGame): void {
   for (const id of Object.keys(ASSETS)) art.register(assetArt(id), { paint: () => paintAsset(id), facings: 2 });
   art.register("sky.cloud", { paint: () => paintClouds(game.budgets.clouds), eager: true });
   art.register("fx.chute", { paint: () => paintChutes(PLAYER_COLORS), eager: true });
+  registerOrdnanceArt(game.content);
   game.art.tilePainter = paintTiles;
 }

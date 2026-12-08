@@ -113,7 +113,7 @@ describe("Scene controls", () => {
     fireEvent.click(speeds.getByRole("button", { name: "8×" }));
     expect(sceneState.speed).toBe(8);
     // Endless keeps its name and is pressed or not
-    const endless = screen.getByRole("button", { name: "Endless levels: no finale every 20" });
+    const endless = screen.getByRole("button", { name: "Endless: no finales, the levels still count up" });
     const was = endless.getAttribute("aria-pressed");
     fireEvent.click(endless);
     expect(endless.getAttribute("aria-pressed")).not.toBe(was);

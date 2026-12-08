@@ -216,9 +216,13 @@ export interface Spawn {
     | "minerail"
     /** `extra`: the belt's ends in world px and its ore */
     | "conveyor"
+    /** A miner at work; `extra`: the side he swings at, 1 right or -1 left */
+    | "miner"
     | "stampmill"
     | "dam"
     | "outpost"
+    /** `extra`: a haul road's two ends in world px and the vehicle (`works.ts` HAULERS) driving up and down it */
+    | "haul"
     | "subway";
   x: number;
   y: number;
@@ -316,6 +320,14 @@ const WORKS = [
   "chemplant",
   "sawmill",
 ];
+/** The airport link's stations (`metroLine` under an airport). */
+/** A metro tunnel's height in rows, floor to roof, and a station platform's length in columns. */
+export const METRO_H = 9;
+export const PLATFORM_W = 20;
+/** The widest a set piece may run, well inside the 512-column ring (wider, and its start is built over before use). */
+const MAX_PIECE = 440;
+
+export const AIRPORT_STATIONS = ["CENTRAL", "AIRPORT T1", "AIRPORT T2"];
 /** Metro and railway station names. */
 export const STATIONS = [
   "CENTRAL",
@@ -1204,6 +1216,110 @@ function feature(L: Level, out: Spawn[]) {
     prop(pickAsset(r, t.backdrop, true), from + int(r, Math.max(1, w - 3)), true);
   };
   const climb = (c: number, top: number, bottom: number) => ladder(L, c, top, bottom);
+  /**
+   * A metro line from column `from` to `to` with its floor at row `floor`: a lined tunnel `METRO_H` rows high under a
+   * reinforced roof, ribbed every few metres, with cable runs, fans, fuse boxes, signals, posters and tags along its
+   * walls, its rails and lamps; at each of `stations` (start column, name) a tiled platform `PLATFORM_W` columns long
+   * with benches, turnstiles, ticket machines, boards and its name sign. A train works up and down it (`metro.ts`),
+   * two on a long line. `rock` fills everything above the roof with solid ground (a line deep underground). With a
+   * `street` row, each station has a stairwell up to the street with an entrance canopy over it, covered by a grate
+   * unless `open(i)` says the squad goes down it.
+   */
+  const metroLine = (
+    from: number,
+    to: number,
+    floor: number,
+    stations: [number, string][],
+    rock = false,
+    street = -1,
+    open: (i: number) => boolean = () => false
+  ) => {
+    const top = floor - METRO_H;
+    for (let x = from; x < to; x++) {
+      if (rock) for (let row = 0; row < top - 1; row++) put(L, x, row, row < top - 3 ? t.deep : t.fill, t.deep);
+      const at = stations.some(([s0]) => x >= s0 && x < s0 + PLATFORM_W);
+      // A rib of darker lining every 12 columns, a tiled band at eye height, cables under the roof
+      const rib = !at && (x - from) % 12 === 0;
+      for (let row = top; row < floor; row++) {
+        const i = cell(x, row);
+        L.fg[i] = L.hp[i] = L.burn[i] = 0;
+        L.bg[i] = at
+          ? row === top + 1
+            ? MARBLE
+            : TILES
+          : rib
+            ? DARKBRICK
+            : row === top
+              ? PIPE
+              : row === floor - 4
+                ? BRICK
+                : CONCRETE;
+      }
+      put(L, x, top - 1, REINFORCED, CONCRETE);
+      put(L, x, floor, at ? PAVEMENT : REINFORCED, CONCRETE);
+      put(L, x, floor - 1, RAIL, at ? TILES : CONCRETE);
+      if ((x - from) % 7 === 3) L.props.push({ kind: "lamp", x: px(x), y: top * TILE + 1 });
+      // The walls between stations
+      if (at || (x - from) % 6 !== 2 || x + 3 >= to) continue;
+      const k = ((x - from) / 6) | 0;
+      if (k % 3 === 0) placeAt(L, "cabletray", x, floor, (METRO_H - 2) * TILE);
+      else if (r() < 0.25)
+        placeAt(
+          L,
+          (["ventfan", "fusebox", "graffiti", "tunnelposter", "tunnelposter2"] as const)[int(r, 5)],
+          x,
+          floor,
+          3 * TILE + int(r, 3) * 4
+        );
+      if (k % 9 === 4) placeAt(L, "tunnelsignal", x, floor);
+    }
+    stations.forEach(([s0, name], i) => {
+      // Red emergency lamps at either end of the platform
+      L.props.push(
+        { kind: "alarm", x: px(s0) + 2, y: top * TILE + 4 },
+        { kind: "alarm", x: px(s0 + PLATFORM_W - 1) + 2, y: top * TILE + 4 }
+      );
+      for (let x = s0 + 2; x < s0 + PLATFORM_W - 1; x += 4) L.props.push({ kind: "lamp", x: px(x), y: top * TILE + 1 });
+      placeAt(L, "platformbench", s0 + 3, floor);
+      placeAt(L, "turnstile", s0 + 6, floor);
+      placeAt(L, "ticketmachine", s0 + 9, floor);
+      placeAt(L, r() < 0.5 ? "vending" : "metromap", s0 + 12, floor);
+      placeAt(L, "platformbench", s0 + 16, floor);
+      placeAt(L, "arrivalboard", s0 + 6, floor, METRO_H * TILE - 9);
+      placeAt(L, r() < 0.5 ? "tunnelposter" : "tunnelposter2", s0 + 14, floor, 4 * TILE);
+      placeAt(L, "metromap", s0 + 1, floor, 4 * TILE);
+      L.props.push({
+        kind: "sign",
+        x: px(s0 + (PLATFORM_W >> 1)),
+        y: (top + 2) * TILE,
+        text: name,
+        ink: "#ffffff",
+        board: "#2a4a9a",
+        neon: false,
+      });
+      if (street < 0 || street >= top - 1) return;
+      // The stairwell up to the street, its entrance canopy over it
+      const sx = s0 + PLATFORM_W - 6;
+      const up = open(i);
+      for (let x = sx; x < sx + 4; x++)
+        for (let row = up ? street : street + 1; row < top; row++) {
+          const k = cell(x, row);
+          L.fg[k] = L.hp[k] = L.burn[k] = 0;
+          L.bg[k] = row < street + 2 ? CONCRETE : TILES;
+        }
+      for (let row = street + 1; row < top; row++) {
+        put(L, sx - 1, row, REINFORCED, CONCRETE);
+        put(L, sx + 4, row, REINFORCED, CONCRETE);
+      }
+      if (!up) for (let x = sx; x < sx + 4; x++) put(L, x, street, METAL, t.fill);
+      ladder(L, sx + 3, up ? street : street + 1, floor);
+      placeAt(L, "metroentrance", sx - 1, street);
+    });
+    const stopsX = stations.map(([s0]) => px(s0 + (PLATFORM_W >> 1)));
+    const extra = [from * TILE, to * TILE, ...stopsX];
+    out.push({ kind: "metro", x: stopsX[0] ?? px(from), y: floor * TILE, extra });
+    if (stations.length >= 3) out.push({ kind: "metro", x: stopsX[stopsX.length - 1], y: floor * TILE, extra });
+  };
   /** Maybe bury a room under this stretch, deep enough to leave the surface intact. */
   const underground = (from: number, w: number) => {
     if (t.ceiling || from < 50 || w < 12) return;
@@ -1816,12 +1932,12 @@ function feature(L: Level, out: Spawn[]) {
       break;
     }
     case "metro": {
-      // City blocks over a metro line with two to four stations. Half the time the squad goes down
+      // City blocks over a metro line with three to five stations. Half the time the squad goes down
       // into the tunnel instead of along the street.
       const specs = buildingsFor(t.backdrop);
       const under = r() < 0.5;
       const g = L.h;
-      const sw = 16;
+      const sw = PLATFORM_W + 2;
       const stops: number[] = [];
       let c = c0;
       const street = (from: number, n: number, k = ASPHALT) => {
@@ -1830,13 +1946,14 @@ function feature(L: Level, out: Spawn[]) {
       };
       street(c, 4);
       c += 4;
-      const n = 2 + int(r, 3);
+      const n = 3 + int(r, 3);
       for (let i = 0; i < n; i++) {
         // Station square
         stops.push(c);
         street(c, sw, PAVEMENT);
         c += sw;
-        if (i === n - 1) break;
+        // The next blocks and station could take it past the widest a piece may be
+        if (i === n - 1 || c - c0 > MAX_PIECE - 140) break;
         // Blocks between stations
         for (let b = 2 + int(r, 3); b > 0; b--) {
           const spec =
@@ -1859,65 +1976,228 @@ function feature(L: Level, out: Spawn[]) {
       c += 4;
       w = c - c0;
       L.h = g;
-      // Tunnel from the first station to the last
-      const tf = Math.min(ROWS - 10, g + 15);
-      const top = tf - 6;
+      // The line from the first station to the last, a stairwell up to the street at each; the squad goes down the
+      // first and up the last when it takes the tunnel
+      const tf = Math.min(ROWS - 10, g + METRO_H + 10);
       const t0 = stops[0] + 1;
-      const t1 = stops[n - 1] + sw - 2;
-      for (let x = t0; x < t1; x++) {
-        for (let row = top; row < tf; row++) {
-          const i = cell(x, row);
-          L.fg[i] = L.hp[i] = L.burn[i] = 0;
-          L.bg[i] = CONCRETE;
-        }
-        // Reinforced roof and floor, so street craters can't break into the tunnel
-        put(L, x, top - 1, REINFORCED, CONCRETE);
-        put(L, x, tf, REINFORCED, CONCRETE);
-        put(L, x, tf - 1, RAIL, CONCRETE);
-        if (under) L.ground[x & MASK] = tf;
-      }
-      for (let x = t0 + 4; x < t1 - 2; x += 8) L.props.push({ kind: "lamp", x: px(x), y: top * TILE + 1 });
+      const t1 = stops[stops.length - 1] + sw - 2;
       const names = [...STATIONS].sort(() => r() - 0.5);
-      stops.forEach((s0, i) => {
-        // Platform: tiled walls, furniture and the station name
-        for (let x = Math.max(t0, s0); x < Math.min(t1, s0 + sw); x++) {
-          for (let row = top; row < tf - 1; row++) L.bg[cell(x, row)] = TILES;
-          put(L, x, tf, PAVEMENT, CONCRETE);
-        }
-        placeAt(L, "platformbench", s0 + 3, tf);
-        placeAt(L, "ticketmachine", s0 + 8, tf);
-        placeAt(L, r() < 0.5 ? "vending" : "metromap", s0 + 11, tf);
-        placeAt(L, "arrivalboard", s0 + 6, tf, (tf - top) * TILE - 9);
-        L.props.push({
-          kind: "sign",
-          x: px(s0 + (sw >> 1)),
-          y: (top + 2) * TILE,
-          text: names[i % names.length],
-          ink: "#ffffff",
-          board: "#2a4a9a",
-          neon: false,
-        });
-        for (let x = s0 + 2; x < s0 + sw - 1; x += 4) L.props.push({ kind: "lamp", x: px(x), y: top * TILE + 1 });
-        // Stairwell to the street; the first and last are open when the squad goes underground
-        const sx = i === 0 ? s0 + 2 : i === n - 1 ? t1 - 4 : s0 + 6;
-        const open = under && (i === 0 || i === n - 1);
-        for (let x = sx; x < sx + 4; x++)
-          for (let row = open ? g : g + 1; row < top; row++) {
-            const k = cell(x, row);
-            L.fg[k] = L.hp[k] = 0;
-            L.bg[k] = TILES;
-          }
-        if (!open) for (let x = sx; x < sx + 4; x++) put(L, x, g, METAL, t.fill);
-        climb(sx + 3, open ? g : g + 1, tf);
-        prop("metrosign", Math.max(c0, sx - 1));
-        if (under) enemies(s0 + 2, sw - 4, tf, 0.7);
-      });
-      // One train per line, two on lines with three or more stations
-      const stopsX = stops.map((s0) => (s0 + (sw >> 1)) * TILE);
-      out.push({ kind: "metro", x: stopsX[0], y: tf * TILE, extra: [t0 * TILE, t1 * TILE, ...stopsX] });
-      if (n >= 3) out.push({ kind: "metro", x: stopsX[n - 1], y: tf * TILE, extra: [t0 * TILE, t1 * TILE, ...stopsX] });
+      metroLine(
+        t0,
+        t1,
+        tf,
+        stops.map(
+          (s0, i) => [Math.min(Math.max(t0, s0), t1 - PLATFORM_W), names[i % names.length]] as [number, string]
+        ),
+        false,
+        g,
+        (i) => under && (i === 0 || i === stops.length - 1)
+      );
+      if (under) for (let x = t0; x < t1; x++) L.ground[x & MASK] = tf;
+      if (under) for (const s0 of stops) enemies(s0 + 2, sw - 4, tf, 0.7);
       towers(c0, w);
       if (!under) enemies(c0, w, g, 0.5);
+      break;
+    }
+    case "sewers": {
+      // The sewers under a city street: a brick main a long way under the road with sumps of foul water sunk in its
+      // floor, manholes up to the street every so often (grated over, but for the two the squad takes when it goes
+      // down), a deeper outfall under part of it carrying the flow away, joined by a shaft, and side drains, valves
+      // and sluice gates along the walls. Half the time the squad goes along it instead of the street.
+      w = 90 + int(r, 60);
+      const under = r() < 0.5;
+      const g = L.h;
+      ground(c0, w, g);
+      for (let x = c0; x < c0 + w; x++) put(L, x, g, ASPHALT, t.fill);
+      const mf = Math.min(ROWS - 22, g + 12 + int(r, 4));
+      const mh = 7;
+      const lid = (x: number, top: number, floor: number, back: (row: number) => number) => {
+        for (let row = top; row < floor; row++) {
+          const i = cell(x, row);
+          L.fg[i] = L.hp[i] = L.burn[i] = 0;
+          L.bg[i] = back(row);
+        }
+        put(L, x, top - 1, REINFORCED, CONCRETE);
+      };
+      const m0 = c0 + 3,
+        m1 = c0 + w - 3;
+      for (let x = m0; x < m1; x++) {
+        lid(x, mf - mh, mf, (row) =>
+          (x - m0) % 10 === 0 ? DARKBRICK : row === mf - mh ? DARKBRICK : row >= mf - 2 ? SEWER : BRICK
+        );
+        put(L, x, mf, SEWER, SEWER);
+        put(L, x, mf + 1, REINFORCED, SEWER);
+        if (under) L.ground[x & MASK] = mf;
+        if ((x - m0) % 9 === 4) L.props.push({ kind: "lamp", x: px(x), y: (mf - mh) * TILE + 1 });
+      }
+      // Sumps of foul water in the floor, the walkway either side
+      for (let x = m0 + 8 + int(r, 6); x < m1 - 8; x += 16 + int(r, 10)) {
+        const sw = 3 + int(r, 3);
+        for (let k = x; k < x + sw; k++) {
+          put(L, k, mf, WATER, SEWER);
+          put(L, k, mf + 1, SEWER, SEWER);
+        }
+        placeAt(L, "sewerpipe", x + sw + 1, mf, 3 * TILE);
+      }
+      // Manholes up to the street
+      const holes: number[] = [];
+      for (let x = m0 + 2; x < m1 - 4; x += 14 + int(r, 8)) holes.push(x);
+      holes.forEach((hx, i) => {
+        const open = under && (i === 0 || i === holes.length - 1);
+        for (let row = open ? g : g + 1; row < mf - mh; row++) {
+          const k = cell(hx, row);
+          L.fg[k] = L.hp[k] = L.burn[k] = 0;
+          L.bg[k] = CONCRETE;
+          put(L, hx - 1, row, REINFORCED, CONCRETE);
+          put(L, hx + 1, row, REINFORCED, CONCRETE);
+        }
+        if (!open) put(L, hx, g, METAL, t.fill);
+        ladder(L, hx, open ? g : g + 1, mf);
+        if (!open && r() < 0.5) L.props.push({ kind: "lamp", x: px(hx), y: (mf - mh) * TILE + 1 });
+      });
+      // Kit along the walls
+      const kit = ["valve", "sewersluice", "sewergrate", "fusebox", "graffiti", "cabletray"] as const;
+      for (let x = m0 + 5; x < m1 - 6; x += 7 + int(r, 6)) {
+        const id = kit[int(r, kit.length)];
+        placeAt(
+          L,
+          id,
+          x,
+          mf,
+          id === "sewergrate" ? 0 : id === "cabletray" ? (mh - 2) * TILE : 2 * TILE + int(r, 2) * 4
+        );
+      }
+      // The outfall: deeper, under part of the main, its whole floor running water, a shaft down to it
+      const of = mf + 9;
+      if (of < ROWS - 6) {
+        const o0 = m0 + 10 + int(r, 10);
+        const o1 = Math.min(m1 - 4, o0 + 40 + int(r, 30));
+        for (let x = o0; x < o1; x++) {
+          lid(x, of - 5, of, (row) => (row >= of - 2 ? SEWER : (x - o0) % 8 === 0 ? DARKBRICK : BRICK));
+          put(L, x, of - 1, WATER, SEWER);
+          put(L, x, of, REINFORCED, SEWER);
+          if ((x - o0) % 10 === 5) L.props.push({ kind: "lamp", x: px(x), y: (of - 5) * TILE + 1 });
+        }
+        const sx = o0 + 4;
+        for (let row = mf; row < of - 5; row++) {
+          const k = cell(sx, row);
+          L.fg[k] = L.hp[k] = 0;
+          L.bg[k] = CONCRETE;
+        }
+        ladder(L, sx, mf, of - 1);
+        placeAt(L, "sewersluice", o1 - 3, of - 1, TILE);
+        if (t.enemies > 0) enemies(o0 + 6, o1 - o0 - 8, of - 1, 0.35);
+      }
+      // Street kit over it, and whoever holds it
+      for (let x = c0 + 4; x < c0 + w - 4; x += 10 + int(r, 8)) prop(STREET_KIT[int(r, STREET_KIT.length)], x);
+      towers(c0, w);
+      if (under) enemies(m0 + 4, m1 - m0 - 8, mf, 0.6);
+      else enemies(c0, w, g, 0.5);
+      L.h = g;
+      break;
+    }
+    case "deepmetro": {
+      // A metro line deep underground running a long way: nothing but rock above, the lined tunnel with stations
+      // every so often, guards on the platforms, and trains working up and down it
+      const g = L.h;
+      const n = 5 + int(r, 4);
+      const stations: [number, string][] = [];
+      const names = [...STATIONS].sort(() => r() - 0.5);
+      let c = c0 + 2;
+      for (let k = 0; k < n; k++) {
+        if (k > 0 && c + PLATFORM_W + 20 - c0 > MAX_PIECE) break;
+        stations.push([c, names[k % names.length]]);
+        c += PLATFORM_W + 40 + int(r, 40);
+      }
+      w = c - c0 - 40;
+      for (let x = c0; x < c0 + w; x++) column(L, x, g, true);
+      metroLine(c0, c0 + w, g, stations, true);
+      for (const [s0] of stations) {
+        enemies(s0 + 2, 12, g, 0.8);
+        if (t.enemies > 0 && r() < 0.35) spawn("mg", s0 + 13, g);
+      }
+      for (let k = 0; k + 1 < stations.length; k++) {
+        const a = stations[k][0] + PLATFORM_W,
+          b = stations[k + 1][0];
+        enemies(a, b - a, g, 0.45);
+        barrels(a + 2, b - a - 4);
+        const kit = ["cablespool", "sewerpipe", "gaspipe", "pallets", "trafficbarrels", "roadworks"] as const;
+        for (let x = a + 4; x < b - 4; x += 9 + int(r, 8)) placeAt(L, kit[int(r, kit.length)], x, g);
+      }
+      L.h = g;
+      break;
+    }
+    case "powerplant": {
+      // A coal-fired power station: coal mountains in the yard, dump trucks hauling coal from them to the boiler
+      // house, a conveyor up to its hopper, tall banded chimneys smoking, the station hall and its switchyard
+      w = 64 + int(r, 24);
+      ground(c0, w);
+      const g = L.h;
+      for (let c = c0; c < c0 + w; c++) put(L, c, g, CONCRETE, t.fill);
+      prop("coalmountain", c0 + 1, true);
+      prop("coalmountain", c0 + 8, true);
+      prop("coalheap", c0 + 2);
+      prop("coalheap", c0 + 11);
+      prop("conveyor", c0 + 16);
+      prop("boilerhouse", c0 + 21, true);
+      prop("smokestack", c0 + 30, true);
+      prop("smokestack", c0 + 34, true);
+      out.push({ kind: "haul", x: px(c0 + 2), y: g * TILE, extra: [px(c0 + 1), px(c0 + 22), 0] });
+      out.push({ kind: "haul", x: px(c0 + 12), y: g * TILE, extra: [px(c0 + 3), px(c0 + 24), 0] });
+      let c = c0 + 38;
+      const hall = SPEC_BY_KEY.get("powerstation");
+      if (hall && g - hall.fh * hall.floors[0] > 12 && c + hall.width[1] + 6 < c0 + w)
+        c += building(L, c, hall, out, troop) + 1;
+      // The switchyard and the lines leaving it
+      for (let k = c + 1; k < c0 + w - 4; k += 5) prop(r() < 0.6 ? "transformer" : "hazardsign", k);
+      for (let k = c + 2; k < c0 + w - 2; k += 12) prop("pylon", k, true);
+      for (let k = c0 + 3; k < c0 + w - 2; k += 8) L.props.push({ kind: "streetlight", x: px(k), y: g * TILE });
+      for (const fx of [c0, c0 + w - 1]) fill(L, fx, g - 2, 1, 2, FENCE);
+      if (r() < 0.6) spawn(r() < 0.5 ? "samsite" : "flakgun", c0 + w - 6);
+      enemies(c0, w, -1, 1);
+      barrels(c0 + 14, 10);
+      break;
+    }
+    case "milbase": {
+      // A military base behind its wire: watchtowers at the gates, barracks, a hangar, tanks and lorries parked in
+      // rows, a helipad, the flag and the radar, sandbagged gun pits, a patrol lorry doing the rounds, the garrison
+      w = 76 + int(r, 30);
+      ground(c0, w);
+      const g = L.h;
+      for (let c = c0; c < c0 + w; c++) put(L, c, g, (c - c0) % 14 < 10 ? ASPHALT : CONCRETE, t.fill);
+      // The gate posts are footed in concrete, so they stand on whatever is under the yard
+      for (const fx of [c0, c0 + w - 1]) {
+        put(L, fx, g, CONCRETE, t.fill);
+        fill(L, fx, g - 3, 1, 3, FENCE);
+      }
+      L.props.push({ kind: "wire", x: c0 * TILE, y: g * TILE, w: 2 * TILE });
+      prop("watchtower", c0 + 1);
+      prop("barracks", c0 + 4, true);
+      prop("barracks", c0 + 11, true);
+      L.props.push({ kind: "flag", x: px(c0 + 18), y: g * TILE }, { kind: "radar", x: px(c0 + 21), y: g * TILE });
+      let c = c0 + 24;
+      const hangar = SPEC_BY_KEY.get("hangar");
+      if (hangar && g - hangar.fh * hangar.floors[0] > 12 && c + hangar.width[1] + 30 < c0 + w)
+        c += building(L, c, hangar, out, troop) + 1;
+      // The vehicle park
+      for (let k = 0, x = c + 1; k < 4 && x < c0 + w - 20; k++, x += 5 + int(r, 2))
+        prop((["parkedtank", "camotruck", "parkedtank", "missiletrailer"] as const)[k], x);
+      prop("helipad", c + 22, true);
+      prop("parkedheli", c + 22);
+      const bar = SPEC_BY_KEY.get("barracks");
+      if (bar && g - bar.fh * bar.floors[0] > 12 && c + 28 + bar.width[1] + 6 < c0 + w)
+        building(L, c + 28, bar, out, troop);
+      prop("watchtower", c0 + w - 3);
+      out.push({ kind: "haul", x: px(c0 + 4), y: g * TILE, extra: [px(c0 + 3), px(c0 + w - 4), 1] });
+      if (t.enemies > 0) {
+        spawn("mg", c0 + 16);
+        spawn(r() < 0.5 ? "flakgun" : "samsite", c0 + w - 8);
+        if (r() < 0.6) spawn(r() < 0.5 ? "lighttank" : "apc", c0 + w - 14);
+      }
+      for (let k = c0 + 2; k < c0 + w - 2; k += 10) L.props.push({ kind: "floodlight", x: px(k), y: g * TILE });
+      if (night) L.props.push({ kind: "searchlight", x: px(c0 + 2), y: (g - 4) * TILE });
+      enemies(c0, w, -1, 1.3);
+      barrels(c0 + 30, 20);
       break;
     }
     case "railyard": {
@@ -2401,11 +2681,11 @@ function feature(L: Level, out: Spawn[]) {
       // A working mine: down a shaft to a long gallery with carts and ore, worked-out drifts above and
       // below it, and up a far shaft
       const g = L.h;
-      const floor = Math.min(ROWS - 14, g + 20 + int(r, 12));
+      const floor = Math.min(ROWS - 14, g + 28 + int(r, 14));
       const rock = t.deep;
-      /** What it digs: coal, or gold. */
+      /** What it digs most: coal, or gold. */
       const mined = r() < 0.5 ? 0 : 1;
-      const gh = 6;
+      const gh = 10;
       /** Cut a column out from row `top` to the walkable floor; `open` shows sky at the top of a shaft. */
       const dig = (x: number, top: number, open: boolean) => {
         column(L, x, g, false, false);
@@ -2429,7 +2709,7 @@ function feature(L: Level, out: Spawn[]) {
       out.push({ kind: "minelift", x: px(s0 + 3), y: floor * TILE, extra: [g * TILE] });
       c += sw;
       // Main gallery with rails and timber sets
-      const gw = 40 + int(r, 34);
+      const gw = 150 + int(r, 90);
       const gs = c;
       for (let k = 0; k < gw; k++) dig(gs + k, floor - gh, false);
       for (let k = 0; k < gw; k++) put(L, gs + k, floor - 1, RAIL, WOOD);
@@ -2439,21 +2719,38 @@ function feature(L: Level, out: Spawn[]) {
       }
       for (let k = 6; k < gw - 2; k += 9) L.props.push({ kind: "lamp", x: px(gs + k), y: (floor - gh) * TILE + 1 });
       // Ore veins in the gallery's roof and floor
-      for (let n = 3 + int(r, 4); n > 0; n--) {
-        const x = gs + int(r, gw);
-        const row = r() < 0.5 ? floor - gh - 2 - int(r, 3) : floor + 1 + int(r, 2);
-        const ore = r() < 0.4 ? COAL : r() < 0.6 ? COPPER : r() < 0.8 ? IRON : GOLD;
-        for (let dx = 0; dx < 2 + int(r, 2); dx++)
+      const faces: number[] = [];
+      for (let n = 18 + int(r, 10); n > 0; n--) {
+        const x = gs + 2 + int(r, gw - 4);
+        const roof = r() < 0.6;
+        const row = roof ? floor - gh - 2 - int(r, 3) : floor + 1 + int(r, 2);
+        const rich = mined === 1 ? 0.5 : 0.15;
+        const ore = r() < rich ? GOLD : r() < 0.5 ? COAL : r() < 0.6 ? COPPER : IRON;
+        for (let dx = 0; dx < 2 + int(r, 3); dx++)
           for (let dy = 0; dy < 2; dy++) if (L.fg[cell(x + dx, row + dy)]) put(L, x + dx, row + dy, ore, rock);
+        // Seams in the gallery's walls, too, where the miners work
+        if (r() < 0.6) {
+          // (the back wall only: the rail along the gallery floor stays)
+          for (let dy = 1; dy < 4; dy++) L.bg[cell(x, floor - dy)] = ore;
+          faces.push(x);
+        }
       }
       // Carts, mining kit and guards
-      // A string of carts shuttling between the face and the shaft
-      out.push({
-        kind: "minerail",
-        x: px(gs),
-        y: floor * TILE,
-        extra: [px(gs + 1), px(gs + gw - 3), mined, 2 + int(r, 2)],
-      });
+      // Two strings of carts shuttling between the faces and the shafts: one hauling coal, one gold
+      const mid = gs + (gw >> 1);
+      out.push(
+        { kind: "minerail", x: px(gs), y: floor * TILE, extra: [px(gs + 1), px(mid - 2), mined, 3 + int(r, 3)] },
+        {
+          kind: "minerail",
+          x: px(mid),
+          y: floor * TILE,
+          extra: [px(mid + 2), px(gs + gw - 3), 1 - mined, 3 + int(r, 3)],
+        }
+      );
+      // Miners at work at the seams, picks swinging, the odd one at the gallery's end
+      for (const x of faces.slice(0, 10)) out.push({ kind: "miner", x: px(x) + 7, y: floor * TILE, extra: [-1] });
+      for (let k = 0; k < 5; k++)
+        out.push({ kind: "miner", x: px(gs + 6 + int(r, gw - 12)), y: floor * TILE, extra: [r() < 0.5 ? 1 : -1] });
       const kit = [
         "cartcoal",
         "orepile",
@@ -2465,10 +2762,10 @@ function feature(L: Level, out: Spawn[]) {
         "orepile",
         "cartcoal",
       ];
-      for (let k = 0, n = 4 + int(r, 4); k < n; k++)
+      for (let k = 0, n = 15 + int(r, 8); k < n; k++)
         placeAt(L, kit[int(r, kit.length)], gs + 2 + int(r, gw - 4), floor);
       placeAt(L, "railbuffer", gs + gw - 2, floor);
-      enemies(gs + 4, gw - 8, floor, 1);
+      enemies(gs + 4, gw - 8, floor, 0.8);
       if (t.enemies > 0 && r() < 0.6) spawn("mg", gs + (gw >> 1), floor);
       barrels(gs + 8, gw - 16);
       // Sealed-off drifts above and below the gallery
@@ -2485,8 +2782,14 @@ function feature(L: Level, out: Spawn[]) {
         placeAt(L, r() < 0.5 ? "cartcoal" : "minecart", x0 + 2 + int(r, Math.max(1, dw - 6)), top + 4);
         L.props.push({ kind: "lamp", x: px(x0 + (dw >> 1)), y: top * TILE + 1 });
       };
-      if (floor + 9 < ROWS - 3) drift(gs + 4 + int(r, 10), 10 + int(r, 8), floor + 4);
-      if (floor - gh - 12 > g + 4) drift(gs + gw - 26 + int(r, 8), 10 + int(r, 8), floor - gh - 9);
+      if (floor + 9 < ROWS - 3) {
+        drift(gs + 4 + int(r, 10), 14 + int(r, 10), floor + 4);
+        drift(mid + int(r, 10), 14 + int(r, 10), floor + 4);
+      }
+      if (floor - gh - 12 > g + 4) {
+        drift(gs + 20 + int(r, 10), 12 + int(r, 8), floor - gh - 9);
+        drift(gs + gw - 30 + int(r, 8), 12 + int(r, 8), floor - gh - 9);
+      }
       c += gw;
       // Exit shaft with a ladder, and the ore bin at the top
       const ew = 7;
@@ -2525,8 +2828,8 @@ function feature(L: Level, out: Spawn[]) {
       break;
     }
     case "railway": {
-      // Track with freight cars on the sidings, freight trains and an armoured train
-      w = 44 + int(r, 20);
+      // A long run of track with freight cars on the sidings, freight trains and an armoured train
+      w = 90 + int(r, 50);
       ground(c0, w);
       const g = L.h;
       for (let c = c0; c < c0 + w; c++) put(L, c, g - 1, RAIL);
@@ -2654,9 +2957,13 @@ function feature(L: Level, out: Spawn[]) {
         const spec = SPEC_BY_KEY.get(key);
         if (spec && g - spec.fh * spec.floors[0] > 12) c += building(L, c, spec, out, troop) + 1;
       }
-      prop("parkedjet", c + 2);
-      prop(r() < 0.5 ? "parkedheli" : "parkedjet", c + 13);
-      prop(r() < 0.5 ? "van" : "deliverytruck", c + 10);
+      prop("jetbridge", c, true);
+      prop("airliner", c + 4, true); // nose to the bridge: any closer and the two overlap
+      prop("baggagetrain", c + 2);
+      prop("fueltruck", c + 8);
+      prop(r() < 0.5 ? "parkedheli" : "parkedjet", c + 14);
+      prop(r() < 0.5 ? "van" : "deliverytruck", c + 19);
+      out.push({ kind: "haul", x: px(c + 2), y: g * TILE, extra: [px(c), px(c + 22), 2] });
       L.props.push({ kind: "floodlight", x: px(c + 9), y: g * TILE });
       const r0 = c + 24;
       // The runway is at least 70 columns long: the airport takes in more ground if the buildings ran wide
@@ -2668,7 +2975,24 @@ function feature(L: Level, out: Spawn[]) {
       for (let k = r0 + 1; k < c0 + w - 1; k += 5) prop("runwaylight", k);
       prop("windsock", c0 + w - 5);
       prop("cargoplane", r0 + 12 + int(r, 20), true);
+      prop("airliner", r0 + 40 + int(r, 16), true);
       out.push({ kind: "runway", x: px(r0), y: g * TILE, extra: [r0 * TILE, (c0 + w) * TILE] });
+      // The airport link: a metro line under the apron from the city's side to the terminals
+      const af = g + METRO_H + 5;
+      const a1 = Math.min(c0 + w, r0 + 50);
+      if (af < ROWS - 4)
+        metroLine(
+          c0,
+          a1,
+          af,
+          [
+            [c0 + 1, AIRPORT_STATIONS[0]],
+            [c0 + PLATFORM_W + 4, AIRPORT_STATIONS[1]],
+            [a1 - PLATFORM_W - 1, AIRPORT_STATIONS[2]],
+          ],
+          false,
+          g
+        );
       spawn(r() < 0.5 ? "flakgun" : "samsite", c0 + w - 12);
       enemies(c0, w, -1, 0.7);
       break;
@@ -2861,11 +3185,17 @@ function feature(L: Level, out: Spawn[]) {
       L.props.push({ kind: "rope", x: (c0 + 5) * TILE, y: g * TILE, w: hw * TILE });
       for (let c = c0 + 7; c < c0 + 3 + hw; c += 8) placeAt(L, "pierlamp", c, g);
       out.push({ kind: "battleship", x: (c0 + 5 + (hw >> 1)) * TILE, y: (g + 1) * TILE });
-      ground(c0 + 5 + hw, 5);
-      prop(r() < 0.5 ? "dockcrane" : "lighthousebig", c0 + 6 + hw, true);
-      prop(pickAsset(r, t.backdrop), c0 + 6 + hw);
+      prop("freighter", c0 + 5, true);
+      ground(c0 + 5 + hw, 12);
+      for (let c = c0 + 5 + hw; c < c0 + 17 + hw; c++) put(L, c, g, CONCRETE, t.fill);
+      prop("gantrycrane", c0 + 5 + hw, true);
+      prop(r() < 0.5 ? "dockcrane" : "lighthousebig", c0 + 12 + hw, true);
+      prop(r() < 0.5 ? "containerstack" : "containerblue", c0 + 6 + hw);
+      prop("forklift", c0 + 11 + hw);
+      prop(pickAsset(r, t.backdrop), c0 + 14 + hw);
+      w = hw + 17;
       enemies(c0 + 5, hw, g, 0.6);
-      enemies(c0 + 5 + hw, 5);
+      enemies(c0 + 5 + hw, 12);
       break;
     }
     case "flat": {

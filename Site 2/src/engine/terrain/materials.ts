@@ -335,6 +335,21 @@ export const FLAMMABLE = table((m) => m.flammable);
 export const HP = table((m) => m.hp);
 export const DENSITY = table((m) => m.density);
 export const EMISSIVE = table((m) => m.emissive);
+
+/** Per material, how far it sways in the wind, 0..255: leaves and needles most, vines and bamboo a little less. */
+export const SWAY = (() => {
+  const t = new Uint8Array(256);
+  for (const [m, k] of [
+    [LEAF, 255],
+    [PINE, 200],
+    [REDLEAF, 255],
+    [PINKLEAF, 255],
+    [VINE, 160],
+    [BAMBOO, 120],
+  ] as const)
+    t[m] = k;
+  return t;
+})();
 export const SOFT = table((m) => m.soft);
 export const ACIDPROOF = table((m) => m.acidProof);
 export const STRUCTURAL = table((m) => m.structural);

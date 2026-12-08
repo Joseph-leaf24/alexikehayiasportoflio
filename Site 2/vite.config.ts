@@ -39,10 +39,11 @@ function securityHeaders(): Plugin {
   };
 }
 
-// Site 2 runs locally only, through `npm run dev` or `npm run build && npm run preview`, so it is
-// served from the root path. Port 8081 keeps it clear of the main site's dev server on 8080.
+// Site 2 runs locally through `npm run dev` or `npm run build && npm run preview`, served from the root path.
+// A build for GitHub Pages sets SITE_BASE (e.g. /alexikehayiasportoflio/), the path Pages serves it under.
+// Port 8081 keeps it clear of the main site's dev server on 8080.
 export default defineConfig(() => ({
-  base: "/",
+  base: process.env.SITE_BASE || "/",
   server: {
     host: "::",
     port: 8081,

@@ -10,6 +10,7 @@
 import { TILE } from "@/engine";
 import { asset } from "../art/assets";
 import { assetArt, registerShapeArt } from "../art";
+import { paintShape } from "../art/painters";
 import type { BattleGame } from "../game/BattleGame";
 import { artLookup, emitEffect, LAYER, type RenderPass } from "../render";
 import type { Spawn } from "./blocks";
@@ -86,17 +87,33 @@ interface Mill {
   x: number;
   y: number;
 }
+/** A miner at work: standing (or kneeling) at x, swinging at the face to the right or left. */
+interface Miner {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  phase: number;
+}
 
 export class Mines {
   readonly lifts: Lift[] = [];
   readonly rails: Rail[] = [];
   readonly belts: Belt[] = [];
   readonly mills: Mill[] = [];
+  readonly miners: Miner[] = [];
   /** The mine spawns placed but not yet near the camera. */
   readonly pending: Spawn[] = [];
 }
 
-const MINE_KINDS = new Set<string>(["minelift", "minerail", "conveyor", "stampmill"]);
+const MINE_KINDS = new Set<string>(["minelift", "minerail", "conveyor", "stampmill", "miner"]);
+/** A pick's swing, s, and the pose it strikes on. */
+const SWING = 0.7;
+const STRIKE = 2;
+
+/** A miner's pose at time t: 0 raised, 1 swinging, 2 striking, 3 pulling back. */
+export function minerPose(t: number, phase: number): number {
+  return Math.floor(mod((t + phase) / SWING, 1) * 4);
+}
 /** How far behind the camera the machinery is dropped, px. */
 const BEHIND = 600;
 
@@ -109,6 +126,17 @@ function prune<T>(list: T[], end: (e: T) => number, left: number): void {
 
 function registerMineArt(game: BattleGame): void {
   const c = game.content;
+  if (!c.art.has("mine.miner"))
+    c.art.register("mine.miner", {
+      facings: 2,
+      paint: () => {
+        const out = [];
+        for (let pose = 0; pose < 4; pose++)
+          for (const dir of [1, -1])
+            out.push(...paintShape({ w: 16, h: 16, ox: 8, oy: 16, paint: (ctx) => paintMiner(ctx, pose, dir) }));
+        return out;
+      },
+    });
   registerShapeArt(c, "mine.cable", {
     w: 1,
     h: 8,
@@ -245,7 +273,7 @@ export function installMines(game: BattleGame, level: LevelSource): void {
     if (MINE_KINDS.has(s.kind)) mines.pending.push(s);
   });
   game.world.events.on("levelStart", () => {
-    mines.lifts.length = mines.rails.length = mines.belts.length = mines.mills.length = 0;
+    mines.lifts.length = mines.rails.length = mines.belts.length = mines.mills.length = mines.miners.length = 0;
   });
   const frame = asset("headframe");
   game.world.addSystem({
@@ -283,6 +311,7 @@ export function installMines(game: BattleGame, level: LevelSource): void {
             carts: ex[3] ?? 2,
             phase,
           });
+        else if (s.kind === "miner") mines.miners.push({ x: s.x, y: s.y, dir: (ex[0] ?? 1) < 0 ? -1 : 1, phase });
         else if (s.kind === "conveyor")
           mines.belts.push({ x0: ex[0] ?? s.x, x1: ex[1] ?? s.x + 40, y: s.y, ore: ex[2] ?? COAL });
         else mines.mills.push({ x: s.x, y: s.y });
@@ -292,6 +321,7 @@ export function installMines(game: BattleGame, level: LevelSource): void {
       prune(mines.rails, (e) => e.x1, left);
       prune(mines.belts, (e) => e.x1, left);
       prune(mines.mills, (e) => e.x + 20, left);
+      prune(mines.miners, (e) => e.x + 10, left);
       const t = game.now;
       // Sparks off the cart wheels on the move, dust where the stamps fall
       for (const rail of mines.rails) {
@@ -301,6 +331,11 @@ export function installMines(game: BattleGame, level: LevelSource): void {
         if (!moving || x > right + 20 || x + rail.carts * CART_LEN < left - 20) continue;
         if (r.chance(0.15))
           emitEffect(game, "level.ember", x - off + r.next() * rail.carts * CART_LEN, rail.y - 1, { count: 1 });
+      }
+      // Chips and sparks off the face where a pick strikes
+      for (const m of mines.miners) {
+        if (m.x < left - 10 || m.x > right + 10 || minerPose(t, m.phase) !== STRIKE || !r.chance(0.5)) continue;
+        emitEffect(game, "level.ember", m.x - off + m.dir * 6, m.y - 8, { count: 1 });
       }
       for (const mill of mines.mills) {
         if (mill.x < left - 20 || mill.x > right + 20) continue;
@@ -374,6 +409,15 @@ function minesPass(game: BattleGame, mines: Mines): RenderPass {
           push(lump, 0, x, yAt(x) - 1);
         }
       }
+      const miner = art("mine.miner");
+      for (const m of mines.miners) {
+        const x = m.x - off;
+        if (x < v.left - 12 || x > v.right + 12) continue;
+        const fr = g.art.frame(miner, minerPose(t, m.phase), m.dir);
+        if (fr >= 0) f.sprites.push(fr, Math.round(x), Math.round(m.y), LAYER.PROPS, 0, 0xffffffff, 1, 0);
+        // The lamp on his helmet
+        if (f.lights.count < g.budgets.maxLights >> 1) f.lights.push(x + m.dir * 2, m.y - 13, 14, 0xfff0b0, 0.6);
+      }
       const mill = art("mine.mill"),
         stamp = art("mine.stamp");
       for (const m of mines.mills) {
@@ -384,4 +428,40 @@ function minesPass(game: BattleGame, mines: Mines): RenderPass {
       }
     },
   };
+}
+
+/** A miner in a helmet with its lamp, overalls and boots, swinging a pick at the face on his `dir` side. */
+function paintMiner(c: CanvasRenderingContext2D, pose: number, dir: number): void {
+  const R = (x: number, y: number, w: number, h: number, col: string) => {
+    c.fillStyle = col;
+    c.fillRect(dir > 0 ? x : -x - w, y, w, h);
+  };
+  // Boots, legs in overalls, a bent back as the pick comes down
+  const lean = pose === 2 ? 1 : 0;
+  R(-3, -2, 2, 2, "#2a2420");
+  R(1, -2, 2, 2, "#2a2420");
+  R(-3, -7, 2, 5, "#3a4a7a");
+  R(1, -7, 2, 5, "#3a4a7a");
+  R(-3 + lean, -12, 6, 5, "#4a5a8a");
+  R(-2 + lean, -11, 1, 3, "#d8a030");
+  // Head, the helmet and its lamp
+  R(-1 + lean, -15, 4, 3, "#e8b890");
+  R(-2 + lean, -16, 6, 2, "#ffcc33");
+  R(3 + lean, -15, 1, 1, "#fff6c8");
+  // Arms and the pick: raised, swinging, striking, pulling back
+  const hx = [1, 3, 4, 2][pose] + lean,
+    hy = [-15, -12, -9, -11][pose];
+  R(1 + lean, -11, 2, 2, "#e8b890");
+  R(hx, hy, 2, 2, "#e8b890");
+  const head: [number, number][] = [
+    [hx - 1, hy - 4],
+    [hx + 2, hy - 3],
+    [hx + 4, hy + 1],
+    [hx + 2, hy - 2],
+  ];
+  const [px, py] = head[pose];
+  for (let k = 0; k <= 4; k++)
+    R(Math.round(hx + ((px - hx) * k) / 4), Math.round(hy + ((py - hy) * k) / 4), 1, 1, "#7a5230");
+  R(px - 1, py, 3, 1, "#9aa0ac");
+  R(px + 1, py - 1, 1, 3, "#c8ccd8");
 }

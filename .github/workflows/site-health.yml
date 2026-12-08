@@ -9,8 +9,10 @@ name: Site health
 # SITE_URL to override it (e.g. after adding a custom domain).
 
 on:
-  schedule:
-    - cron: '17 6 * * 1' # Mondays 06:17 UTC
+  # TEMPORARY: the weekly run is off while Site 2 is deployed for a preview (it checks Site 1's files).
+  # Put the schedule back with Site 1's deploy.
+  # schedule:
+  #   - cron: '17 6 * * 1' # Mondays 06:17 UTC
   workflow_dispatch:
 
 permissions:

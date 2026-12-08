@@ -7,6 +7,8 @@
  */
 import { resource } from "@/engine";
 import { FLOW } from "../flow";
+import { LEVEL } from "../level";
+import { tierOf } from "../flow/difficulty";
 import type { BattleGame } from "../game/BattleGame";
 import { UNIT_DEAD } from "../game/components";
 import { factionOf, type Faction } from "./factions";
@@ -83,13 +85,16 @@ export function installSchedule(game: BattleGame, entries: readonly ScheduleEntr
       }
       const cam = game.camera;
       const faction = factionOf(game);
+      const tier = tierOf(game.level.no).vehicles;
       for (let s = 0; s < entries.length; s++) {
         const e = entries[s];
         // Only the faction fighting now brings its vehicles
         if ((e.faction ?? "regime") !== faction) continue;
-        // Chaos mode brings them three times as often, twice as many at once
-        if ((timers[s] -= dt * game.more(3)) > 0) continue;
+        // Harder levels bring them sooner; chaos mode three times as often, twice as many at once
+        if ((timers[s] -= dt * tier * game.more(3)) > 0) continue;
         if ((e.from ?? 1) > game.level.no) continue;
+        // Nothing comes by air under a roof of rock
+        if (e.air && game.world.tryRes(LEVEL)?.biome.ceiling) continue;
         let alive = counts.get(game.content.units.index(e.id)) ?? 0;
         for (const other of e.counts ?? []) alive += counts.get(game.content.units.index(other)) ?? 0;
         if (alive >= e.max * game.more(2) || game.stats.enemies >= game.enemyCap) continue;

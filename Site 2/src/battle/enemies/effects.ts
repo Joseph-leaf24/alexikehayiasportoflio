@@ -33,6 +33,20 @@ export const EFFECTS: Record<string, EffectDef> = {
     colors: [0x5b5866d0, 0x8a8490a0],
     fade: true,
   },
+  /** A burning wreck's tall column of black smoke, rising high and spreading as it goes. */
+  "enemies.column": {
+    count: 1,
+    speed: [22, 34],
+    angle: UP,
+    spread: 0.25,
+    life: [2.6, 3.8],
+    gravity: -6,
+    drag: 0.3,
+    size: [3, 5],
+    colors: [0x1c1a20e0, 0x3a3640c0, 0x6a667260],
+    ramp: true,
+    fade: true,
+  },
   "enemies.fire": {
     count: 1,
     speed: [0, 10],

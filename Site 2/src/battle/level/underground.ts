@@ -25,7 +25,7 @@ interface Sapper {
   fuse: boolean;
 }
 
-const ROOFED = new Set(["cave", "hive", "depths", "inferno"]);
+const ROOFED = new Set(["cave", "hive", "depths", "inferno", "metroline"]);
 const CAR = 40;
 const CARS = 3;
 const SUBWAY_SPEED = 90;

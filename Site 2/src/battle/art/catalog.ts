@@ -2815,6 +2815,167 @@ add(
   },
   { hang: true, lights: [[4, 2, "#ffd479", 0]] }
 );
+/* Metro tunnels and sewers */
+add(
+  "tunnelposter",
+  12,
+  9,
+  WH,
+  () => {
+    B(0, 0, 12, 9, "#2a2e3a", MK, BK);
+    R(1, 1, 10, 7, "#e8584a");
+    R(1, 5, 10, 3, "#ffcc33");
+    R(2, 2, 5, 1, WH);
+    R(2, 3, 3, 1, WH);
+    O(8, 3, 1.6, WH);
+    P(9, 7, BK);
+  },
+  { wall: true }
+);
+add(
+  "tunnelposter2",
+  12,
+  9,
+  WH,
+  () => {
+    B(0, 0, 12, 9, "#2a2e3a", MK, BK);
+    R(1, 1, 10, 7, "#3a6ab0");
+    R(1, 1, 10, 2, "#7ab0e8");
+    R(3, 4, 6, 3, "#6aaa4a");
+    R(4, 3, 4, 1, "#6aaa4a");
+    R(2, 7, 8, 1, WH);
+  },
+  { wall: true }
+);
+add(
+  "graffiti",
+  18,
+  7,
+  PK,
+  () => {
+    Ln(0, 5, 3, 1, PK);
+    Ln(3, 1, 5, 6, PK);
+    Ln(6, 5, 9, 1, "#6aaa4a");
+    R(9, 1, 1, 5, "#6aaa4a");
+    Ln(11, 1, 14, 6, YL);
+    Ln(14, 1, 17, 5, BLL);
+    R(1, 6, 15, 1, "#3a3f4f");
+  },
+  { wall: true }
+);
+add(
+  "cabletray",
+  24,
+  4,
+  MK,
+  () => {
+    R(0, 0, 24, 1, MT);
+    R(0, 1, 24, 1, "#c8302a");
+    R(0, 2, 24, 1, BK);
+    R(0, 3, 24, 1, "#3a6ab0");
+    for (const x of [2, 12, 22]) R(x, 0, 1, 4, ML);
+  },
+  { wall: true }
+);
+add(
+  "ventfan",
+  10,
+  10,
+  MT,
+  () => {
+    B(0, 0, 10, 10, MK, ML, BK);
+    O(5, 5, 3.6, "#2a2e3a");
+    Ln(2, 2, 8, 8, ML);
+    Ln(8, 2, 2, 8, ML);
+    P(5, 5, WH);
+  },
+  { wall: true }
+);
+add(
+  "fusebox",
+  7,
+  9,
+  MT,
+  () => {
+    B(0, 0, 7, 9, "#8a8a92", ML, MK);
+    R(1, 2, 5, 1, BK);
+    R(1, 4, 5, 1, BK);
+    R(2, 6, 3, 2, YL);
+    P(3, 7, BK);
+  },
+  { wall: true, lights: [[5, 1, "#7aff6a", 2]] }
+);
+add(
+  "tunnelsignal",
+  5,
+  12,
+  MK,
+  () => {
+    R(2, 5, 1, 7, MK);
+    B(0, 0, 5, 6, BK, MK, BK);
+    P(2, 1, "#ff3b3b");
+    P(2, 4, "#5aff6a");
+  },
+  {
+    lights: [
+      [2, 1, "#ff3b3b", 0.8],
+      [2, 4, "#5aff6a", 0],
+    ],
+  }
+);
+add("turnstile", 12, 8, ML, () => {
+  for (const x of [0, 6]) {
+    B(x, 1, 4, 7, MT, ML, MK);
+    P(x + 1, 2, "#7aff6a");
+  }
+  R(4, 3, 2, 1, ML);
+  R(10, 3, 2, 1, ML);
+});
+add(
+  "metroentrance",
+  26,
+  18,
+  BL,
+  () => {
+    // A canopy on two posts over the stairs down, the "M" roundel on top, railings either side
+    R(1, 4, 24, 2, "#2a4a80");
+    R(1, 4, 24, 1, BLL);
+    R(2, 6, 1, 12, MK);
+    R(23, 6, 1, 12, MK);
+    for (let x = 3; x < 23; x += 3) R(x, 12, 1, 6, ML);
+    R(2, 12, 22, 1, ML);
+    O(13, 2.5, 2.6, RD);
+    R(11, 1, 5, 3, WH);
+    P(12, 2, RD);
+    P(14, 2, RD);
+    R(5, 7, 16, 1, "#141418");
+    for (let x = 6; x < 20; x += 2) P(x, 7, YL);
+  },
+  {
+    lights: [
+      [13, 2, "#ffffff", 0],
+      [8, 7, "#ffd479", 0],
+      [18, 7, "#ffd479", 0],
+    ],
+  }
+);
+add("sewergrate", 12, 4, MK, () => {
+  R(0, 0, 12, 1, MT);
+  for (let x = 0; x < 12; x += 2) R(x, 1, 1, 3, MK);
+});
+add(
+  "sewersluice",
+  14,
+  18,
+  MT,
+  () => {
+    B(0, 0, 14, 18, MT, ML, MK);
+    for (let y = 3; y < 17; y += 3) R(1, y, 12, 1, MK);
+    O(7, 2, 2, RD);
+    R(6, 1, 3, 2, RL);
+  },
+  { wall: true }
+);
 add("cablespool", 12, 12, WD, () => {
   O(6, 6, 5.6, WK);
   O(6, 6, 4.4, "#2a2a30");
@@ -3582,6 +3743,246 @@ add(
     smoke: [[20, 0]],
   }
 );
+
+/* ================================================================== */
+/* Power, airports, the military and the docks                         */
+/* ================================================================== */
+add("coalmountain", 44, 16, "#2a2a30", () => {
+  for (let x = 0; x < 44; x++) {
+    const h = Math.round(Math.sin(((x + 0.5) / 44) * Math.PI) * 14 + Math.sin(x * 0.9) * 1.2) + 1;
+    R(x, 16 - h, 1, h, x % 3 ? "#1e1e24" : "#2e2e36");
+    if (x % 5 === 2) P(x, 16 - h + 1, "#4a4a54");
+  }
+  for (const [x, y] of [
+    [10, 9],
+    [19, 5],
+    [27, 7],
+    [33, 11],
+  ] as const)
+    P(x, y, "#6a6a74");
+});
+add(
+  "dumptruck",
+  36,
+  20,
+  "#d8a020",
+  () => {
+    // A heavy hauler: yellow tipper body heaped with coal, a raised cab at the front, huge tyres
+    R(2, 2, 22, 9, "#e8b020");
+    R(2, 2, 22, 1, "#ffd860");
+    R(2, 10, 22, 1, "#a87810");
+    for (let x = 3; x < 23; x++) R(x, 1 - (x % 3 === 0 ? 1 : 0), 1, 2, x % 2 ? "#1e1e24" : "#2e2e36");
+    R(24, 3, 9, 8, "#e8b020");
+    R(26, 4, 5, 3, GLS);
+    R(32, 7, 2, 2, YLL);
+    R(1, 11, 33, 3, "#3a3a34");
+    for (const x of [7, 28]) {
+      O(x, 15, 4.5, BK);
+      O(x, 15, 2, "#5a5a62");
+      P(x, 15, "#8a8a92");
+    }
+  },
+  { smoke: [[30, 1]] }
+);
+add(
+  "smokestack",
+  12,
+  64,
+  "#8a8a92",
+  () => {
+    // A power station stack: banded red and white near the top, a light on its rim
+    for (let y = 0; y < 64; y++) {
+      const w = 6 + Math.floor((y / 64) * 4);
+      const x = 6 - (w >> 1);
+      const band = y < 18 && Math.floor(y / 4) % 2 === 0;
+      R(x, y, w, 1, band ? RD : y % 9 === 0 ? "#7a7a82" : "#9a9aa2");
+      P(x, y, band ? RL : "#b8b8c0");
+    }
+    P(5, 0, "#ffd060");
+  },
+  { smoke: [[6, 0]], lights: [[6, 0, "#ff3b3b", 0.6]] }
+);
+add("boilerhouse", 40, 30, "#6a5a4a", () => {
+  // The boiler house: a brick hall with tall windows, a coal hopper on the roof and pipes down its side
+  B(0, 6, 40, 24, "#8a4a32", "#a85a3a", "#5a2a1a");
+  for (let x = 3; x < 38; x += 6) {
+    R(x, 10, 3, 12, "#2a2420");
+    R(x, 10, 3, 1, "#ffd479");
+    R(x + 1, 12, 1, 8, "#5a4a34");
+  }
+  R(8, 0, 14, 6, MT);
+  R(8, 0, 14, 1, ML);
+  R(10, 6, 6, 1, MK);
+  R(26, 2, 2, 28, "#6a7080");
+  R(30, 4, 2, 26, "#5a6070");
+  R(0, 25, 40, 1, "#4a2a1a");
+  R(16, 24, 8, 6, "#3a3a44");
+});
+add(
+  "airliner",
+  84,
+  28,
+  "#c8ccd4",
+  () => {
+    // A twin-engined airliner on its gear: long white body, a row of windows, blue cheat line, a tall fin
+    R(4, 12, 74, 9, "#f0f0f4");
+    R(4, 12, 74, 1, "#ffffff");
+    R(6, 19, 72, 2, "#c8ccd4");
+    R(78, 13, 3, 7, "#f0f0f4");
+    R(81, 14, 2, 5, "#e0e0e8");
+    R(83, 16, 1, 2, "#c8ccd4");
+    R(76, 13, 4, 2, "#2a3040");
+    R(4, 17, 74, 1, BL);
+    for (let x = 10; x < 72; x += 3) R(x, 14, 2, 2, "#4a6a9a");
+    for (const x of [18, 60]) R(x, 13, 3, 6, "#c8ccd4");
+    // Fin and tailplane, with a made-up airline's mark
+    for (let y = 0; y < 12; y++) R(2 + Math.floor(y * 0.5), y, 12 - Math.floor(y * 0.6), 1, y < 1 ? "#ffffff" : BL);
+    R(6, 4, 3, 3, YL);
+    R(0, 14, 14, 2, "#d8dce4");
+    // Wing root and the engine slung under it
+    R(36, 19, 22, 2, "#b8bcc4");
+    R(40, 21, 12, 4, "#d8dce4");
+    R(40, 21, 12, 1, "#ffffff");
+    R(51, 22, 2, 2, "#1e1e24");
+    // Gear
+    R(72, 21, 1, 4, MK);
+    wheel(72, 26, 1.5);
+    R(44, 25, 1, 1, MK);
+    for (const x of [40, 47]) wheel(x, 26, 1.8);
+  },
+  {
+    lights: [
+      [80, 15, "#fff6d8", 0.6],
+      [3, 1, "#ff3b3b", 0.8],
+    ],
+  }
+);
+add("jetbridge", 30, 16, "#8a8a92", () => {
+  R(0, 2, 26, 7, "#c8ccd4");
+  R(0, 2, 26, 1, "#e8ecf0");
+  for (let x = 2; x < 24; x += 4) R(x, 4, 2, 3, GLS);
+  R(26, 0, 4, 11, "#9aa0ac");
+  R(10, 9, 2, 7, MK);
+  R(8, 14, 6, 2, "#3a3a44");
+});
+add("baggagetrain", 34, 9, "#5d6578", () => {
+  R(0, 2, 8, 5, YL);
+  R(1, 0, 4, 3, GLS);
+  wheel(2, 7, 1.5);
+  wheel(6, 7, 1.5);
+  for (const x of [10, 22]) {
+    R(x, 1, 10, 5, "#9aa0ac");
+    R(x + 1, 0, 3, 3, RD);
+    R(x + 4, 0, 4, 3, BL);
+    R(x + 7, 1, 2, 2, GN);
+    wheel(x + 2, 7, 1.5);
+    wheel(x + 8, 7, 1.5);
+  }
+});
+add(
+  "fueltruck",
+  34,
+  15,
+  "#c8302a",
+  () => {
+    R(0, 3, 24, 8, "#e8e4dc");
+    R(0, 3, 24, 1, "#ffffff");
+    R(2, 6, 20, 2, RD);
+    R(24, 1, 9, 10, RD);
+    R(26, 2, 5, 4, GLS);
+    R(32, 7, 1, 2, YLL);
+    R(0, 11, 33, 1, MK);
+    for (const x of [5, 18, 28]) wheel(x, 13);
+  },
+  { boom: 24 }
+);
+add("barracks", 44, 20, "#6a7060", () => {
+  // Long low huts with a curved roof, a door and windows, a stencilled number
+  for (let x = 0; x < 44; x++)
+    R(x, 4 - Math.round(Math.sin((x / 43) * Math.PI) * 4), 1, 6, x % 3 ? "#5a6a4a" : "#4a5a3a");
+  R(0, 8, 44, 12, "#6a7a58");
+  R(0, 8, 44, 1, "#8a9a6a");
+  for (let x = 4; x < 40; x += 7) {
+    R(x, 11, 4, 3, "#2a3020");
+    R(x, 11, 4, 1, "#ffd479");
+  }
+  R(20, 12, 4, 8, "#3a3020");
+  R(28, 15, 3, 2, "#e8e4d8");
+  R(0, 19, 44, 1, "#3a4a2a");
+});
+add(
+  "watchtower",
+  16,
+  38,
+  "#7a5230",
+  () => {
+    R(1, 0, 14, 3, "#5a6a4a");
+    R(2, 3, 12, 6, "#7a5230");
+    R(3, 4, 10, 3, "#2a2420");
+    R(2, 9, 12, 1, "#5a3816");
+    for (const [x0, x1] of [
+      [3, 1],
+      [12, 14],
+    ] as const)
+      Ln(x0, 10, x1, 37, "#6a4628");
+    Ln(3, 18, 12, 28, "#5a3816");
+    Ln(12, 18, 3, 28, "#5a3816");
+    R(4, 4, 2, 2, "#c8c8c0");
+  },
+  { lights: [[5, 5, "#fff6d8", 0.7]] }
+);
+add("parkedtank", 34, 14, "#4a5a3a", () => {
+  R(4, 4, 18, 4, "#5a6a4a");
+  R(4, 4, 18, 1, "#7a8a5a");
+  R(22, 5, 12, 2, "#4a5a3a");
+  R(10, 1, 9, 4, "#5a6a4a");
+  R(1, 8, 32, 4, "#3a4a2a");
+  R(1, 8, 32, 1, "#5a6a4a");
+  for (let x = 4; x < 32; x += 5) O(x, 12, 1.8, BK);
+  R(12, 2, 2, 1, "#e8e4d8");
+});
+add("camotruck", 36, 17, "#4a5a3a", () => {
+  // A covered army lorry under its canvas tilt
+  R(0, 1, 23, 10, "#6a7a4a");
+  for (let x = 0; x < 23; x += 5) R(x, 1, 2, 10, "#5a6a3a");
+  R(0, 1, 23, 1, "#8a9a5a");
+  R(24, 4, 10, 7, "#5a6a3a");
+  R(26, 5, 5, 3, GLS);
+  R(0, 11, 35, 2, "#2a3020");
+  for (const x of [5, 13, 29]) wheel(x, 14, 2.5);
+});
+add("freighter", 96, 34, "#5a4a3a", () => {
+  // A docked cargo ship: black hull with a red boot top, containers stacked on deck, the bridge aft
+  for (let x = 0; x < 96; x++) {
+    const bow = x > 86 ? (x - 86) * 0.6 : 0;
+    R(x, 18 + Math.round(bow), 1, 16 - Math.round(bow), x % 4 ? "#1e1e24" : "#2a2a30");
+    R(x, 30, 1, 4, RK);
+  }
+  R(0, 18, 96, 1, "#4a4a54");
+  for (let x = 6; x < 70; x += 8)
+    for (let y = 0; y < 3; y++) R(x, 12 - y * 4, 7, 4, [RD, BL, GN, YL, OR][(Math.floor((x - 6) / 8) + y) % 5]);
+  R(74, 0, 14, 18, "#e8e4dc");
+  for (let x = 76; x < 86; x += 3) R(x, 3, 2, 2, GLS);
+  R(80, 0, 3, 1, RD);
+  R(84, 8, 3, 10, "#c8302a");
+  for (let x = 2; x < 94; x += 9) P(x, 24, "#e8e4d8");
+});
+add("gantrycrane", 44, 56, "#c8a020", () => {
+  // A container crane: two legs, a long boom out over the water, a trolley and its hoist
+  R(6, 10, 3, 46, "#d8b030");
+  R(28, 10, 3, 46, "#d8b030");
+  R(6, 30, 25, 2, "#c8a020");
+  R(0, 8, 44, 3, "#e8c040");
+  R(0, 8, 44, 1, "#ffe27a");
+  Ln(7, 0, 0, 8, "#c8a020");
+  Ln(7, 0, 30, 8, "#c8a020");
+  R(6, 0, 3, 8, "#d8b030");
+  R(36, 11, 6, 3, "#3a3a44");
+  R(38, 14, 1, 14, "#5a5a62");
+  R(34, 28, 10, 5, RD);
+  R(4, 52, 7, 4, "#3a3a44");
+  R(26, 52, 7, 4, "#3a3a44");
+});
 
 export const CATALOG = E;
 /** Paint a catalogue entry into a context; sprites.ts calls this once per prop, the first time it's needed. */

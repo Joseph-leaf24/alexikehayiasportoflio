@@ -23,8 +23,8 @@ export class Squad {
   /** The formation's anchor, world px. */
   advance = START_X;
   /** How fast it moves on, px/s. */
-  speed = 38;
-  /** Seconds a fight just ahead has held the squad up; past 4 it pushes on regardless. */
+  speed = 50;
+  /** Seconds a fight just ahead has held the squad up; past 2.5 it pushes on regardless. */
   holdT = 0;
   /** Never past this x (a feature holding the squad: a boss arena, a defence). */
   holdAt = Infinity;
@@ -32,6 +32,8 @@ export class Squad {
   focus = NaN;
   /** A highlight the director cuts to (`level/director.ts`), or NaN; a boss's focus wins. */
   cut = NaN;
+  /** The cut is one that can't be missed: it wins over a boss's pull and swings the shot right over. */
+  cutHard = false;
   /** Player entities by player id 0–7. */
   readonly players: number[] = [];
   /** Player ids waiting to drop back in, and seconds until the next drop. */
@@ -135,7 +137,7 @@ export function advanceSystem(game: BattleGame): System {
       for (let k = 0; k < m && !threat; k++)
         threat = game.fighting(near[k]) && ((game.unitDef(near[k]).tags ?? 0) & (TAG_FLYING | TAG_PROP)) === 0;
       sq.holdT = threat ? sq.holdT + dt : 0;
-      if (!threat || sq.holdT > 4) sq.advance += sq.speed * dt;
+      if (!threat || sq.holdT > 2.5) sq.advance += sq.speed * dt;
       const mean = n > 0 ? sum / n : sq.advance;
       sq.advance = Math.min(sq.advance, front + 50, mean + 40, sq.holdAt);
     },
@@ -157,7 +159,11 @@ export function respawnSystem(game: BattleGame): System {
         if (player.queued[i]) continue;
         if (unit.flags[i] & UNIT_DEAD) {
           if ((player.downT[i] -= dt) <= 0) queueDrop(game, id);
-        } else if (pos.x[i] < cam.left - 40 || pos.y[i] > LEVEL_H - 4) queueDrop(game, id);
+        } else if (
+          (!sq.cutHard && !(unit.flags[i] & UNIT_HIDDEN) && pos.x[i] < cam.left - 40) ||
+          pos.y[i] > LEVEL_H - 4
+        )
+          queueDrop(game, id);
       }
       sq.dropT -= dt;
       if (sq.queue.length === 0 || sq.dropT > 0) return;
@@ -211,8 +217,12 @@ export function squadCamera(game: BattleGame): { x: number; y: number } {
   const top = Math.max(-80, Math.min(LEVEL_H - H, feet - H * game.sky.horizon));
   framing.x = left + W / 2;
   framing.y = top + H / 2;
-  // A little toward the focus, never more than a fifth of the view
-  const lean = Number.isNaN(sq.focus) ? sq.cut : sq.focus;
-  if (!Number.isNaN(lean)) framing.x += Math.max(-W * 0.2, Math.min(W * 0.2, (lean - framing.x) * 0.25));
+  // A little toward a boss (never more than a fifth of the view); well over toward a director's cut, though never so
+  // far that the squad's back falls out of the shot
+  // (the view's left edge stays a little behind the squad's rearmost)
+  if (sq.cutHard && !Number.isNaN(sq.cut))
+    framing.x += Math.max(-W * 0.3, Math.min(Math.max(0, W * 0.32 - 60), sq.cut - framing.x));
+  else if (!Number.isNaN(sq.focus)) framing.x += Math.max(-W * 0.2, Math.min(W * 0.2, (sq.focus - framing.x) * 0.25));
+  else if (!Number.isNaN(sq.cut)) framing.x += Math.max(-W * 0.1, Math.min(W * 0.26, (sq.cut - framing.x) * 0.7));
   return framing;
 }

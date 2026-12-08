@@ -10,6 +10,7 @@ import { UNIT_DEAD } from "../game/components";
 import type { ProjectileDef } from "../game/defs";
 import { hostileTo } from "../game/teams";
 import { emitDef } from "../render/effects";
+import { markHole } from "../render/marks";
 import { hurtAt } from "./damage";
 
 const ray = createRayHit();
@@ -137,6 +138,7 @@ export function projectileSystem(game: BattleGame): System {
           }
           const fx = links.projectileImpact[p.def[i]];
           if (fx) emitDef(game, game.content.effects.get(fx), hx, hy, { vx: -vx * 0.05 });
+          if (!explodes) markHole(game, ray.x, ray.y, ray.col, ray.row);
           finish(game, id, i, def, hx, hy, false);
           continue;
         }

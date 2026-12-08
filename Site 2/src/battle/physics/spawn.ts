@@ -2,7 +2,7 @@
  * Making a unit from its def: the core components (feet position, box, health, team, kind) and the game's (unit,
  * motor tuned from the def's MoveSpec, intent, weapon, ai), within the enemy budget.
  */
-import { BODY_COLLIDES_TERRAIN, BODY_SOLID_TO_SHOTS, indexOf, place } from "@/engine";
+import { BODY_COLLIDES_TERRAIN, BODY_SOLID_TO_SHOTS, indexOf, place, TILE } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import { MODE_CHUTE, UNIT_COUNTED } from "../game/components";
 import { TAG_PROP } from "../game/defs";
@@ -32,6 +32,9 @@ export function unitIndex(game: BattleGame, def: string | number): number {
   return k;
 }
 
+/** Most cells a unit set down in a slope is lifted out of it. */
+const LIFT = 4;
+
 export function spawnUnit(game: BattleGame, def: string | number, x: number, y: number, o?: SpawnOptions): number {
   const k = unitIndex(game, def);
   const d = game.content.units.get(k);
@@ -41,6 +44,22 @@ export function spawnUnit(game: BattleGame, def: string | number, x: number, y: 
   const w = game.world;
   const { vel, body, health, kind } = game.core;
   const c = game.c;
+  // Set down on a slope, a wide unit's box cuts into the rise beside it: lift it clear, a few cells at most (a unit
+  // meant to start in the ground, a burrower, stays where it was put)
+  // Against a wall too tall for that, it steps off it to the side instead
+  if (!d.move?.fly && !o?.chute && game.terrain.overlapsSolid(x, y, d.hw, d.h)) {
+    const t = game.terrain;
+    let at = -1;
+    for (let k = 1; k <= LIFT && at < 0; k++) if (!t.overlapsSolid(x, y - k * TILE, d.hw, d.h)) at = k;
+    if (at > 0) y -= at * TILE;
+    else
+      for (let dx = TILE; dx <= d.hw + TILE && at < 0; dx += TILE)
+        for (const sx of [x + dx, x - dx])
+          if (at < 0 && !t.overlapsSolid(sx, y, d.hw, d.h)) {
+            x = sx;
+            at = 0;
+          }
+  }
   const id = w.create();
   const i = indexOf(id);
   place(w, id, x, y);

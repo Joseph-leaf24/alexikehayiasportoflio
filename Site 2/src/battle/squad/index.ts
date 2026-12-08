@@ -19,6 +19,8 @@ import { installSpecials } from "./specials";
 import { installCallIns } from "./callins";
 import { drawJetpack, installSupply } from "./supply";
 import { installTransport } from "./transport";
+import { installApc } from "./apc";
+import { installSupport } from "./support";
 import {
   advanceSystem,
   OFFSETS,
@@ -45,6 +47,8 @@ export const PLAYER: UnitDef = {
   team: TEAM_SQUAD,
   art: playerArt(0, 0),
   weapon: "squad.rifle",
+  // Quicker on their feet than the troops they fight, so the squad keeps moving
+  move: { speed: 74 },
   ai: { think: playerThink, every: 1 },
   draw: drawJetpack,
   // Fixed damage per blast: at 3, grenades downed the squad too often
@@ -91,13 +95,18 @@ export function install(game: BattleGame): void {
   game.world.addSystem(advanceSystem(game));
   game.world.addSystem(respawnSystem(game));
   installTransport(game);
+  installApc(game);
+  installSupport(game);
   installSupply(game);
   installBarrels(game);
   installSpecials(game);
   installCallIns(game);
   game.frames.add(marksPass());
   game.camera.follow = squadCamera;
-  game.world.events.on("levelStart", () => dropIn(game));
+  // The first level drops the squad in; every later one carries on from where it stands
+  game.world.events.on("levelStart", (e) => {
+    if (!e.seamless || game.world.res(SQUAD).players.length === 0) dropIn(game);
+  });
   game.world.events.on("originShift", (e) => {
     const sq = game.world.res(SQUAD);
     sq.advance += e.dx;

@@ -13,13 +13,14 @@
  */
 import { INK, pixelText } from "@/battle/art/sprites";
 import { BUILDINGS } from "@/battle/level/buildings";
-import { STATIONS, type Level } from "@/battle/level/blocks";
+import { AIRPORT_STATIONS, STATIONS, type Level } from "@/battle/level/blocks";
 import { hash2, SPRITE_EMISSIVE, type RenderFrame } from "@/engine";
 import { registerShapeArt, registerStripArt, STRIP_PIECE, type ShapeSpec } from "../art";
 import type { BattleGame } from "../game/BattleGame";
 import type { Content } from "../game/content";
 import { artLookup, LAYER } from "../render";
 import type { LevelSource } from "./generator";
+import { motes } from "./lightshow";
 
 export type Prop = Level["props"][number];
 export type PropOf<K extends Prop["kind"]> = Extract<Prop, { kind: K }>;
@@ -129,6 +130,12 @@ export class Pen {
   light(x: number, y: number, radius: number, color: number, intensity: number): void {
     const f = this.frame;
     if (f && f.lights.count < this.game.budgets.maxLights >> 2) f.lights.push(x, y, radius, color, intensity);
+  }
+
+  /** Dust drifting in a beam of light in the box (x, y, w, h), unless detail is down. */
+  motes(x: number, y: number, w: number, h: number, n: number): void {
+    const f = this.frame;
+    if (f && this.game.detail >= 0.5) motes(f, x, y, w, h, n, Math.round(x / 16), this.time);
   }
 
   /** Whether a `legs` or `support` prop's post at `end` (0 left, 1 right) still stands on its beams. */
@@ -438,7 +445,9 @@ type SignLook = Pick<PropOf<"sign">, "text" | "board" | "ink">;
 const signName = (s: SignLook) => `sign.${s.text}.${s.board.slice(1)}.${s.ink.slice(1)}`;
 const SIGN_LOOKS: SignLook[] = [
   ...BUILDINGS.flatMap((b) => (b.sign ? [{ text: b.sign, board: b.board ?? "#1e1e24", ink: b.ink ?? "#ffffff" }] : [])),
-  ...STATIONS.flatMap((text) => ["#2a4a9a", "#1e2a3a"].map((board) => ({ text, board, ink: "#ffffff" }))),
+  ...[...new Set([...STATIONS, ...AIRPORT_STATIONS])].flatMap((text) =>
+    ["#2a4a9a", "#1e2a3a"].map((board) => ({ text, board, ink: "#ffffff" }))
+  ),
 ];
 const SIGNS = new Map<string, Shape>();
 for (const look of SIGN_LOOKS) {

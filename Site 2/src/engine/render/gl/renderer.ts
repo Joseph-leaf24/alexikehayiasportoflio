@@ -5,7 +5,7 @@ import { PARTICLE_LAYER, TERRAIN_LAYER } from "../frame";
 import type { RenderFrame, Renderer, RendererOptions, RenderStats } from "../types";
 import { clipScale, computeView, internalSize, makeView, parallaxOrigin, rgbInto } from "../view";
 import { LightBatch, ParticleBatch } from "./batches";
-import { BLUR_FS, BRIGHT_FS, FULLSCREEN_VS, MAX_WAVES, POST_FS, SKY_FS } from "./shaders";
+import { BLUR_FS, BRIGHT_FS, FULLSCREEN_VS, MAX_HAZE, MAX_WAVES, POST_FS, SKY_FS } from "./shaders";
 import { AtlasTextures, SpriteBatch, spriteProgram } from "./sprites";
 import { TerrainPass } from "./terrain";
 import { checkGl, freeTarget, program, target, type Program, type Target } from "./util";
@@ -58,6 +58,8 @@ export class WebGLRenderer implements Renderer {
   private rgb = new Float32Array(3);
   private waves = new Float32Array(MAX_WAVES * 4);
   private waveS = new Float32Array(MAX_WAVES);
+  private hazes = new Float32Array(MAX_HAZE * 4);
+  private hazeS = new Float32Array(MAX_HAZE);
   private bgList = new SpriteList(256);
   private overlayList = new SpriteList(1024);
   private frameNo = 0;
@@ -129,6 +131,15 @@ export class WebGLRenderer implements Renderer {
         "uGrade",
         "uGradeA",
         "uTint",
+        "uHazes",
+        "uHaze",
+        "uHazeS",
+        "uTime",
+        "uSil",
+        "uVision",
+        "uVisionK",
+        "uInset",
+        "uInsetSrc",
       ]),
       empty,
       atlas: new AtlasTextures(gl, this.atlas),
@@ -248,7 +259,7 @@ export class WebGLRenderer implements Renderer {
     calls += gpu.bg.draw(gpu.sprite, gpu.atlas, 0, 15, ps);
     calls += gpu.world.draw(gpu.sprite, gpu.atlas, 0, terrainLayer - 1, ps);
     if (frame.terrain) {
-      calls += gpu.terrain.draw(view, frame.time, gpu.empty);
+      calls += gpu.terrain.draw(view, frame.time, gpu.empty, this.quality === "low" ? 0 : (frame.effects.wind ?? 0));
       this.useSprites(gpu, clip[0], clip[1]);
     }
     calls += gpu.world.draw(gpu.sprite, gpu.atlas, terrainLayer, particleLayer, ps);
@@ -435,6 +446,37 @@ export class WebGLRenderer implements Renderer {
     gl.uniform1i(u.uGrade, graded ? 1 : 0);
     gl.uniform4f(u.uGradeA, g.exposure, g.contrast, g.saturation, 0);
     gl.uniform3fv(u.uTint, rgbInto(g.tint, this.rgb));
+    // Heat shimmer, off at low quality
+    let h = 0;
+    const haze = this.quality === "low" ? null : fx.haze;
+    if (haze)
+      for (let i = 0; i < haze.length && h < MAX_HAZE; i++) {
+        const s = haze[i];
+        if (s.strength <= 0 || s.w <= 0 || s.h <= 0) continue;
+        this.hazes[h * 4] = (s.x - view.left) * z;
+        this.hazes[h * 4 + 1] = view.h - (s.y + s.h - view.top) * z;
+        this.hazes[h * 4 + 2] = s.w * z;
+        this.hazes[h * 4 + 3] = s.h * z;
+        this.hazeS[h] = s.strength * z;
+        h++;
+      }
+    gl.uniform1i(u.uHazes, h);
+    if (h > 0) {
+      gl.uniform4fv(u.uHaze, this.hazes, 0, h * 4);
+      gl.uniform1fv(u.uHazeS, this.hazeS, 0, h);
+    }
+    gl.uniform1f(u.uTime, frame.time % 3600);
+    gl.uniform1f(u.uSil, fx.silhouette ?? 0);
+    gl.uniform1i(u.uVision, fx.vision ?? 0);
+    gl.uniform1f(u.uVisionK, fx.visionK ?? 0);
+    // The inset: a square in the top right corner, its source the world point in output px
+    const ins = fx.inset;
+    if (ins && ins.open > 0) {
+      const size = Math.round(ins.size * ins.open);
+      const m = Math.round(view.h * 0.05);
+      gl.uniform4f(u.uInset, view.w - m - size, view.h - m - Math.round(view.h * 0.08) - size, size, size);
+      gl.uniform3f(u.uInsetSrc, (ins.x - view.left) * z, view.h - (ins.y - view.top) * z, Math.max(1, ins.zoom));
+    } else gl.uniform4f(u.uInset, 0, 0, 0, 0);
     gl.bindVertexArray(gpu.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);

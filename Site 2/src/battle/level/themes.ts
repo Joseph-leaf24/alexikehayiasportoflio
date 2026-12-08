@@ -47,6 +47,70 @@ for (const [key, add] of Object.entries(BIG)) {
     t.features[f] = Math.round(total * share * 100) / 100;
 }
 
+/** The works and the bases, as a share of each theme's other features' total, like the big pieces above. */
+type Works = "powerplant" | "milbase";
+const WORKS: Partial<Record<string, Partial<Record<Works, number>>>> = {
+  industry: { powerplant: 0.09 },
+  refinery: { powerplant: 0.06, milbase: 0.02 },
+  city: { powerplant: 0.03 },
+  suburbs: { powerplant: 0.03 },
+  farmland: { powerplant: 0.03 },
+  megacity: { powerplant: 0.03 },
+  village: { milbase: 0.02 },
+  fortress: { milbase: 0.09 },
+  hq: { milbase: 0.1 },
+  airbase: { milbase: 0.08 },
+  silos: { milbase: 0.07, powerplant: 0.02 },
+  desert: { milbase: 0.04 },
+  snow: { milbase: 0.04 },
+  tundra: { milbase: 0.05 },
+  savanna: { milbase: 0.03 },
+  badlands: { milbase: 0.04 },
+};
+for (const [key, add] of Object.entries(WORKS)) {
+  const t = THEMES[key];
+  if (!t || !add) continue;
+  const total = (Object.values(t.features) as number[]).reduce((s, v) => s + v, 0);
+  for (const [f, share] of Object.entries(add) as [Works, number][])
+    t.features[f] = Math.round(total * share * 100) / 100;
+}
+
+// Sewers under the streets of every town of any size
+const SEWERS: Partial<Record<string, number>> = {
+  city: 0.06,
+  megacity: 0.07,
+  suburbs: 0.05,
+  hq: 0.04,
+  industry: 0.04,
+  refinery: 0.03,
+};
+for (const [key, share] of Object.entries(SEWERS)) {
+  const t = THEMES[key];
+  if (!t || !share) continue;
+  const total = (Object.values(t.features) as number[]).reduce((s, v) => s + v, 0);
+  t.features.sewers = Math.round(total * share * 100) / 100;
+}
+
+/**
+ * Keep each land's set pieces in keeping with it: towers, metros and boulevards only where there's a city (or an
+ * industrial one), no reactors or dams in a land of lava or in the hive, no streets in the hive, and no mines dug in
+ * waterlogged country.
+ */
+const URBAN: SetPiece[] = ["metropolis", "metro", "boulevard", "junction", "citybridge", "sewers"];
+const OUT_OF_PLACE: Partial<Record<string, SetPiece[]>> = {
+  volcano: ["nuclear", "dam", "lake"],
+  hive: ["downtown", "nuclear", "dam"],
+  swamp: ["mineshaft"],
+  monsoon: ["mineshaft"],
+  mangrove: ["mineshaft"],
+};
+export const inKeeping = (t: Theme, piece: SetPiece): boolean =>
+  !(URBAN.includes(piece) && !["city", "megacity", "factory"].includes(t.backdrop) && t.look !== "city") &&
+  !(OUT_OF_PLACE[t.backdrop] ?? []).includes(piece) &&
+  !(OUT_OF_PLACE[t.key] ?? []).includes(piece);
+for (const t of Object.values(THEMES))
+  for (const piece of Object.keys(t.features) as SetPiece[]) if (!inKeeping(t, piece)) delete t.features[piece];
+
 // A dam wherever there are lakes or rivers: a reservoir that the battle blows open over the valley below
 for (const t of Object.values(THEMES)) {
   const wet = (t.features.lake ?? 0) + (t.features.river ?? 0);

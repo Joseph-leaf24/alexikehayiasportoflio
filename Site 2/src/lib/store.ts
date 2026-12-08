@@ -127,6 +127,10 @@ export const blankIntel = () => ({
   light: "",
   /** How hard the fighting is right now: a lull, a skirmish, an assault, an onslaught */
   wave: "",
+  /** The level's difficulty tier (Easy … Extremely hard) */
+  tier: "",
+  /** The highest level reached on this device, kept between visits */
+  best: 0,
 });
 
 /** Written by the page and input handlers and read by the scene every frame. Not reactive. */
@@ -158,7 +162,7 @@ export const sceneState = {
   frames: 0,
   /** How big the scene's pixels are against the usual; 0.75 is zoomed out by a quarter. Set by the wallpaper. */
   scaleK: 1,
-  /** Endless: the levels run on from biome to biome, with no finale and no "Level complete". */
+  /** Endless: no finales and no "Level complete"; the levels still count up on the clock. */
   endless: false,
   /** Chaos: far more units of every kind, sooner, with more specials, strikes and bosses. */
   chaos: false,

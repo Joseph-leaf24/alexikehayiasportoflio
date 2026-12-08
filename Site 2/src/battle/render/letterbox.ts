@@ -23,16 +23,19 @@ export class Letterbox {
   /** When it started (`game.now`), or −1. */
   start = -1;
   title = "";
+  /** A small line in the bottom bar (the director's "DIRECTOR CAM"), or "". */
+  caption = "";
 }
 
 export const LETTERBOX = resource<Letterbox>("fx.letterbox");
 
-/** Start the letterbox now, with `title` (a boss's name) in it. */
-export function letterbox(game: BattleGame, title = ""): void {
+/** Start the letterbox now, with `title` (a boss's name) in it, and `caption` small in the bottom bar. */
+export function letterbox(game: BattleGame, title = "", caption = ""): void {
   const lb = game.world.tryRes(LETTERBOX);
   if (!lb) return;
   lb.start = game.now;
   lb.title = title.toUpperCase();
+  lb.caption = caption.toUpperCase();
   game.world.time.slowmo = SLOW;
 }
 
@@ -56,10 +59,18 @@ function titlePass(): RenderPass {
     order: 700,
     draw(g, f, v) {
       const lb = g.world.tryRes(LETTERBOX);
-      if (!lb || lb.start < 0 || !lb.title) return;
+      if (!lb || lb.start < 0 || (!lb.title && !lb.caption)) return;
       const k = letterboxAt(v.time - lb.start);
       if (k <= 0) return;
       const a = Math.round(k * 255);
+      if (!lb.title) {
+        // The director's caption, with a blinking red "recording" dot, in the bottom bar
+        const y = Math.round(v.h * (1 - 0.06 * k)) - 3;
+        if (Math.floor((v.time - lb.start) * 2) % 2 === 0)
+          f.text.push("REC", 10, y, (RED | a) >>> 0, 1, 0, TEXT_LAYER.BANNERS);
+        f.text.push(lb.caption, 30, y, (0xffffff00 | a) >>> 0, 1, 0, TEXT_LAYER.BANNERS);
+        return;
+      }
       const cx = v.w / 2,
         cy = Math.round(v.h * 0.32);
       const pulse = 0.55 + 0.45 * heartbeat(v.time - lb.start);

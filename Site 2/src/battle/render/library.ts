@@ -77,12 +77,13 @@ export const EFFECTS: Readonly<Record<string, EffectDef>> = {
     gravity: 420,
     colors: [0xe0f6ffff, 0x8fd3ffff],
   },
+  /** A spent case, flicked up and out, lying where it lands a moment. */
   casing: {
     count: 1,
     speed: [30, 60],
     angle: UP,
     spread: 0.9,
-    life: [0.5, 0.8],
+    life: [1.6, 2.6],
     gravity: 620,
     colors: [0xc8a050ff],
     collide: true,

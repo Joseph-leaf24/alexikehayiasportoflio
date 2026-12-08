@@ -25,6 +25,7 @@ const ROCKET_GRAVITY = 160;
 const FLAK_SPEED = 360;
 
 export const GUN_SHELL: ProjectileDef = {
+  art: "ord.shell",
   speed: 260,
   life: 5,
   damage: 0,
@@ -38,6 +39,7 @@ export const GUN_SHELL: ProjectileDef = {
 };
 
 export const GUN_ROCKET: ProjectileDef = {
+  art: "ord.rocket",
   speed: 220,
   life: 5,
   damage: 0,

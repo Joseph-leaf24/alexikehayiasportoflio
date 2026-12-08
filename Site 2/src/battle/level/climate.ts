@@ -109,6 +109,7 @@ export const CLIMATE: Readonly<Record<string, Climate>> = {
   mangrove: [0.7, 0.9, -0.8, 0.8, 0.2],
   summit: [-0.8, 0, 0.8, -1, 0.2],
   depths: [0.3, -0.2, 0.5, -0.6, 0.8],
+  metroline: [0.25, 0, 0, 0.95, 0.75],
 };
 
 /** How much each parameter counts in the distance: the diagonal of the metric. */

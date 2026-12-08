@@ -38,7 +38,7 @@ describe("level flow", () => {
     expect(new Set([1, 2, 3, 4, 5].map(after)).size).toBeGreaterThan(1);
   });
 
-  it("ends each level with a finale, never the same twice running, then whites out and starts the next level ahead", () => {
+  it("ends each level with a finale, never the same twice running, then carries straight on into the next level", () => {
     const g = new BattleGame({ seed: 6, feature: { flow: { finaleAfter: 5 } } });
     const flow = g.world.res(FLOW);
     const sq = g.world.res(SQUAD);
@@ -47,9 +47,17 @@ describe("level flow", () => {
     let held = false;
     let white = 0;
     let startedAt = 0;
-    g.world.events.on("levelEnd", (e) => ended.push(e.no));
+    let seamless = false;
+    let before = 0;
+    g.world.events.on("levelEnd", (e) => {
+      ended.push(e.no);
+      if (e.no === 1) before = sq.advance;
+    });
     g.world.events.on("levelStart", (e) => {
-      if (e.no === 2) startedAt = sq.advance;
+      if (e.no === 2) {
+        startedAt = sq.advance;
+        seamless = !!e.seamless;
+      }
     });
     let phase = flow.phase;
     runHeadless(g.world, 45, {
@@ -66,17 +74,22 @@ describe("level flow", () => {
     expect(ended.slice(0, 2)).toEqual([1, 2]);
     expect(g.level.no).toBeGreaterThanOrEqual(3);
     expect(held).toBe(true);
-    expect(white).toBeGreaterThan(0.9);
-    // The next level is the ground ahead: the squad doesn't go back to the start
+    // No white-out between levels: the battle never stops
+    expect(white).toBeLessThan(0.5);
+    // The next level is the ground ahead: the squad doesn't go back to the start, nor drop in again
     expect(startedAt).toBeGreaterThan(START_X + 100);
+    expect(seamless).toBe(true);
+    expect(startedAt).toBeGreaterThanOrEqual(before);
   });
 
-  it("in endless mode no finale comes, and a finale already running isn't started twice", () => {
+  it("in endless mode no finale comes but the levels still count up, and a finale already running isn't started twice", () => {
     const g = new BattleGame({ seed: 8, feature: { flow: { finaleAfter: 3 } } });
     const flow = g.world.res(FLOW);
     flow.endless = true;
-    runHeadless(g.world, 15);
-    expect(g.level.no).toBe(1);
+    let finales = 0;
+    runHeadless(g.world, 15, { onTick: () => void (finales += flow.phase === "finale" ? 1 : 0) });
+    expect(finales).toBe(0);
+    expect(g.level.no).toBeGreaterThanOrEqual(3);
     expect(flow.phase).toBe("play");
     startFinale(g, "nuke");
     startFinale(g, "salvo");

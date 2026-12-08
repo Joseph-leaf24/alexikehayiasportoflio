@@ -17,6 +17,7 @@ const SCATTER = 20;
 const WARN = 0.6;
 
 export const MORTAR_SHELL: ProjectileDef = {
+  art: "ord.mortar",
   speed: LOB,
   life: 4,
   damage: 0,

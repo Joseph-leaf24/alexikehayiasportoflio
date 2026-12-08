@@ -68,6 +68,10 @@ export class SkyClock {
   /** Fog and wet overlays, 0..1, set by the weather. */
   fog = 0;
   wet = 0;
+  /** Snow settled on roofs and ledges, 0..1 (it builds slowly while it snows and melts away after). */
+  snow = 0;
+  /** Wind in world px of sway, signed (the weather and storms set it). */
+  wind = 0.6;
   /** World y of the horizon the backdrop stands on (the level's base ground). */
   horizonY = 148 * 8;
   /** Fraction of the view height the horizon sits at when the camera frames the squad. */

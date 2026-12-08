@@ -12,13 +12,14 @@ import type { BattleGame } from "../game/BattleGame";
 import type { EffectDef } from "../game/defs";
 import { artLookup, emitEffect, LAYER, type RenderPass } from "../render";
 import { SQUAD } from "../squad/squad";
+import { silhouette } from "./optics";
 import type { LevelSource } from "./generator";
 
 type Kind = "sand" | "blizzard" | "thunder";
 
 const SANDY = new Set(["desert", "badlands", "canyon", "savanna"]);
 const COLD = new Set(["snow", "tundra", "summit"]);
-const ROOFED = new Set(["cave", "hive", "depths", "inferno"]);
+const ROOFED = new Set(["cave", "hive", "depths", "inferno", "metroline"]);
 const EASE = 4;
 /** The veil over the view per kind: RGB, and its alpha at full strength. */
 const VEIL: Record<Kind, [number, number]> = {
@@ -131,6 +132,9 @@ export function installStorms(game: BattleGame, level: LevelSource): Storm {
       }
       const a = st.strength;
       const h = cam.bottom - cam.top;
+      // A front blows hard; a blizzard leaves snow on every roof
+      game.sky.wind = Math.max(game.sky.wind, 1 + a * 2.4);
+      if (st.kind === "blizzard") game.sky.snow = Math.min(1, game.sky.snow + dt * 0.05 * a);
       if (st.kind !== "thunder") {
         const id = st.kind === "sand" ? "storm.sand" : "storm.snow";
         for (let n = Math.round(a * 7 * game.detail); n > 0; n--)
@@ -151,7 +155,8 @@ export function installStorms(game: BattleGame, level: LevelSource): Storm {
       st.boltSeed = rng.int(1 << 30);
       game.explode(x, y, { r: 12, dig: 0.4, ignite: 0.8 }, 0, 0);
       game.flash(x, y - 40, 260, 0xdce6ff, 2.2, 0.12);
-      game.shake(3);
+      game.shake(5);
+      silhouette(game, 1);
       emitEffect(game, "storm.spark", x, y - 2, { count: 10 });
     },
   });

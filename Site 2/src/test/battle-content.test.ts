@@ -104,9 +104,9 @@ describe("battle content and extension", () => {
       },
     };
     const g = stagedGame({ extra: [spy], feature: { flow: { name: "Test range" } } });
-    expect(seen).toEqual([{ no: 1, name: "Test range", time: 0 }]);
+    expect(seen).toEqual([{ no: 1, name: "Test range", time: 0, seamless: false }]);
     runHeadless(g.world, TICK);
-    expect(banners).toEqual(["Level 1"]);
+    expect(banners).toEqual(["Level 1 · Easy"]);
   });
 
   it("delayed calls run in order of their time, in simulation time", () => {
