@@ -6,7 +6,7 @@
  */
 import type { Backdrop } from "@/battle/level/themes";
 import type { Content } from "../game/content";
-import { registerShapeArt } from "./index";
+import { registerDetailedArt } from "./index";
 import { disc, INK, LOOKS, mix, painter } from "./sprites";
 
 type Ctx = CanvasRenderingContext2D;
@@ -23,6 +23,13 @@ export function drawJeep(c: Ctx, x: number, y: number, anim: number, look: Backd
   p(-14, -11, 28, 1, mix(body, "#ffffff", 0.2));
   p(4, -15, 2, 4, INK);
   p(6, -14, 6, 3, "#8fd3ff");
+  // Door seam, a headlight, a spare wheel on the back and a whip aerial
+  p(-2, -10, 1, 4, mix(body, "#000000", 0.35));
+  p(0, -9, 2, 1, mix(body, "#000000", 0.35));
+  p(13, -10, 1, 2, "#ffe27a");
+  p(-17, -12, 3, 6, INK);
+  p(-16, -11, 1, 4, "#2a2a30");
+  p(-12, -21, 1, 9, INK);
   // Gunner and gun
   p(-6, -22, 6, 10, INK);
   p(-5, -21, 4, 4, L.helmet);
@@ -57,6 +64,13 @@ export function drawTruck(c: Ctx, x: number, y: number, anim: number, look: Back
   p(9, -20, 12, 1, mix(body, "#ffffff", 0.2));
   p(14, -18, 6, 4, "#8fd3ff");
   p(20, -11, 3, 3, "#ffe27a");
+  // Door handle, grille, the exhaust stack behind the cab, and the cover's tie-downs
+  p(11, -14, 2, 1, "#1a1a1e");
+  p(21, -15, 1, 3, "#1a1a1e");
+  p(6, -25, 2, 16, INK);
+  p(6, -26, 2, 1, "#5a5a60");
+  for (let k = -19; k < 6; k += 5) p(k, -10, 1, 1, mix(cover, "#000000", 0.45));
+  p(-4, -8, 6, 2, mix(body, "#000000", 0.3));
   for (const wx of [-16, -8, 14]) {
     p(wx - 4, -6, 8, 7, INK);
     p(wx - 3, -5, 6, 5, "#2a2a30");
@@ -91,6 +105,10 @@ export const wheels = (c: Ctx, x: number, y: number, n: number, gap: number, r: 
     disc(c, x + k * gap, y, r + 1);
     c.fillStyle = "#26262e";
     disc(c, x + k * gap, y, r);
+    if (r >= 2) {
+      c.fillStyle = "#44444e";
+      c.fillRect(x + k * gap, y, 1, 1);
+    }
     c.fillStyle = "#6a6a74";
     const a = anim + k;
     c.fillRect(Math.round(x + k * gap + Math.cos(a) * (r - 1)), Math.round(y + Math.sin(a) * (r - 1)), 1, 1);
@@ -108,6 +126,14 @@ export function drawLightTank(c: Ctx, x: number, y: number, anim: number, aim: n
   barrel(c, x - 4, y - 15, aim, 18, "#3a3f4f", 2);
   c.fillStyle = "#c8302a";
   c.fillRect(x + 4, y - 17, 2, 2);
+  // The track's top run, bolts along the hull, a hatch and an aerial on the turret
+  c.fillStyle = "#3a3a42";
+  c.fillRect(x - 20, y - 7, 40, 1);
+  c.fillStyle = mix(body, "#000000", 0.35);
+  for (let k = -15; k < 18; k += 6) c.fillRect(x + k, y - 10, 1, 1);
+  hull(c, x - 3, y - 20, 5, 1, body, hi);
+  c.fillStyle = INK;
+  c.fillRect(x + 6, y - 27, 1, 9);
 }
 
 /* ---------------------------------------------------------------- aircraft (art.ts), unchanged */
@@ -125,6 +151,11 @@ export function drawHeli(c: Ctx, x: number, y: number, t: number, enemy: boolean
   p(-8, 2, 14, 1, dark);
   if (enemy) p(-8, 0, 14, 1, "#c8302a");
   p(2, -2, 4, 3, enemy ? "#ff8a6a" : "#8fd3ff");
+  // The cabin door and its window, the exhaust, the rotor mast
+  p(-5, -2, 1, 4, dark);
+  p(-4, -2, 3, 2, "#1e222c");
+  p(-8, -4, 3, 1, "#1e1e24");
+  p(-1, -7, 2, 1, dark);
   p(-6, 5, 1, 1, INK);
   p(3, 5, 1, 1, INK);
   p(-8, 6, 13, 1, INK);
@@ -387,6 +418,17 @@ export function drawTank(c: Ctx, x: number, y: number, anim: number, aim: number
     p(bx, by, 1, 1, "#3a3a34");
   }
   p(-26, -22, 8, 2, "#c8302a");
+  // Drive sprockets, hull bolts, a jerrycan, the commander's hatch and MG, smoke dischargers, an aerial
+  p(-28, -9, 3, 5, "#5a5a52");
+  p(25, -9, 3, 5, "#5a5a52");
+  for (let k = -24; k < 26; k += 7) p(k, -13, 1, 1, dark);
+  p(18, -20, 5, 6, INK);
+  p(19, -19, 3, 4, "#5a6a3a");
+  p(-5, -34, 7, 3, INK);
+  p(-4, -33, 5, 2, hull);
+  p(-9, -34, 5, 1, INK);
+  p(8, -31, 3, 2, dark);
+  p(8, -45, 1, 11, INK);
 }
 
 /** The walker boss: two big stomping legs, a cockpit with a red visor, a gun arm and a rocket pod. Faces left. */
@@ -545,7 +587,7 @@ export const truckArt = (look: Backdrop) => `vehicle.truck.${look}`;
 /** The jeep and the truck in a theme's colours (painted on first use), and the tank. */
 export function registerVehicleArt(content: Content, looks: readonly Backdrop[]): void {
   for (const look of looks) {
-    registerShapeArt(content, jeepArt(look), {
+    registerDetailedArt(content, jeepArt(look), {
       w: 36,
       h: 25,
       ox: 18,
@@ -557,7 +599,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
         if (pose === JEEP_POSES) char(c, 36, 25);
       },
     });
-    registerShapeArt(content, truckArt(look), {
+    registerDetailedArt(content, truckArt(look), {
       w: 50,
       h: 30,
       ox: 25,
@@ -572,7 +614,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
     });
   }
   // Pose = wheel frame + aim × frames, the second half the darker medium tank; then the wreck
-  registerShapeArt(content, "vehicle.tank", {
+  registerDetailedArt(content, "vehicle.tank", {
     w: 46,
     h: 30,
     ox: 23,
@@ -594,7 +636,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
     },
   });
   // The helicopter faces right as painted; its frames turn the rotors, a charred one last
-  registerShapeArt(content, "vehicle.heli", {
+  registerDetailedArt(content, "vehicle.heli", {
     w: 48,
     h: 20,
     ox: 24,
@@ -605,7 +647,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
       if (pose === ROTOR_FRAMES) char(c, 48, 20);
     },
   });
-  registerShapeArt(content, "vehicle.drone", {
+  registerDetailedArt(content, "vehicle.drone", {
     w: 24,
     h: 10,
     ox: 12,
@@ -616,7 +658,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
   // Jets face left as painted: mirrored to face right; two afterburner frames, a charred one last
   for (const type of JETS) {
     const [w, h] = JET_SIZE[type];
-    registerShapeArt(content, jetArt(type), {
+    registerDetailedArt(content, jetArt(type), {
       w,
       h,
       ox: w / 2,
@@ -630,7 +672,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
     });
   }
   // The bosses, all painted facing left: mirrored to face right
-  registerShapeArt(content, "boss.tank", {
+  registerDetailedArt(content, "boss.tank", {
     w: 64,
     h: 40,
     ox: 32,
@@ -643,7 +685,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
       if (pose === SIEGE_WRECK) char(c, 64, 40);
     },
   });
-  registerShapeArt(content, "boss.mech", {
+  registerDetailedArt(content, "boss.mech", {
     w: 84,
     h: 68,
     ox: 42,
@@ -661,7 +703,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
       drawMech(c, 0, 0, (k * 2) / MECH_STEPS, Math.PI + MECH_AIMS[Math.floor(pose / MECH_STEPS)], false, 0.3);
     },
   });
-  registerShapeArt(content, "boss.gunship", {
+  registerDetailedArt(content, "boss.gunship", {
     w: 100,
     h: 34,
     ox: 50,
@@ -678,7 +720,7 @@ export function registerVehicleArt(content: Content, looks: readonly Backdrop[])
     ["scoutcar", 40, 24],
     ["mbt", 50, 26],
   ] as const)
-    registerShapeArt(content, `ally.${type}`, {
+    registerDetailedArt(content, `ally.${type}`, {
       w,
       h,
       ox: w / 2,

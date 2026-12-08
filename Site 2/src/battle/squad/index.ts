@@ -16,6 +16,7 @@ import { equip, installArms } from "./arms";
 import { installBarrels } from "./barrels";
 import { marksPass } from "./marks";
 import { installSpecials } from "./specials";
+import { installCallIns } from "./callins";
 import { drawJetpack, installSupply } from "./supply";
 import { installTransport } from "./transport";
 import {
@@ -93,6 +94,7 @@ export function install(game: BattleGame): void {
   installSupply(game);
   installBarrels(game);
   installSpecials(game);
+  installCallIns(game);
   game.frames.add(marksPass());
   game.camera.follow = squadCamera;
   game.world.events.on("levelStart", () => dropIn(game));

@@ -3,12 +3,15 @@
  * with the page (`sceneState` in `src/lib/store.ts`): the same canvas and pixel scale, zoom steps and the
  * `scenezoom` event, a strike on a click and a barrage while held, pause, speed, a new level on a page change,
  * endless mode, and the numbers the page reads back. It runs at the screen's refresh rate, up to 120 fps (or the
- * Wallpaper's own cap). It's self-playing: visitors only
+ * Wallpaper's own cap), at any resolution up to 4K and past it: the pixel scale follows the screen's height and
+ * pixel ratio (and follows the window to a screen with another ratio), and a frame governor watches each frame's
+ * work and turns the effects' detail, then the frame cap, down when a machine can't keep up, and back up when it
+ * can. It's self-playing: visitors only
  * watch. With reduced motion it shows one still frame; without WebGL2 or a 2D canvas it adds `no-canvas` to <html>
  * and draws nothing.
  */
 import { useEffect, useRef } from "react";
-import { createFrame, createRenderer, indexOf, Loop, type Renderer } from "@/engine";
+import { createFrame, createRenderer, FrameGovernor, indexOf, Loop, type Renderer } from "@/engine";
 import { getQuality } from "@/lib/device";
 import { prefersReducedMotion } from "@/lib/smoothScroll";
 import { sceneState } from "@/lib/store";
@@ -158,6 +161,18 @@ export default function BattleScene() {
     };
 
     let last = performance.now();
+    // The frame governor, for the cap in force (the Wallpaper may set a lower one)
+    let govMax = sceneState.maxFps || MAX_FPS;
+    let governor = new FrameGovernor(govMax);
+    const govern = (dt: number) => {
+      const max = sceneState.maxFps || MAX_FPS;
+      if (max !== govMax) governor = new FrameGovernor((govMax = max));
+      // The frame's work on the CPU, or the GPU's time where the browser reports it and it's longer
+      const gpu = renderer.stats.gpuMs ?? -1;
+      governor.sample(Math.max(game.world.stats.frame.last, gpu), dt);
+      game.detail = governor.detail;
+      loop.maxFps = governor.cap;
+    };
     const loop = new Loop(game.world, {
       maxFps: MAX_FPS,
       slowmo: () => sceneState.speed,
@@ -174,7 +189,7 @@ export default function BattleScene() {
         steer(dt);
         report();
         sceneState.velocity *= Math.exp(-dt * 3);
-        loop.maxFps = sceneState.maxFps || MAX_FPS;
+        govern(dt);
       },
     });
     loop.start();
@@ -185,10 +200,26 @@ export default function BattleScene() {
       loop.invalidate();
     };
     window.addEventListener("resize", onResize);
+    // Dragged to a screen with another pixel ratio (a 4K monitor beside a laptop): a resize may not fire, this does
+    let ratio: MediaQueryList | null = null;
+    const watchRatio = () => {
+      ratio?.removeEventListener("change", onRatio);
+      ratio =
+        typeof window.matchMedia === "function"
+          ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+          : null;
+      ratio?.addEventListener("change", onRatio);
+    };
+    const onRatio = () => {
+      onResize();
+      watchRatio();
+    };
+    watchRatio();
 
     return () => {
       loop.stop();
       window.removeEventListener("resize", onResize);
+      ratio?.removeEventListener("change", onRatio);
       game.dispose();
     };
   }, []);

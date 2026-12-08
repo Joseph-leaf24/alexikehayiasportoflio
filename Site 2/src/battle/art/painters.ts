@@ -20,6 +20,7 @@ import type { Backdrop } from "@/battle/level/themes";
 import { materials, type AtlasBuilder } from "@/engine";
 import type { ArtFrame } from "../game/defs";
 import { tilesFromSheet } from "./ArtBook";
+import { addDetail } from "./detail";
 
 /** Poses in the old humanoid layout: idle, four running frames, jumping. */
 export const HUMANOID_POSES = FRAMES.jump + 1;
@@ -112,6 +113,8 @@ export interface ShapeSpec {
   readonly oy: number;
   readonly poses?: number;
   readonly paint: (ctx: CanvasRenderingContext2D, pose: number) => void;
+  /** Run the machine detail pass (`detail.ts`) over each painted pose. */
+  readonly detail?: boolean;
 }
 
 export function paintShape(s: ShapeSpec): ArtFrame[] {
@@ -119,6 +122,7 @@ export function paintShape(s: ShapeSpec): ArtFrame[] {
     const [c, ctx] = makeCanvas(s.w, s.h);
     ctx.translate(s.ox, s.oy);
     s.paint(ctx, k);
+    if (s.detail) addDetail(ctx, s.w, s.h);
     return { canvas: c, ox: s.ox, oy: s.oy };
   });
 }

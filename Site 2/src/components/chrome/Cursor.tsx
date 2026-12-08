@@ -7,7 +7,7 @@ const elementOf = (t: EventTarget | null) => (t instanceof Element ? t : null);
 const snap2 = (v: number) => Math.round(v / 2) * 2;
 
 /** Controls that lean toward the pointer while hovered; the ring sticks to them. */
-const MAGNETIC = ".btn-px, .hud-nav a, .back-link, .site-footer__top, .hud-burger, .hud-brand, [data-magnetic]";
+const MAGNETIC = ".btn-px, .hud-nav a, .back-link, .site-footer__top, .hud-burger, [data-magnetic]";
 
 /** Pixel crosshair: a dot plus a lagging bracket with labels from `data-cursor`, and magnetic controls. Mouse only. */
 export default function Cursor() {

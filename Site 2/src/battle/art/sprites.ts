@@ -2,6 +2,7 @@
  * Procedural pixel art: block sprites, theme backdrops, players, enemies and props, painted once in
  * code (there are no image files).
  */
+import { addDetail, backdropDetail } from "./detail";
 import {
   REINFORCED,
   AMETHYST,
@@ -279,53 +280,124 @@ function paintBlock(ctx: CanvasRenderingContext2D, kind: number, variant: number
     y === 3 || (y === 7 && x % 4 === 0) ? "#a87a48" : speckle("#c89a60", "#b48650", "#dab070")();
 
   switch (kind) {
-    case DIRT:
+    case DIRT: {
       all(dirt);
+      // A pebble with a lit top, a darker clod, and on one variant a root threading through
+      const px = 1 + Math.floor(r() * 5),
+        py = 1 + Math.floor(r() * 5);
+      dot(px, py, "#9a948a");
+      dot(px + 1, py, "#7a746a");
+      dot(px, py + 1, "#5a544a");
+      dot(px + 1, py + 1, "#4a443c");
+      const cx = (px + 4) % 7,
+        cy = (py + 3) % 7;
+      dot(cx, cy, "#5a3a1a");
+      dot(cx + 1, cy, "#5a3a1a");
+      if (variant === 1)
+        for (let x = 0; x < 8; x++) if (r() < 0.6) dot(x, 4 + Math.round(Math.sin(x * 0.9)), "#b08a58");
       break;
+    }
     case GRASS:
-      all((_, y) => {
+      all((x, y) => {
         const n = r();
-        if (y === 0) return n < 0.5 ? "#8be05a" : "#5bbf3a";
-        if (y === 1) return n < 0.2 ? "#4aa32f" : "#5bbf3a";
-        if (y === 2 && n < 0.45) return "#4aa32f";
+        // Blades: tips against the sky with gaps between them, a lit band, then dark blade bases into the soil
+        if (y === 0) return (x + variant) % 3 === 1 || n < 0.2 ? null : n < 0.6 ? "#9ef06a" : "#6ad044";
+        if (y === 1) return n < 0.35 ? "#8be05a" : "#5bbf3a";
+        if (y === 2) return (x + variant) % 2 ? "#3e9228" : n < 0.4 ? "#4aa32f" : "#5bbf3a";
+        if (y === 3) return x % 3 === variant % 3 ? "#3e7a24" : n < 0.3 ? "#4aa32f" : dirt();
         return dirt();
       });
+      // Now and then a flower in the grass
+      if (variant === 3) {
+        const fx = 2 + Math.floor(r() * 4);
+        dot(fx, 1, r() < 0.5 ? "#ffe27a" : "#ff8ab0");
+      }
       break;
     case STONE: {
       all(speckle("#6d7184", "#5a5e70", "#81869a", 0.15, 0.1));
+      // A crack, a lit facet beside it, and a glint of mineral
       const cx = 1 + Math.floor(r() * 5);
       const cy = 1 + Math.floor(r() * 5);
       dot(cx, cy, "#4b4f60");
       dot(cx + 1, cy + 1, "#4b4f60");
+      dot(cx + 1, cy + 2, "#4b4f60");
+      dot(cx + 1, cy, "#9196aa");
+      dot(cx + 2, cy + 1, "#9196aa");
+      if (variant % 2 === 0) dot((cx + 4) % 8, (cy + 5) % 8, "#c8d0e0");
       break;
     }
     case BEDROCK:
       all(speckle("#2f2b3a", "#1f1c28", "#46405a", 0.15, 0.25));
       break;
     case BRICK:
+    case DARKBRICK: {
+      // Running bond: each brick its own fired tone, lit on top and shadowed under, one chipped now and then
+      const dark = kind === DARKBRICK;
+      const tones = dark ? ["#5a3a3a", "#523434", "#62403e", "#4a2e2e"] : ["#a24c36", "#9a4632", "#ac543c", "#923e2c"];
+      const mortar = dark ? "#2a1a1a" : "#5a342a";
+      const chip = Math.floor(r() * 3);
       all((x, y) => {
-        const seam = y < 4 ? x === 0 : x === 4;
-        if (y === 3 || y === 7 || seam) return "#4e2a20";
-        if (y === 0 || y === 4) return "#b95f45";
-        return r() < 0.18 ? "#8a3e2c" : "#a24c36";
+        const course = y < 4 ? 0 : 1;
+        const seam = course === 0 ? x === 0 : x === 4;
+        if (y === 3 || y === 7 || seam) return mortar;
+        const brick = course === 0 ? 0 : x < 4 ? 1 : 2;
+        const tone = tones[(brick + variant * 3) % 4];
+        if (brick === chip && variant === 2 && y % 4 === 0 && x % 4 === 3) return mortar;
+        if (y % 4 === 0) return mix(tone, "#ffffff", 0.16);
+        if (y % 4 === 2) return r() < 0.3 ? mix(tone, "#000000", 0.18) : mix(tone, "#000000", 0.08);
+        return r() < 0.14 ? mix(tone, "#000000", 0.15) : tone;
       });
       break;
+    }
     case CONCRETE:
     case WINDOW:
       all((x, y) => plate(x, y, r() < 0.1 ? "#7b8191" : "#8a90a0", "#a3a9b8", "#6e7484"));
-      if (kind === WINDOW) {
-        ctx.fillStyle = "#233049";
+      if (kind === CONCRETE) {
+        // Form-tie holes, and on some panels a rust streak or a water stain running down
+        dot(2, 2, "#5e6474");
+        dot(5, 5, "#5e6474");
+        if (variant === 1) for (let y = 3; y < 7; y++) dot(5, y, y < 5 ? "#8a5a3a" : "#7a6a60");
+        if (variant === 3) for (let y = 1; y < 7; y++) if (r() < 0.7) dot(1 + (y > 4 ? 1 : 0), y, "#767c8c");
+      } else {
+        // A framed pane with a cross mullion and a sill; one in four lit from inside, one with its blind half down
+        ctx.fillStyle = "#4a4e5a";
+        ctx.fillRect(ox + 1, oy + 1, 6, 6);
+        const lit = variant === 3;
+        ctx.fillStyle = lit ? "#e8b860" : "#233049";
         ctx.fillRect(ox + 2, oy + 2, 4, 4);
-        dot(2, 2, "#3d5a80");
-        dot(3, 2, "#3d5a80");
-        dot(2, 3, "#3d5a80");
+        if (variant === 2) {
+          ctx.fillStyle = "#c8bca0";
+          ctx.fillRect(ox + 2, oy + 2, 4, 2);
+          dot(2, 3, "#a89c80");
+          dot(5, 3, "#a89c80");
+        }
+        if (lit) {
+          dot(2, 2, "#ffe2a0");
+          dot(3, 2, "#ffd27a");
+        } else if (variant !== 2) {
+          dot(2, 2, "#5a7aa0");
+          dot(3, 2, "#3d5a80");
+          dot(2, 3, "#3d5a80");
+          dot(5, 4, "#2e4062");
+        }
+        dot(4, 2, "#4a4e5a");
+        dot(4, 3, "#4a4e5a");
+        dot(4, 4, "#4a4e5a");
+        dot(4, 5, "#4a4e5a");
+        for (let x = 2; x < 6; x++) dot(x, 4, "#4a4e5a");
+        for (let x = 1; x < 7; x++) dot(x, 6, "#c3c8d4");
+        dot(1, 7, "#5e6474");
+        dot(6, 7, "#5e6474");
       }
       break;
     case CRATE:
       all((x, y) => {
-        if (x === 0 || y === 0 || x === 7 || y === 7) return "#6e4519";
+        if ((x === 1 || x === 6) && (y === 1 || y === 6)) return "#3a2a1a";
+        if (y === 0 || x === 0) return "#8a5a28";
+        if (x === 7 || y === 7) return "#5a3812";
         if (x === y || x === 7 - y) return "#7a4e20";
-        return r() < 0.15 ? "#c08a48" : "#b07a3a";
+        if (x === y + 1 || x === 8 - y) return "#c89a58";
+        return r() < 0.15 ? "#c08a48" : (x + variant) % 3 === 0 ? "#a87234" : "#b07a3a";
       });
       break;
     case SANDBAG:
@@ -336,18 +408,30 @@ function paintBlock(ctx: CanvasRenderingContext2D, kind: number, variant: number
         return r() < 0.1 ? "#b8a26c" : "#c4ae78";
       });
       break;
-    case WOOD:
-      all((_, y) => {
+    case WOOD: {
+      // Planks with grain running along them, a knot here and there, nail heads at the butt joints
+      const knot = 1 + Math.floor(r() * 5);
+      const butt = (variant * 3 + 2) % 8;
+      all((x, y) => {
         if (y === 0) return "#a06a35";
         if (y === 3 || y === 6) return "#6a421c";
+        if (x === butt) return y === 1 || y === 4 ? "#3a2410" : "#74491f";
+        if (variant % 2 === 0 && y === 4 && (x === knot || x === knot + 1)) return "#5a3816";
+        if ((x + y * 3 + variant) % 7 === 0) return "#7a4e24";
+        if (y === 1 || y === 4 || y === 7) return r() < 0.3 ? "#9a6632" : "#94602e";
         return r() < 0.06 ? "#5a3816" : "#8b5a2b";
       });
       break;
+    }
     case STEEL:
       all((x, y) => {
+        // Rivets where the bracing meets the flanges
+        if ((x === 1 || x === 6) && (y === 1 || y === 6)) return "#a8b2c8";
         if (x === 0) return "#7d89a3";
         if (x === 7) return "#4a5468";
-        if (x === y || x === 7 - y || y === 0) return "#5d6880";
+        if (y === 0) return "#6d7890";
+        if (x === y || x === 7 - y) return "#5d6880";
+        if (x === y + 1 || x === 8 - y) return "#3e4658";
         return null;
       });
       break;
@@ -414,10 +498,15 @@ function paintBlock(ctx: CanvasRenderingContext2D, kind: number, variant: number
       });
       break;
     case SAND:
-      all((_, y) => {
+      all((x, y) => {
         const n = r();
+        // Wind ripples along the top, a shell or pebble fleck in the drift
         if (y === 0) return n < 0.4 ? "#f4dca0" : "#e8c888";
-        if (y < 3) return n < 0.3 ? "#d8b070" : "#e0c080";
+        if (y < 3) {
+          if ((x + y * 3 + variant * 2) % 6 === 0) return "#c89a60";
+          if ((x + y * 3 + variant * 2) % 6 === 1) return "#f0d498";
+          return n < 0.3 ? "#d8b070" : n < 0.33 ? "#f8ecd0" : "#e0c080";
+        }
         return sandstone(0, y);
       });
       break;
@@ -425,11 +514,14 @@ function paintBlock(ctx: CanvasRenderingContext2D, kind: number, variant: number
       all(sandstone);
       break;
     case SNOW:
-      all((_, y) => {
+      all((x, y) => {
         const n = r();
-        if (y < 2) return n < 0.3 ? "#ffffff" : "#eef2f8";
-        if (y === 2) return n < 0.5 ? "#d0dcec" : "#eef2f8";
-        if (y === 3 && n < 0.5) return "#b8c6d8";
+        // Sparkles on the crust, a cold blue shadow under the drift, then the rock under the snow
+        if (y === 0) return (x * 5 + variant * 3) % 11 === 0 ? "#ffffff" : n < 0.3 ? "#ffffff" : "#f2f6fc";
+        if (y === 1) return n < 0.25 ? "#e4ecf8" : "#eef2f8";
+        if (y === 2) return n < 0.5 ? "#c8d6ec" : "#dfe8f4";
+        if (y === 3) return n < 0.5 ? "#a8b8d4" : (x + variant) % 3 === 0 ? "#eef2f8" : "#6d7184";
+        if (y === 4 && (x + variant) % 4 === 0) return "#b8c6d8";
         return speckle("#6d7184", "#5a5e70", "#81869a")();
       });
       break;
@@ -466,8 +558,10 @@ function paintBlock(ctx: CanvasRenderingContext2D, kind: number, variant: number
       });
       break;
     case MUD:
-      all((_, y) => {
+      all((x, y) => {
         const n = r();
+        // A wet sheen catching the light on the top
+        if (y === 0 && (x + variant * 2) % 5 === 0) return "#8a7a58";
         if (y === 0) return n < 0.4 ? "#6a5a3a" : "#5a4a2e";
         if (y === 1 && n < 0.3) return "#3a5a3a";
         return n < 0.2 ? "#3a2e1c" : n < 0.3 ? "#5a4a30" : "#4a3a24";
@@ -555,26 +649,25 @@ function paintBlock(ctx: CanvasRenderingContext2D, kind: number, variant: number
       );
       break;
     case PLASTER:
-      all(speckle("#e0d4b8", "#c8bca0", "#f0e8d0", 0.08, 0.08));
+    case STUCCO: {
+      // Rendered walls: speckled, with a hairline crack on one variant and a damp stain on another
+      const [base, dk, lt] = kind === PLASTER ? ["#e0d4b8", "#c8bca0", "#f0e8d0"] : ["#e8a8a0", "#d09088", "#f8c0b8"];
+      all(speckle(base, dk, lt, 0.08, 0.08));
+      if (variant === 1) {
+        const cx = 2 + Math.floor(r() * 4);
+        for (let y = 0; y < 6; y++) dot(cx + (y >> 1) - (y > 3 ? 2 : 0), y, mix(dk, "#000000", 0.25));
+      }
+      if (variant === 3) for (let y = 5; y < 8; y++) for (let x = 1; x < 7; x++) if (r() < 0.55) dot(x, y, dk);
       break;
+    }
     case SIDING: {
       // Painted weatherboard, a different colour per variant
       const tone = ["#5a8ab0", "#c8a050", "#6aa070", "#c86a5a"][variant];
       all((_, y) => (y % 3 === 2 ? mix(tone, "#000000", 0.3) : y % 3 === 0 ? mix(tone, "#ffffff", 0.2) : tone));
       break;
     }
-    case STUCCO:
-      all(speckle("#e8a8a0", "#d09088", "#f8c0b8", 0.1, 0.08));
-      break;
     case TILES:
       all((x, y) => (x === 3 || x === 7 || y === 3 || y === 7 ? "#b8c4c8" : "#e8eef0"));
-      break;
-    case DARKBRICK:
-      all((x, y) => {
-        const seam = y < 4 ? x === 0 : x === 4;
-        if (y === 3 || y === 7 || seam) return "#2a1a1a";
-        return r() < 0.2 ? "#4a2a2a" : "#5a3a3a";
-      });
       break;
     case ASPHALT:
       // Road; the top row carries the lane markings
@@ -1739,6 +1832,12 @@ export function makeBackdrop(kind: Backdrop): BackdropArt {
       rubble(fr, 480, 40, "#050408", 12);
     }
   }
+  // Ridgelines catching the light, depth falling away down each slope, a little texture
+  if (peaks) backdropDetail(peaks, 0.6);
+  backdropDetail(far, 0.8);
+  backdropDetail(mid, 1);
+  backdropDetail(near, 1);
+  backdropDetail(front, 1);
   return { peaks, far, mid, near, front, top };
 }
 
@@ -1756,10 +1855,11 @@ const HEADS = [
   ["....HHHH", "...HHhHHH", "...HHMMMM", "...HMMVVM", "...HMMMMF", "....HHH"], // P6 hood and gas mask
   ["....HHHH", "...HHHHHHR", "...hVVVVh", "....SSSES", "....SSSSs", ".....sS"], // P7 bandana and goggles
   ["....SSSS", "...SSSSSS", "...dSSSSSd", "...dSSSES", "....YYYYs", ".....YY"], // P8 headset and beard
-  ["....HHHH", "...HhHHHH", "...HHHHHHH", "....FFFRF", "....FfFFF", ".....FF"], // enemy: gas mask, red eye
+  ["....HHHH", "...HhHHHH", "...nHHHHHn", "....FFFRF", "....FfFFF", ".....FF"], // enemy: gas mask, red eye
   ["...HHHHH", "..HHhHHHHH", "..HHHHHHHHH", "...HHFFRF", "...HHFFFF", "....HHH"], // enemy sniper: ghillie hood
 ];
-const TORSO = ["...TCCCT", "..cTCCCTC", "..cTCCCTC", "..cTTTTTc", "...BBPBB", "...LLLLL"];
+/** Torso rows 6–11: collar, a webbing strap across the chest, pouches on the vest, the belt and its buckle. */
+const TORSO = ["...TnnCT", "..cTuCCTC", "..cTCuCTC", "..cpTpTTc", "...BBPBB", "...LlLLL"];
 /** Weapons drawn over the torso, rows 6–9. */
 const GUNS = [
   ["", ".......SWWWWWW", ".......SWwW", ".........W"], // rifle
@@ -1782,8 +1882,8 @@ const GUNS = [
 ];
 /** Legs, rows 12–17: idle, four running frames, jumping. */
 const LEGS = [
-  ["...LLLLL", "...LLl.LL", "...LL..LL", "...LL..LL", "...KK..KK", "..KKKk.KKKk"],
-  ["...LLLLL", "..LLL..LL", "..LL....LL", ".LL......LL", ".KK.......KK", "KKk.......KKk"],
+  ["...LLLLL", "...pLl.Lp", "...LL..LL", "...lL..lL", "...KK..KK", "..KKKk.KKKk"],
+  ["...LLLLL", "..pLL..Lp", "..LL....LL", ".LL......LL", ".KK.......KK", "KKk.......KKk"],
   ["...LLLLL", "...LLLLL", "....LLLl", "....LL.LL", "....KK..KK", "...KKKk"],
   ["...LLLLL", "...LL.LLL", "..LL...LL", "..LL....LL", "..KKk....KK", ".KKk.....KKk"],
   ["...LLLLL", "...LLLLL", "...lLLL", "...LL.LL", "..KK...KK", "........KKKk"],
@@ -1795,8 +1895,15 @@ const SKIN = ["#f2c29b", "#c68a5a", "#e0a878", "#8d5a3b", "#f0b890", "#b07a50", 
 
 type Pal = Record<string, string>;
 
-/** Paint a character map, rows of palette letters, with a 1 px ink outline, facing right or left. */
-function paintMap(rows: string[], pal: Pal, flip: boolean) {
+/** Palette letters that glow or must read exactly (eyes, visors, lenses, sparks): never shaded. */
+const UNSHADED = new Set(["E", "R", "V", "v", "X", "G", "Z"]);
+
+/**
+ * Paint a character map, rows of palette letters, with a 1 px ink outline, facing right or left. With `shade` it's
+ * lit from above and in front: top edges catch the light, undersides and the back fall into shadow, and the outline
+ * takes on a dark tone of what it borders instead of flat ink, so small figures read as rounded rather than flat.
+ */
+function paintMap(rows: string[], pal: Pal, flip: boolean, shade = false) {
   const h = rows.length;
   const w = Math.max(...rows.map((r) => r.length));
   const grid = rows.map((r) => r.padEnd(w, "."));
@@ -1806,14 +1913,39 @@ function paintMap(rows: string[], pal: Pal, flip: boolean) {
     const ch = grid[y][flip ? w - 1 - x : x];
     return ch !== "." && !!pal[ch];
   };
-  ctx.fillStyle = INK;
+  const ch = (x: number, y: number) => grid[y][flip ? w - 1 - x : x];
   for (let y = -1; y <= h; y++)
-    for (let x = -1; x <= w; x++)
-      if (!at(x, y) && (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1))) ctx.fillRect(x + 1, y + 1, 1, 1);
+    for (let x = -1; x <= w; x++) {
+      if (at(x, y)) continue;
+      // The neighbour it outlines: below first (the ground side), then the sides, then above
+      const n: [number, number] | null = at(x, y + 1)
+        ? [x, y + 1]
+        : at(x - 1, y)
+          ? [x - 1, y]
+          : at(x + 1, y)
+            ? [x + 1, y]
+            : at(x, y - 1)
+              ? [x, y - 1]
+              : null;
+      if (!n) continue;
+      ctx.fillStyle = shade ? mix(pal[ch(n[0], n[1])], INK, 0.78) : INK;
+      ctx.fillRect(x + 1, y + 1, 1, 1);
+    }
+  // The back is the side away from where it faces
+  const back = flip ? 1 : -1;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       if (!at(x, y)) continue;
-      ctx.fillStyle = pal[grid[y][flip ? w - 1 - x : x]];
+      const k = ch(x, y);
+      let color = pal[k];
+      if (shade && !UNSHADED.has(k)) {
+        // Warm sunlit tops, cool shadowed undersides: hue-shifted, not just lighter and darker
+        if (!at(x, y - 1)) color = mix(color, "#fff0c8", 0.24);
+        else if (!at(x, y + 1)) color = mix(color, "#1a1838", 0.26);
+        else if (!at(x + back, y)) color = mix(color, "#1a1838", 0.15);
+        else if (!at(x - back, y)) color = mix(color, "#fff0c8", 0.09);
+      }
+      ctx.fillStyle = color;
       ctx.fillRect(x + 1, y + 1, 1, 1);
     }
   return cv;
@@ -1858,6 +1990,10 @@ function playerPalette(id: number, color: string): Pal {
     w: "#5d6578",
     X: "#c77dff",
     O: "#4a4e5a",
+    // Collar, webbing and pouches
+    n: mix(color, "#000000", 0.45),
+    u: mix(color, "#14121a", 0.62),
+    p: mix(color, "#3a3424", 0.6),
   };
 }
 
@@ -1866,7 +2002,7 @@ export function playerSprite(id: number, color: string, frame = 0, flip = false,
   const pal = playerPalette(id, color);
   // The flamethrower's back tank is red
   if (weapon === 5) pal.Y = "#c8302a";
-  return paintMap(bodyMap(HEADS[id], GUNS[weapon], LEGS[frame]), pal, flip);
+  return paintMap(bodyMap(HEADS[id], GUNS[weapon], LEGS[frame]), pal, flip, true);
 }
 
 /** Enemy uniforms per theme. */
@@ -1905,10 +2041,10 @@ const HEAVY = (legs: number) => [
   "......FFFFRF",
   "......FfFFFF",
   "...TTTTTTTTTT",
-  "..TTCCCCCCCTT",
-  "..TCCCCCCCCCTWWW",
-  "..TCCCCCCCCSWwww",
-  "..TCCCCCCCCSWWWW",
+  "..TTCuCCCCuTT",
+  "..TCCCuCCuCCTWWW",
+  "..TpCCCuuCCSWwww",
+  "..TppCCCCppSWWWW",
   "..TTTTTTTTTTWWW",
   "...BBBPPBBB",
   "...LLLLLLLL",
@@ -1957,7 +2093,7 @@ const DOG = [
     "...........dd",
     "..........dDDd",
     "d.........DDEDN",
-    ".dDdddddddDDD",
+    ".dDdddddddcDD",
     "..DDDDDDDDDD",
     "..DD.....DD",
     ".D..D...D..D",
@@ -1967,7 +2103,7 @@ const DOG = [
     "...........dd",
     "..........dDDd",
     ".d........DDEDN",
-    "ddDdddddddDDD",
+    "ddDdddddddcDD",
     "..DDDDDDDDDD",
     "...DD...DD",
     "...DD...DD",
@@ -2032,16 +2168,23 @@ export function makeTroops(look: Backdrop) {
     D: "#c8302a",
     V: "#5ff0e0",
     v: "#e6fffc",
+    // The helmet band, collar, webbing and pouches
+    n: mix(p.helmet, "#000000", 0.45),
+    u: mix(p.uniform, "#000000", 0.5),
+    p: mix(p.uniform, "#3a3424", 0.5),
   };
   const exoPal: Pal = { ...pal, C: "#6a7080", c: "#4a5060", T: "#3a3f4f", L: "#5d6578", l: "#3a3f4f" };
-  const both = (rows: string[], palette = pal) => [paintMap(rows, palette, false), paintMap(rows, palette, true)];
+  const both = (rows: string[], palette = pal) => [
+    paintMap(rows, palette, false, true),
+    paintMap(rows, palette, true, true),
+  ];
   const gun = (i: number) => GUNS[i];
   const turretPal: Pal = { T: "#6a7080", t: "#8a90a0", B: "#4a4f5f", b: "#ff3b3b", G: "#2e3240" };
   const bug: Pal =
     look === "volcano"
       ? { A: "#8a2a14", a: "#c84a24", d: "#3a0a06", E: "#ffe27a" }
       : { A: "#4a2a6a", a: "#8a5aaa", d: "#1e0e2e", E: "#8aff6a" };
-  const dogPal: Pal = { D: "#8a6a40", d: "#3a2a1c", E: "#e8d8b0", N: "#1a1418" };
+  const dogPal: Pal = { D: "#8a6a40", d: "#3a2a1c", E: "#e8d8b0", N: "#1a1418", c: "#c8302a" };
   return {
     mook: LEGS.map((legs) => both(bodyMap(HEADS[8], gun(0), legs))),
     rocket: LEGS.map((legs) => both(bodyMap(HEADS[8], gun(3), legs))),
@@ -2071,7 +2214,8 @@ export function makeProps() {
   const barrel = paintMap(
     [".RRRR.", "RrrrrR", "RRRRRR", "WWWWWW", "RRKRRR", "RRRRRR", "RRRRRR", ".RRRR."],
     { R: "#c8302a", r: "#e8584a", W: "#e8e0d0", K: "#1a1a1a" },
-    false
+    false,
+    true
   );
   const fuel = paintMap(
     [
@@ -2088,43 +2232,51 @@ export function makeProps() {
       "..GG......GG..",
     ],
     { Y: "#e8b830", y: "#ffd860", K: "#1a1a1a", G: "#3a3f4f" },
-    false
+    false,
+    true
   );
   const ammo = paintMap(
     ["GGGGGGGG", "GgggggGG", "GYYYYYYG", "GGGGGGGG", "GGgGGgGG", "GGGGGGGG"],
     { G: "#4a5a30", g: "#6a7a48", Y: "#ffcc33" },
-    false
+    false,
+    true
   );
   const egg = paintMap(
     ["...EEE..", "..EeeEE.", ".EeEEEEE", ".EEEEGEE", "EEEEEEEEE", "EEEGEEEEE", "EEEEEEEGE", ".EEEEEEE.", "..dddddd."],
     { E: "#7a3a8a", e: "#b87ad0", G: "#8aff6a", d: "#3a1a4a" },
-    false
+    false,
+    true
   );
   const propane = paintMap(
     ["..KK..", ".SSSS.", "SsSSSS", "SsSRSS", "SsRRRS", "SsSRSS", "SsSSSS", "SsSSSS", "SsSSSS", ".SSSS.", ".K..K."],
     { S: "#d8dce4", s: "#ffffff", R: "#c8302a", K: "#3a3f4f" },
-    false
+    false,
+    true
   );
   const canister = paintMap(
     ["..KKK.", ".RRRRK", "RrRRRR", "RRrRRR", "RRRrRR", "RRRRRR"],
     { R: "#c8302a", r: "#e8584a", K: "#3a3f4f" },
-    false
+    false,
+    true
   );
   const cylinder = paintMap(
     ["..K.", ".KK.", ".GG.", "GgGG", "GgGG", "GgGG", "GgGG", "WWWW", "GgGG", "GgGG", "GgGG", ".GG."],
     { G: "#3a7a4a", g: "#6aba7a", K: "#3a3f4f", W: "#e8e4dc" },
-    false
+    false,
+    true
   );
-  const mine = paintMap(["..KK..", ".MMMMM", "MMMMMMM"], { M: "#4a5030", K: "#3a3f4f" }, false);
+  const mine = paintMap(["..KK..", ".MMMMM", "MMMMMMM"], { M: "#4a5030", K: "#3a3f4f" }, false, true);
   const crate = paintMap(
     ["WWWWWWWWWW", "WwwwwwwwwW", "WwYYYYYYwW", "WwYKKKKYwW", "WwYYYYYYwW", "WwwwwwwwwW", "WWWWWWWWWW"],
     { W: "#5a6a3a", w: "#7a8a4a", Y: "#ffcc33", K: "#1e1e24" },
-    false
+    false,
+    true
   );
   const tnt = paintMap(
     ["WWWWWWW", "WRRRRRW", "WRYYYRW", "WRYRYRW", "WRYYYRW", "WRRRRRW", "WWWWWWW", "WRRRRRW"],
     { W: "#8a5a2b", R: "#c8302a", Y: "#ffcc33" },
-    false
+    false,
+    true
   );
   return { barrel, fuel, ammo, egg, propane, canister, cylinder, mine, crate, tnt };
 }
@@ -2783,6 +2935,7 @@ export function makeAssets(): (id: AssetId) => AssetArt {
     const [img, ic] = makeCanvas(w + 2, h + 2);
     ic.drawImage(sil, 0, 0);
     ic.drawImage(src, 1, 1);
+    addDetail(ic, w + 2, h + 2);
     const mirror = (from: HTMLCanvasElement) => {
       const [m, mc] = makeCanvas(w + 2, h + 2);
       mc.translate(w + 2, 0);

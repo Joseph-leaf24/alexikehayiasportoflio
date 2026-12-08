@@ -87,6 +87,11 @@ export function registerShapeArt(content: Content, id: string, shape: ShapeSpec)
   if (!content.art.has(id)) content.art.register(id, { paint: () => paintShape(shape) });
 }
 
+/** A machine drawn by hand (`paintShape`) with the detail pass over it: rim light, rivets, weathering, glints. */
+export function registerDetailedArt(content: Content, id: string, shape: ShapeSpec): void {
+  registerShapeArt(content, id, { ...shape, detail: true });
+}
+
 /** Every troop kind in a theme's uniform; a look already registered is left as it is. */
 export function registerTroopArt(content: Content, look: Backdrop): void {
   for (const kind of TROOP_KINDS) {

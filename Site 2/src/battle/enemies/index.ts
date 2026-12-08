@@ -319,6 +319,7 @@ export function install(game: BattleGame): void {
   const placers: Record<string, (x: number, y: number) => void> = {
     battleship: (x, y) => void placeShip(game, "regime.battleship", x, y),
     carrier: (x, y) => void placeShip(game, "regime.carrier", x, y),
+    submarine: (x, y) => void placeShip(game, "regime.submarine", x, y),
     train: (x) => void spawnTrain(game, x),
   };
   for (const kind of GUN_KINDS)

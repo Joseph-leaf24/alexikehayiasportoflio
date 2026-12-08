@@ -54,6 +54,8 @@ export type SetPiece =
   | "railyard"
   | "factory"
   | "boulevard"
+  | "junction"
+  | "airport"
   | "park"
   | "citybridge"
   | "waterplant"

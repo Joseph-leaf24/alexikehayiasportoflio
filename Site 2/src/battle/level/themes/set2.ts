@@ -152,6 +152,8 @@ export const SET2: Record<string, Theme> = {
     decor: "rubble",
     features: {
       boulevard: 9,
+      junction: 4,
+      airport: 1.5,
       park: 3,
       citybridge: 2.5,
       waterplant: 1.5,
@@ -438,6 +440,8 @@ export const SET2: Record<string, Theme> = {
     skyline: M.CONCRETE,
     features: {
       boulevard: 2,
+      junction: 2,
+      airport: 1.5,
       park: 1,
       station: 1,
       metro: 2.5,

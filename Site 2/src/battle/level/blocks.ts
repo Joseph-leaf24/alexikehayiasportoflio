@@ -207,7 +207,16 @@ export interface Spawn {
     /** `extra`: the road's ends in world px, the traffic light count, each light's x, then each bus stop's x */
     | "road"
     /** Like road, but an expressway with faster traffic and no lights or stops */
-    | "motorway";
+    | "motorway"
+    /** `extra`: the runway's two ends in world px; airliners land on it and take off from it */
+    | "runway"
+    /** A mine shaft's cage, at the bottom; `extra`: the top of its ride, world px */
+    | "minelift"
+    /** `extra`: a gallery's rail ends in world px, its ore (0 coal, 1 gold), and how many carts run on it */
+    | "minerail"
+    /** `extra`: the belt's ends in world px and its ore */
+    | "conveyor"
+    | "stampmill";
   x: number;
   y: number;
   extra?: number[];
@@ -338,6 +347,12 @@ type Prop =
   | { kind: "antenna"; x: number; y: number; h: number }
   | { kind: "lamp"; x: number; y: number }
   | { kind: "wire"; x: number; y: number; w: number }
+  /** A string of festoon bulbs sagging from (x, y) for w px; lit at night. */
+  | { kind: "lights"; x: number; y: number; w: number }
+  /** A floodlight mast standing at (x, y), its lamp head angled down on the ground below. */
+  | { kind: "floodlight"; x: number; y: number }
+  /** A lantern on a hook post, its flame flickering. */
+  | { kind: "lantern"; x: number; y: number }
   /** Falling water from x, y, `w` px wide and `h` px tall */
   | { kind: "waterfall"; x: number; y: number; w: number; h: number }
   | { kind: "tent"; x: number; y: number }
@@ -1419,6 +1434,29 @@ function feature(L: Level, out: Spawn[]) {
       if (r() < 0.5) put(L, c + 1, g - 1, CRATE);
     }
   };
+  /**
+   * A guard tower 4 columns wide from column c on ground row g: a timber platform on legs behind sandbags, a ladder,
+   * a tin roof on posts with a lamp under it, a guard (often a sniper), and at night a searchlight sweeping the ground;
+   * now and then an alarm light. Its height in rows.
+   */
+  const watchtower = (c: number, g: number): number => {
+    const ht = 6 + int(r, 4);
+    fill(L, c, g - ht, 4, 1, WOOD);
+    put(L, c, g - ht - 1, SANDBAG);
+    put(L, c + 3, g - ht - 1, SANDBAG);
+    L.props.push({ kind: "legs", x: c * TILE, y: (g - ht + 1) * TILE, w: 4 * TILE, h: (ht - 1) * TILE });
+    climb(c + 1, g - ht, g);
+    fill(L, c - 1, g - ht - 5, 6, 1, TIN);
+    L.props.push(
+      { kind: "support", x: c * TILE + 1, y: (g - ht - 4) * TILE, h: 4 * TILE },
+      { kind: "support", x: (c + 4) * TILE - 1, y: (g - ht - 4) * TILE, h: 4 * TILE },
+      { kind: "lamp", x: (c + 2) * TILE - 1, y: (g - ht - 4) * TILE }
+    );
+    spawn(r() < 0.5 ? "sniper" : troop(), c + 2, g - ht);
+    if (night) L.props.push({ kind: "searchlight", x: (c + 4) * TILE - 2, y: (g - ht) * TILE - 3 });
+    if (night || r() < 0.3) L.props.push({ kind: "alarm", x: c * TILE + 2, y: (g - ht - 5) * TILE });
+    return ht;
+  };
   const hut = (x0: number, g: number, build: number) => {
     fill(L, x0 + 1, g - 4, 6, 4, AIR, build);
     fill(L, x0, g - 4, 1, 2, build);
@@ -1426,15 +1464,53 @@ function feature(L: Level, out: Spawn[]) {
     fill(L, x0, g - 5, 8, 1, build);
   };
 
-  /** `ow` columns of open sea from `from`, down to a rolling sandy seabed, with ships on it. */
-  const sea = (from: number, ow: number) => {
+  /** What the shore is made of: shingle where it's frozen, black sand on volcanic coasts, else sand. */
+  const shoreKind = (() => {
+    const k = groundKind(t);
+    return k === "frozen" ? GRAVEL : k === "volcanic" ? ASH : SAND;
+  })();
+  /** Lay `depth` rows of shore sand from row `h` down in column `c`. */
+  const sandDown = (c: number, h: number, depth: number) => {
+    for (let row = h; row < Math.min(ROWS - 2, h + depth); row++) put(L, c, row, shoreKind);
+  };
+  /**
+   * `bw` columns of dry beach from `from`, its sea on the right (`seaward` 1) or the left (-1): flat wet sand at the
+   * water's edge rising into low dunes inland, with palms on tropical coasts and driftwood props.
+   */
+  const beach = (from: number, bw: number, seaward: 1 | -1) => {
+    const g = L.h;
+    for (let c = from; c < from + bw; c++) {
+      // 0 at the water's edge, 1 at the inland end
+      const inland = seaward > 0 ? (from + bw - 1 - c) / Math.max(1, bw - 1) : (c - from) / Math.max(1, bw - 1);
+      const dune = inland > 0.45 ? Math.round(noise2(L.seed + 67, c / 3, 0) * 2 * inland) : 0;
+      column(L, c, g - dune, false, false);
+      sandDown(c, g - dune, 3 + dune);
+    }
+    if (t.decor === "palms" || t.decor === "jungle") {
+      const c = seaward > 0 ? from + 1 + int(r, 3) : from + bw - 2 - int(r, 3);
+      palm(c, L.ground[c & MASK]);
+    }
+    if (r() < 0.6) {
+      const c = from + 1 + int(r, Math.max(1, bw - 2));
+      placeAt(L, r() < 0.5 ? "anchor" : "buoy", c, L.ground[c & MASK]);
+    }
+  };
+
+  /**
+   * `ow` columns of open sea from `from`, down to a rolling sandy seabed, with ships on it. With `shore`, it starts at
+   * a beach: the seabed shelves down from the shallows instead of dropping off a cliff, and the ships keep to the deep.
+   */
+  const sea = (from: number, ow: number, shore = false) => {
     const g = L.h;
     // Seabed about 28 rows below the surface
     const bed = Math.min(ROWS - 4, g + 28);
     for (let c = from; c < from + ow; c++) {
-      const floor = Math.min(ROWS - 3, Math.max(g + 6, bed - Math.round((noise2(L.seed + 61, c / 8, 0) - 0.4) * 10)));
+      let floor = Math.min(ROWS - 3, Math.max(g + 6, bed - Math.round((noise2(L.seed + 61, c / 8, 0) - 0.4) * 10)));
+      // The shelf: ankle-deep, then wading depth, then the drop into the deep
+      if (shore) floor = Math.min(floor, g + 2 + Math.floor((c - from) * 0.8 + ((c - from) / 9) ** 2));
       column(L, c, floor);
       put(L, c, floor, SAND);
+      if (shore && floor < g + 12) sandDown(c, floor, 3);
       for (let row = g + 1; row < floor; row++) put(L, c, row, WATER, 0);
       // Coral reefs in banks
       const reef = noise2(L.seed + 63, c / 6, 0);
@@ -1448,13 +1524,49 @@ function feature(L: Level, out: Spawn[]) {
       const floor = L.ground[c & MASK];
       if (floor > g + 6) placeAt(L, r() < 0.6 ? "seaweed" : "coral", c, floor);
     }
-    // A long sea's first warship is an aircraft carrier
-    for (let c = from + 12; c < from + ow - 8; c += 40 + int(r, 30))
-      out.push({ kind: c === from + 12 && ow >= 90 ? "carrier" : "battleship", x: c * TILE, y: (g + 1) * TILE });
+    // A long sea's first warship is an aircraft carrier; off a beach they lie past the shelf
+    const deep = from + (shore ? 34 : 12);
+    for (let c = deep; c < from + ow - 8; c += 40 + int(r, 30))
+      out.push({ kind: c === deep && ow >= 90 ? "carrier" : "battleship", x: c * TILE, y: (g + 1) * TILE });
+    const near = shore ? 24 : 6;
     for (let k = 1 + int(r, 3); k > 0; k--)
-      out.push({ kind: "submarine", x: (from + 6 + int(r, ow - 12)) * TILE, y: (g + 1) * TILE });
+      out.push({ kind: "submarine", x: (from + near + int(r, Math.max(1, ow - near - 6))) * TILE, y: (g + 1) * TILE });
     for (let k = 1 + int(r, 3); k > 0; k--)
       out.push({ kind: "boat", x: (from + 6 + int(r, ow - 12)) * TILE, y: (g + 1) * TILE });
+  };
+  /**
+   * Coming ashore from open sea: the seabed rises over `rise` columns to the shallows, then a defended beach (a
+   * sandbag line, an MG nest, mines in the sand) and its lighthouse.
+   */
+  const landing = (from: number) => {
+    const g = L.h;
+    const rise = 24 + int(r, 10);
+    const f0 = Math.max(g + 6, L.ground[(from - 1) & MASK]);
+    for (let k = 0; k < rise; k++) {
+      const c = from + k;
+      const s = 1 - (k + 1) / rise;
+      // Steep from the deep, flattening into the shallows
+      const floor = Math.max(g + 2, Math.round(g + 2 + (f0 - g - 2) * s * s + noise2(L.seed + 69, c / 5, 0) - 0.5));
+      column(L, c, floor);
+      if (floor < g + 12) sandDown(c, floor, 3);
+      else put(L, c, floor, SAND);
+      for (let row = g + 1; row < floor; row++) put(L, c, row, WATER, 0);
+    }
+    const bw = 12 + int(r, 6);
+    const b0 = from + rise;
+    beach(b0, bw, -1);
+    // The defences at the top of the beach
+    const wall = b0 + bw - 4;
+    const wg = L.ground[wall & MASK];
+    fill(L, wall, wg - 2, 1, 2, SANDBAG);
+    put(L, wall + 1, wg - 1, SANDBAG);
+    if (t.enemies > 0) {
+      spawn("mg", wall + 2, L.ground[(wall + 2) & MASK]);
+      for (let k = 1 + int(r, 3); k > 0; k--) spawn("mine", b0 + 2 + int(r, Math.max(1, bw - 8)));
+      enemies(b0, bw, -1, 0.7);
+    }
+    prop("lighthousebig", b0 + bw - 2, true);
+    return rise + bw;
   };
 
   /* ---- Out at sea: more sea, or come ashore ---- */
@@ -1469,10 +1581,8 @@ function feature(L: Level, out: Spawn[]) {
       w = 60 + int(r, 100);
       sea(c0, w);
     } else {
-      // A beach with a lighthouse
-      w = 4;
-      ground(c0, w);
-      prop("lighthousebig", c0 + 1, true);
+      // A beach landing
+      w = landing(c0);
       L.openSea = false;
     }
     L.next = c0 + w;
@@ -1953,6 +2063,9 @@ function feature(L: Level, out: Spawn[]) {
       };
       road(c, 3);
       c += 3;
+      const g0 = L.h;
+      const lights: number[] = [];
+      const stops: number[] = [];
       for (let n = 1 + int(r, t.backdrop === "city" ? 3 : 2); n > 0; n--) {
         const spec = specs[int(r, specs.length)];
         if (L.h - spec.fh * spec.floors[0] < 12) break;
@@ -1961,11 +2074,23 @@ function feature(L: Level, out: Spawn[]) {
         c += bw;
         const gap = 4 + int(r, 5);
         road(c, gap);
+        if (gap >= 6 && r() < 0.5 && placeProp(L, "busstop", c + 1)) stops.push(px(c + 1) + 4);
+        else if (r() < 0.65) {
+          L.props.push({ kind: "stoplight", x: px(c + 1), y: L.h * TILE });
+          lights.push(px(c + 1));
+        }
         if (r() < 0.6) spawn("manhole", c + 1 + int(r, Math.max(1, gap - 2)));
         for (let j = 1 + int(r, 2); j > 0; j--) prop(pickAsset(r, t.backdrop), c + int(r, Math.max(1, gap - 2)));
         c += gap;
       }
       w = c - c0;
+      if (L.h === g0 && w > 16)
+        out.push({
+          kind: "road",
+          x: px(c0),
+          y: g0 * TILE,
+          extra: [c0 * TILE, (c0 + w) * TILE, lights.length, ...lights, ...stops],
+        });
       towers(c0, w);
       if (w >= 14 && r() < 0.55) underground(c0, w);
       enemies(c0, 3);
@@ -1974,9 +2099,10 @@ function feature(L: Level, out: Spawn[]) {
     case "ocean": {
       // Open sea; the next feature may carry it on (see the openSea branch above)
       const ow = 120 + int(r, 120);
-      w = ow + 4;
-      ground(c0, 4);
-      sea(c0 + 4, ow);
+      const bw = 8 + int(r, 6);
+      w = ow + bw;
+      beach(c0, bw, 1);
+      sea(c0 + bw, ow, true);
       L.openSea = true;
       break;
     }
@@ -2234,6 +2360,8 @@ function feature(L: Level, out: Spawn[]) {
       const g = L.h;
       const floor = Math.min(ROWS - 14, g + 20 + int(r, 12));
       const rock = t.deep;
+      /** What it digs: coal, or gold. */
+      const mined = r() < 0.5 ? 0 : 1;
       const gh = 6;
       /** Cut a column out from row `top` to the walkable floor; `open` shows sky at the top of a shaft. */
       const dig = (x: number, top: number, open: boolean) => {
@@ -2255,7 +2383,7 @@ function feature(L: Level, out: Spawn[]) {
       for (let k = 0; k < sw; k++) dig(s0 + k, g, true);
       climb(s0 + sw - 1, g, floor);
       placeProp(L, "headframe", s0 + 2, true);
-      placeAt(L, "minecage", s0 + 1, floor);
+      out.push({ kind: "minelift", x: px(s0 + 3), y: floor * TILE, extra: [g * TILE] });
       c += sw;
       // Main gallery with rails and timber sets
       const gw = 40 + int(r, 34);
@@ -2276,7 +2404,13 @@ function feature(L: Level, out: Spawn[]) {
           for (let dy = 0; dy < 2; dy++) if (L.fg[cell(x + dx, row + dy)]) put(L, x + dx, row + dy, ore, rock);
       }
       // Carts, mining kit and guards
-      for (let k = 0, n = 2 + int(r, 2); k < n; k++) spawn("minecart", gs + 3 + int(r, gw - 6), floor);
+      // A string of carts shuttling between the face and the shaft
+      out.push({
+        kind: "minerail",
+        x: px(gs),
+        y: floor * TILE,
+        extra: [px(gs + 1), px(gs + gw - 3), mined, 2 + int(r, 2)],
+      });
       const kit = [
         "cartcoal",
         "orepile",
@@ -2316,11 +2450,18 @@ function feature(L: Level, out: Spawn[]) {
       for (let k = 0; k < ew; k++) dig(c + k, g, true);
       climb(c + ew - 1, g, floor);
       placeProp(L, "headframe", c + 2, true);
+      out.push({ kind: "minelift", x: px(c + 3), y: floor * TILE, extra: [g * TILE] });
       c += ew;
-      // Solid ground beside the exit, so the climb has no holes in it
-      for (let x = c; x < c + 5; x++) column(L, x, g, true);
-      prop("orebin", c + 1);
-      c += 5;
+      // The pithead, on solid ground beside the exit (so the climb has no holes in it): a conveyor carrying the ore
+      // up into the bin, a stamp mill crushing it at a gold mine or a coal heap at a colliery, and lights
+      for (let x = c; x < c + 16; x++) column(L, x, g, true);
+      out.push({ kind: "conveyor", x: px(c), y: g * TILE, extra: [(c - 4) * TILE, (c + 3) * TILE, mined] });
+      prop("orebin", c + 2);
+      if (mined === 1) out.push({ kind: "stampmill", x: px(c + 9), y: g * TILE });
+      else prop("orepile", c + 8);
+      L.props.push({ kind: "lantern", x: (c + 6) * TILE, y: g * TILE });
+      L.props.push({ kind: "floodlight", x: px(c + 13), y: g * TILE });
+      c += 16;
       w = c - c0;
       L.h = g;
       break;
@@ -2415,6 +2556,71 @@ function feature(L: Level, out: Spawn[]) {
       });
       enemies(c0, w, -1, 0.6);
       if (t.enemies > 0 && r() < 0.5) spawn(r() < 0.5 ? "apc" : "armoredcar", c0 + w - 8);
+      break;
+    }
+    case "junction": {
+      // A crossroads: zebra crossings between traffic lights, a filling station, a row of parked cars, a bus stop,
+      // streetlights, and traffic both ways
+      w = 50 + int(r, 22);
+      ground(c0, w);
+      const g = L.h;
+      for (let c = c0; c < c0 + w; c++) put(L, c, g, ASPHALT, t.fill);
+      const lights: number[] = [];
+      const stops: number[] = [];
+      for (const zc of [c0 + 6, c0 + w - 10]) {
+        for (let k = 0; k < 4; k++) put(L, zc + k, g, k % 2 === 0 ? PAVEMENT : ASPHALT, t.fill);
+        for (const lc of [zc - 1, zc + 4]) {
+          L.props.push({ kind: "stoplight", x: px(lc), y: g * TILE });
+          lights.push(px(lc));
+        }
+      }
+      let c = c0 + 12;
+      const gas = SPEC_BY_KEY.get("gasstation");
+      if (gas && g - gas.fh * gas.floors[0] > 12 && c + gas.width[1] + 14 < c0 + w)
+        c += building(L, c, gas, out, troop) + 1;
+      // The car park
+      for (let k = c + 1; k < c0 + w - 14; k += 5 + int(r, 3))
+        prop((["sedan", "sedanblue", "hatchback", "taxi", "van", "pickup"] as const)[int(r, 6)], k);
+      if (placeProp(L, "busstop", c0 + w - 13)) stops.push(px(c0 + w - 13) + 4);
+      for (let k = c0 + 2; k < c0 + w; k += 8) L.props.push({ kind: "streetlight", x: px(k), y: g * TILE });
+      out.push({
+        kind: "road",
+        x: px(c0),
+        y: g * TILE,
+        extra: [c0 * TILE, (c0 + w) * TILE, lights.length, ...lights, ...stops],
+      });
+      enemies(c0, w, -1, 0.6);
+      break;
+    }
+    case "airport": {
+      // A civil airport: the terminal and control tower on the apron, parked jets and a helicopter, then a long
+      // marked runway with its lights, where airliners land, taxi to a stand and take off again
+      w = 120 + int(r, 30);
+      ground(c0, w);
+      const g = L.h;
+      for (let c = c0; c < c0 + w; c++) put(L, c, g, CONCRETE, t.fill);
+      let c = c0 + 1;
+      for (const key of ["airportterminal", "controltower"]) {
+        const spec = SPEC_BY_KEY.get(key);
+        if (spec && g - spec.fh * spec.floors[0] > 12) c += building(L, c, spec, out, troop) + 1;
+      }
+      prop("parkedjet", c + 2);
+      prop(r() < 0.5 ? "parkedheli" : "parkedjet", c + 13);
+      prop(r() < 0.5 ? "van" : "deliverytruck", c + 10);
+      L.props.push({ kind: "floodlight", x: px(c + 9), y: g * TILE });
+      const r0 = c + 24;
+      // The runway is at least 70 columns long: the airport takes in more ground if the buildings ran wide
+      if (r0 - c0 + 70 > w) {
+        ground(c0 + w, r0 - c0 + 70 - w);
+        w = r0 - c0 + 70;
+      }
+      for (let k = r0; k < c0 + w; k++) put(L, k, g, (k - r0) % 8 < 3 ? PAVEMENT : ASPHALT, t.fill);
+      for (let k = r0 + 1; k < c0 + w - 1; k += 5) prop("runwaylight", k);
+      prop("windsock", c0 + w - 5);
+      prop("cargoplane", r0 + 12 + int(r, 20), true);
+      out.push({ kind: "runway", x: px(r0), y: g * TILE, extra: [r0 * TILE, (c0 + w) * TILE] });
+      spawn(r() < 0.5 ? "flakgun" : "samsite", c0 + w - 12);
+      enemies(c0, w, -1, 0.7);
       break;
     }
     case "park": {
@@ -2700,24 +2906,16 @@ function feature(L: Level, out: Spawn[]) {
       break;
     }
     case "tower": {
-      w = 7;
+      // A guard tower over a wired checkpoint: a floodlight, a lantern and a sandbag nest at its foot
+      w = 10;
       ground(c0, w);
       const g = L.h;
-      const ht = 6 + int(r, 4);
-      fill(L, c0 + 2, g - ht, 4, 1, WOOD);
-      put(L, c0 + 2, g - ht - 1, SANDBAG);
-      L.props.push({ kind: "legs", x: (c0 + 2) * TILE, y: (g - ht + 1) * TILE, w: 4 * TILE, h: (ht - 1) * TILE });
-      climb(c0 + 3, g - ht, g);
-      if (r() < 0.5) {
-        // A tin roof on posts
-        fill(L, c0 + 1, g - ht - 5, 6, 1, TIN);
-        L.props.push(
-          { kind: "support", x: (c0 + 2) * TILE + 1, y: (g - ht - 4) * TILE, h: 4 * TILE },
-          { kind: "support", x: (c0 + 6) * TILE - 1, y: (g - ht - 4) * TILE, h: 4 * TILE }
-        );
-      }
-      spawn(r() < 0.5 ? "sniper" : troop(), c0 + 4, g - ht);
-      if (night) L.props.push({ kind: "searchlight", x: (c0 + 6) * TILE - 2, y: (g - ht) * TILE - 3 });
+      watchtower(c0 + 3, g);
+      L.props.push({ kind: "wire", x: px(c0) - 4, y: g * TILE, w: 2 * TILE });
+      L.props.push({ kind: "floodlight", x: px(c0 + 1), y: g * TILE });
+      L.props.push({ kind: "lantern", x: (c0 + 8) * TILE, y: g * TILE });
+      put(L, c0 + 8, g - 1, SANDBAG);
+      put(L, c0 + 9, g - 1, SANDBAG);
       enemies(c0, w);
       break;
     }
@@ -2966,21 +3164,35 @@ function feature(L: Level, out: Spawn[]) {
       break;
     }
     case "camp": {
-      // Enemy camp round a campfire
-      w = 16;
+      // A fortified camp round a campfire: wire and sandbags at the edges, a guard tower at the gate, tents lit from
+      // inside, festoon lights strung between lantern posts, a floodlight, a generator and a radio mast
+      w = 30;
       ground(c0, w);
       const g = L.h;
-      L.props.push({ kind: "tent", x: px(c0 + 3), y: g * TILE });
-      if (r() < 0.6) L.props.push({ kind: "tent", x: px(c0 + 13), y: g * TILE });
-      L.props.push({ kind: "fire", x: px(c0 + 8), y: g * TILE });
-      L.props.push({ kind: "flag", x: (c0 + 5) * TILE, y: g * TILE });
-      put(L, c0 + 6, g - 1, CRATE);
-      if (r() < 0.6) prop(r() < 0.5 ? "cage" : "camonet", c0 + 9);
-      scatter(c0 + 1, w - 2, 2);
-      spawn("ammo", c0 + 10);
-      if (r() < 0.6) spawn("barrel", c0 + 11);
-      enemies(c0 + 1, w - 2, -1, 1.4);
-      if (t.troops.dog) spawn("dog", c0 + 9);
+      const gy = g * TILE;
+      L.props.push({ kind: "wire", x: c0 * TILE, y: gy, w: 3 * TILE });
+      fill(L, c0 + 3, g - 2, 1, 2, SANDBAG);
+      watchtower(c0 + 5, g);
+      L.props.push({ kind: "flag", x: (c0 + 10) * TILE, y: gy });
+      L.props.push({ kind: "lantern", x: (c0 + 11) * TILE, y: gy });
+      L.props.push({ kind: "tent", x: px(c0 + 14), y: gy });
+      L.props.push({ kind: "fire", x: px(c0 + 18), y: gy });
+      L.props.push({ kind: "tent", x: px(c0 + 22), y: gy });
+      L.props.push({ kind: "lantern", x: (c0 + 25) * TILE, y: gy });
+      // The festoon string hangs from hook to hook over the fire
+      L.props.push({ kind: "lights", x: (c0 + 11) * TILE + 3, y: gy - 15, w: 14 * TILE });
+      put(L, c0 + 16, g - 1, CRATE);
+      if (r() < 0.5) put(L, c0 + 16, g - 2, CRATE);
+      prop("generator", c0 + 26);
+      L.props.push({ kind: "antenna", x: (c0 + 27) * TILE + 4, y: gy, h: 26 + int(r, 14) });
+      L.props.push({ kind: "floodlight", x: px(c0 + 28), y: gy });
+      fill(L, c0 + w - 1, g - 2, 1, 2, SANDBAG);
+      if (r() < 0.6) prop(r() < 0.5 ? "cage" : "camonet", c0 + 20);
+      scatter(c0 + 12, 12, 2);
+      spawn("ammo", c0 + 19);
+      if (r() < 0.6) spawn("barrel", c0 + 24);
+      enemies(c0 + 3, w - 4, -1, 1.4);
+      if (t.troops.dog) spawn("dog", c0 + 20);
       break;
     }
     case "derrick": {

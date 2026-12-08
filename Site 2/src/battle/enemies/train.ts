@@ -3,13 +3,14 @@
  * brought up the line now and then where the land is flat. It rolls on through the battle, its roof MG raking the
  * squad. Fuel tankers go up in huge fireballs that set off the cars beside them; troops pile out of the passenger
  * coaches once they're hit or the train stops; boxcars of ammunition cook off; the flak car throws up airbursts at
- * anything flying. Lose the engine and the cars run on a little and stop. In chaos mode the trains are longer.
+ * anything flying; the gun wagon's twin MGs rake the squad, and the rocket car looses salvos of rockets at them. Lose the engine and the cars run on a little and stop. In chaos mode the trains are longer.
  */
 import { indexOf, resource } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import { machine } from "../game/core";
 import { TAG_ARMOURED, type AiMachine, type UnitDef, type WeaponDef } from "../game/defs";
 import { TEAM_NEUTRAL, TEAM_REGIME } from "../game/teams";
+import { lobAt } from "../physics/weapons";
 import { carArt, CARS, carWreck, TRAIN_FRAMES, type CarKind } from "../art/trains";
 import { LAYER } from "../render/layers";
 import type { ScheduleEntry } from "./schedule";
@@ -24,6 +25,12 @@ const GAP = 3;
 /** Troops in a coach. */
 const LOAD = 4;
 const FLAK_SPEED = 360;
+/** The rocket car: a salvo of this many, so far apart, every so often, and the rockets' fall. */
+const SALVO = 8;
+const SALVO_GAP = 0.13;
+const SALVO_RELOAD: readonly [number, number] = [6, 9];
+const ROCKET_GRAVITY = 160;
+const lob = { vx: 0, vy: 0 };
 
 export const TRAIN_MG: WeaponDef = {
   ...TANK_MG,
@@ -34,10 +41,12 @@ export const TRAIN_MG: WeaponDef = {
 };
 
 const CARGO: readonly (readonly [CarKind, number])[] = [
-  ["tanker", 0.4],
-  ["coach", 0.25],
-  ["boxcar", 0.2],
-  ["flak", 0.15],
+  ["tanker", 0.3],
+  ["coach", 0.2],
+  ["boxcar", 0.15],
+  ["flak", 0.1],
+  ["rocket", 0.15],
+  ["mg", 0.1],
 ];
 
 const SPEC: Readonly<Record<CarKind, { name: string; hp: number; score: number; armour: number; h: number }>> = {
@@ -46,7 +55,28 @@ const SPEC: Readonly<Record<CarKind, { name: string; hp: number; score: number; 
   coach: { name: "Troop coach", hp: 24, score: 700, armour: 0.3, h: 30 },
   boxcar: { name: "Ammunition car", hp: 26, score: 500, armour: 0.35, h: 29 },
   flak: { name: "Flak car", hp: 22, score: 800, armour: 0.35, h: 22 },
+  rocket: { name: "Rocket car", hp: 22, score: 900, armour: 0.35, h: 24 },
+  mg: { name: "Gun wagon", hp: 30, score: 800, armour: 0.5, h: 31 },
 };
+
+/** A salvo off the rocket car's rack at a target, one rocket at a time, each with its back blast. */
+function salvo(game: BattleGame, id: number, tgt: number): void {
+  for (let k = 0; k < SALVO; k++)
+    game.at(k * SALVO_GAP, (g) => {
+      if (!g.fighting(id) || !g.world.alive(tgt)) return;
+      const i = indexOf(id),
+        j = indexOf(tgt);
+      const { pos } = g.core;
+      const f = g.c.unit.facing[i];
+      const row = k % 4;
+      const gx = pos.x[i] + f * (-10 + row * 2 + Math.cos(0.5) * 28),
+        gy = pos.y[i] - 20 - row * 2 - Math.sin(0.5) * 28;
+      lobAt(gx, gy, pos.x[j] + (g.rng.combat.next() - 0.5) * 80, pos.y[j], ROCKET_GRAVITY, 220, lob);
+      g.shoot("regime.gun.rocket", gx, gy, lob.vx, lob.vy, { owner: id });
+      g.flash(gx, gy, 20, 0xff9a2a, 1.2, 0.06);
+      g.effect("enemies.puff", gx - f * 24, gy + 8, { vx: -f * 40 });
+    });
+}
 
 /** The engine a car is hauled by, and the car ahead of it, by entity (the engine maps to itself). */
 interface Coupling {
@@ -106,12 +136,18 @@ function carAi(kind: CarKind): AiMachine {
             ai.scanT[i] = 0.4;
             const inView = game.camera.inViewX(pos.x[i], 20);
             intent.target[i] = inView
-              ? scanFor(game, i, kind === "flak" ? 380 : 280, kind === "flak" ? 420 : 160, false, 20)
+              ? kind === "rocket"
+                ? scanFor(game, i, 440, 220, false, 20)
+                : scanFor(game, i, kind === "flak" ? 380 : 280, kind === "flak" ? 420 : 160, false, 20)
               : 0;
           }
           let tgt = intent.target[i];
           if (tgt !== 0 && !game.fighting(tgt)) tgt = intent.target[i] = 0;
-          intent.fire[i] = kind === "loco" && tgt !== 0 ? 1 : 0;
+          intent.fire[i] = (kind === "loco" || kind === "mg") && tgt !== 0 ? 1 : 0;
+          if (kind === "rocket" && tgt !== 0 && (s.a -= dt * game.more(2)) <= 0) {
+            s.a = SALVO_RELOAD[0] + r.next() * (SALVO_RELOAD[1] - SALVO_RELOAD[0]);
+            salvo(game, id, tgt);
+          }
           if (kind === "flak" && tgt !== 0 && (s.a -= dt * game.more(2)) <= 0) {
             s.a = 0.45 + r.next() * 0.35;
             const f = unit.facing[i];
@@ -192,7 +228,7 @@ function carDef(kind: CarKind): UnitDef {
     pose: (game, i) =>
       (game.world.idOf(i) % liveries) * TRAIN_FRAMES + (Math.floor(game.c.unit.anim[i] * 0.5) % TRAIN_FRAMES),
     layer: LAYER.VEHICLES,
-    ...(kind === "loco" ? { weapon: "regime.train.mg" } : {}),
+    ...(kind === "loco" || kind === "mg" ? { weapon: "regime.train.mg" } : {}),
     ai: { think: machine(carAi(kind)), every: 2 },
     move: { speed: SPEED, jump: 0, climb: 0, stepUp: 1, swim: false, autoJump: false, ladders: false },
     tags: TAG_ARMOURED,
@@ -230,7 +266,8 @@ export function spawnTrain(game: BattleGame, x: number): number {
   let cx = x + CARS.loco.half;
   const count = (3 + r.int(4)) * (game.chaos ? 2 : 1);
   for (let k = 0; k < count; k++) {
-    const kind = pickCargo(game);
+    // Every armoured train has a gun wagon behind the engine and a rocket car a little further back
+    const kind = k === 0 ? "mg" : k === 2 ? "rocket" : pickCargo(game);
     cx += GAP + CARS[kind].half;
     const car = game.spawn(carUnit(kind), cx, ground(cx), { facing: -1, force: true });
     cx += CARS[kind].half;

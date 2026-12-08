@@ -304,6 +304,8 @@ export const SET3: Record<string, Theme> = {
     decor: "jungle",
     features: {
       boulevard: 3,
+      junction: 2,
+      airport: 1.5,
       park: 4,
       station: 1,
       waterplant: 1,
@@ -356,6 +358,8 @@ export const SET3: Record<string, Theme> = {
     skyline: M.CONCRETE,
     features: {
       boulevard: 9,
+      junction: 4,
+      airport: 1.5,
       park: 2.5,
       citybridge: 2.5,
       waterplant: 1,
@@ -408,7 +412,18 @@ export const SET3: Record<string, Theme> = {
     deep: M.STONE,
     wall: M.SANDBAG,
     build: M.CONCRETE,
-    features: { park: 0.5, airfield: 5, bunker: 2, mgnest: 2, radar: 2, downtown: 1, highway: 1, flat: 1, convoy: 1 },
+    features: {
+      park: 0.5,
+      airfield: 5,
+      airport: 2.5,
+      bunker: 2,
+      mgnest: 2,
+      radar: 2,
+      downtown: 1,
+      highway: 1,
+      flat: 1,
+      convoy: 1,
+    },
     troops: {
       mook: 4,
       heavy: 1,

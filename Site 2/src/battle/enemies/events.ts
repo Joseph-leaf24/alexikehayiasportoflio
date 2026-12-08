@@ -4,7 +4,8 @@
  * (the Regime's vehicles and aircraft only when the Regime is fighting, the heaviest only from level 2), never one of
  * the last four, so a long run keeps changing:
  *
- * an air raid, an armoured column, an airborne assault across the whole view, an artillery barrage, a gunship sweep,
+ * an air raid, an armoured column, an airborne assault across the whole view, an artillery barrage, a rocket barrage
+ * (waves of rockets walking a carpet of blasts across the view), a gunship sweep,
  * a drone swarm, a counter-attack from behind, a Behemoth, a squad of giants, a convoy (and a train where the land is
  * flat), a battery dug in ahead, snipers along the ridges, an airship, or a massed assault.
  *
@@ -57,6 +58,7 @@ export class Events {
 export const EVENTS = resource<Events>("enemies.events");
 
 const SHELL_GRAVITY = 300;
+const ROCKET_GRAVITY = 160;
 /** How many of the last events can't come again yet. */
 const MEMORY = 4;
 const v = { vx: 0, vy: 0 };
@@ -137,6 +139,34 @@ export const EVENT_LIST: readonly BattleEvent[] = [
           lobAt(sx, sy, tx, ty, SHELL_GRAVITY, 160, v);
           g.shoot("regime.gun.shell", sx, sy, v.vx, v.vy, { team: TEAM_REGIME });
         });
+      return true;
+    },
+  },
+  {
+    id: "rockets",
+    title: "Rocket barrage",
+    sub: "Launchers firing from the rear",
+    weight: 0.9,
+    run(game) {
+      const waves = game.chaos ? 4 : 3;
+      const per = many(game, 16);
+      // The carpet walks across the view one strip a wave, from either side
+      const rightward = game.rng.fx.chance(0.5);
+      for (let w = 0; w < waves; w++) {
+        const mid = (w + 0.5) / waves;
+        const at = rightward ? mid : 1 - mid;
+        for (let k = 0; k < per; k++)
+          game.at(0.5 + w * 2.4 + k * (1.4 / per), (g) => {
+            const cam = g.camera;
+            const r = g.rng.fx;
+            const tx = cam.left + span(g) * (at + (r.next() - 0.5) * 0.34);
+            const ty = g.terrain.surfaceY(tx, 0);
+            const sx = cam.right + 90 + r.next() * 200,
+              sy = cam.top - 50 - r.next() * 50;
+            lobAt(sx, sy, tx, ty, ROCKET_GRAVITY, 300, v);
+            g.shoot("regime.barrage.rocket", sx, sy, v.vx, v.vy, { team: TEAM_REGIME });
+          });
+      }
       return true;
     },
   },

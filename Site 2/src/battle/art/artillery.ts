@@ -5,7 +5,7 @@
  * resting pose and a recoiled one, then a charred wreck.
  */
 import type { Content } from "../game/content";
-import { registerShapeArt } from "./index";
+import { registerDetailedArt } from "./index";
 import { disc, INK } from "./sprites";
 import { barrel, char, hull } from "./vehicles";
 
@@ -174,7 +174,7 @@ const PAINT: Record<GunKind, (c: Ctx, aim: number, recoil: number) => void> = {
 
 export function registerArtilleryArt(content: Content): void {
   for (const kind of GUN_KINDS)
-    registerShapeArt(content, gunArt(kind), {
+    registerDetailedArt(content, gunArt(kind), {
       w: W,
       h: H,
       ox: OX,

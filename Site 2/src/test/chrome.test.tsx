@@ -26,8 +26,8 @@ describe("HUD", () => {
     ).toEqual(["About", "Domains", "Toolbox", "Work", "Contact", "Watch"].map((t) => expect.stringContaining(t)));
     fireEvent.click(within(primary).getAllByRole("link")[2]);
     expect(window.scrollTo).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("link", { name: /home/i }));
-    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "smooth" });
+    // No brand link in the top bar
+    expect(screen.queryByRole("link", { name: /home/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /sound/i })).toBeNull();
     expect(document.body.innerHTML).not.toMatch(/mailto:/);
     target.remove();

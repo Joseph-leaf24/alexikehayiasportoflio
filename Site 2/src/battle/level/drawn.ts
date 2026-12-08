@@ -173,6 +173,90 @@ const BRAZIER = shape("brazier", {
   },
 });
 
+/** A festoon string's wire and its bulbs, unlit (the lit ones are in `glows.ts`). */
+const FESTOON_WIRE = strip("festoon.wire", "x", "#2a2830");
+export const BULB_COLORS = ["#ffd27a", "#ff6a5a", "#7ad0ff", "#8aff8a", "#ffb0e0"];
+const BULBS_OFF = BULB_COLORS.map((c, k) => strip(`festoon.bulb.${k}`, "x", INK, c));
+/** The sag of a festoon string at k px along w: a shallow parabola, 4 px deep in the middle at most. */
+export const festoonSag = (k: number, w: number): number =>
+  Math.round(((4 * Math.min(w, 60)) / 60) * (1 - ((2 * k) / w - 1) ** 2));
+export const FESTOON_GAP = 5;
+
+/** A floodlight mast: a lattice pole on a footing, a crossbar with two lamp heads angled down. */
+const FLOODLIGHT = shape("floodlight", {
+  w: 13,
+  h: 30,
+  ox: 6,
+  oy: 30,
+  paint(c) {
+    c.fillStyle = INK;
+    c.fillRect(-1, -27, 3, 27);
+    c.fillRect(-4, -2, 9, 2);
+    c.fillRect(-6, -30, 13, 3);
+    c.fillStyle = "#6a7080";
+    c.fillRect(0, -26, 1, 24);
+    c.fillStyle = "#4a4f5f";
+    for (let k = -24; k < -2; k += 4) c.fillRect(-1 + ((k >> 2) & 1) * 2, k, 1, 1);
+    c.fillStyle = "#5a5e6a";
+    c.fillRect(-3, -1, 7, 1);
+    // Lamp heads, their lenses facing down and out
+    c.fillStyle = "#3a3f4f";
+    c.fillRect(-5, -29, 4, 2);
+    c.fillRect(2, -29, 4, 2);
+    c.fillStyle = "#c8ccd8";
+    c.fillRect(-5, -27, 4, 1);
+    c.fillRect(2, -27, 4, 1);
+  },
+});
+
+/** A lantern hanging from a hook post. */
+const LANTERN = shape("lantern", {
+  w: 7,
+  h: 16,
+  ox: 1,
+  oy: 16,
+  paint(c) {
+    c.fillStyle = "#5a3816";
+    c.fillRect(0, -16, 1, 16);
+    c.fillRect(0, -16, 4, 1);
+    c.fillStyle = INK;
+    c.fillRect(3, -15, 1, 2);
+    c.fillRect(2, -13, 3, 6);
+    c.fillStyle = "#8a6a30";
+    c.fillRect(2, -13, 3, 1);
+    c.fillRect(2, -8, 3, 1);
+    c.fillStyle = "#5a4a2a";
+    c.fillRect(3, -12, 1, 4);
+  },
+});
+
+/** A campfire: a ring of stones round a criss-cross of logs, the ash glowing at their foot. */
+const CAMPFIRE = shape("campfire", {
+  w: 13,
+  h: 6,
+  ox: 6,
+  oy: 6,
+  paint(c) {
+    c.fillStyle = INK;
+    c.fillRect(-6, -3, 13, 3);
+    c.fillStyle = "#7a7468";
+    for (const sx of [-6, -4, 3, 5]) c.fillRect(sx, -2, 2, 2);
+    c.fillStyle = "#a8a294";
+    for (const sx of [-6, -4, 3, 5]) c.fillRect(sx, -2, 1, 1);
+    c.fillStyle = "#5a3816";
+    for (let k = 0; k < 6; k++) {
+      c.fillRect(-3 + k, -5 + Math.floor(k / 2), 1, 1);
+      c.fillRect(3 - k, -5 + Math.floor(k / 2), 1, 1);
+    }
+    c.fillStyle = "#8b5a2b";
+    c.fillRect(-2, -3, 5, 1);
+    c.fillStyle = "#ff8a1a";
+    c.fillRect(-1, -1, 3, 1);
+    c.fillStyle = "#ffd27a";
+    c.fillRect(0, -1, 1, 1);
+  },
+});
+
 const TENT = shape("tent", {
   w: 27,
   h: 14,
@@ -320,6 +404,21 @@ const WATERFALL = shape("waterfall", {
   },
 });
 const FOAM = strip("foam", "x", "#f4fcff");
+/** The white rim where the water pours over the lip. */
+const LIP = strip("waterfall.lip", "x", "#ffffff");
+/** A white strand of water plunging faster than the bands behind it, fading at its tail. */
+const STRAND = shape("waterfall.strand", {
+  w: 1,
+  h: 7,
+  ox: 0,
+  oy: 0,
+  paint(c) {
+    for (let y = 0; y < 7; y++) {
+      c.fillStyle = `rgba(255, 255, 255, ${(0.25 + (y / 6) * 0.75).toFixed(2)})`;
+      c.fillRect(0, y, 1, 1);
+    }
+  },
+});
 
 /** Awnings: a 3-px strip per colour the building specs give them, and the white of their stripes. */
 const AWNING_WHITE = "#f4f0e8";
@@ -453,6 +552,18 @@ const cable: Draw<"cable"> = (pen, p, x, y) => {
 
 const tent: Draw<"tent"> = (pen, _p, x, y) => pen.shape(TENT, 0, x, y);
 
+/** A festoon string: its wire sagging between the ends, a bulb every few px. */
+const lights: Draw<"lights"> = (pen, p, x, y) => {
+  for (let k = 0; k < p.w; k++) pen.run(FESTOON_WIRE, x + k, y + festoonSag(k, p.w), 1);
+  for (let k = 2, n = 0; k < p.w - 1; k += FESTOON_GAP, n++)
+    pen.run(BULBS_OFF[n % BULBS_OFF.length], x + k, y + festoonSag(k, p.w) + 1, 1);
+};
+
+const floodlight: Draw<"floodlight"> = (pen, _p, x, y) => pen.shape(FLOODLIGHT, 0, x, y);
+const lantern: Draw<"lantern"> = (pen, _p, x, y) => pen.shape(LANTERN, 0, x, y);
+/** The campfire's logs and stones; its flames, smoke and embers are particles (`ambient.ts`). */
+const fire: Draw<"fire"> = (pen, _p, x, y) => pen.shape(CAMPFIRE, 0, x, y);
+
 const flag: Draw<"flag"> = (pen, _p, x, y) => pen.shape(FLAG, pen.cycle(FLAG_POSES, FLAG_RATE), x, y);
 
 /** A missile silo's hatch, flush with the ground. */
@@ -480,14 +591,27 @@ const derrick: Draw<"derrick"> = (pen, _p, x, y) => {
   pen.shape(PUMPJACK, pen.cycle(PUMP_POSES, PUMP_RATE), x, y);
 };
 
-/** Each column's bands scroll down at 80 px/s from its own phase; foam flickers at the foot, 6 times a second. */
+/**
+ * Each column's bands scroll down at its own speed (55 to 90 px/s, at most a band a frame, so the sheet churns rather than sliding as one)
+ * from its own phase, with white strands plunging faster still. The lip at the top surges, and foam flickers at the
+ * foot, 6 times a second.
+ */
 const waterfall: Draw<"waterfall"> = (pen, p, x, y) => {
   const n = FALL_BANDS.length;
   for (let k = 0; k < p.w; k++) {
-    const look = (((Math.floor((hash2(k, 99) * 12 - pen.time * 80) / 3) % n) + n) % n) * FALL;
+    const speed = 55 + hash2(k + p.x, 7) * 35;
+    const look = (((Math.floor((hash2(k, 99) * 12 - pen.time * speed) / 3) % n) + n) % n) * FALL;
     for (let yy = 0; yy < p.h; yy += FALL) pen.shape(WATERFALL, look + Math.min(FALL, p.h - yy) - 1, x + k, y + yy);
+    if (p.h > 10)
+      for (let m = 0; m < 2; m++) {
+        const sy = (hash2(k, m + 31) * p.h + pen.time * (150 + hash2(k, m) * 60)) % (p.h - 7);
+        if (hash2(k + p.x, m + 3) < 0.6) pen.shape(STRAND, 0, x + k, y + Math.floor(sy));
+      }
   }
   const tick = Math.floor(pen.time * 6);
+  // The lip: a surging rim of white over the edge
+  for (let k = 0; k < p.w; k++)
+    if (hash2(k + p.x, tick + 7) > 0.35) pen.run(LIP, x + k, y + (hash2(k, tick) > 0.7 ? 1 : 0), 1);
   for (let k = -3; k < p.w + 3; k++)
     if (hash2(k + p.x, tick) > 0.5) pen.run(FOAM, x + k, y + p.h - 2 - Math.floor(hash2(k, tick + 1) * 3), 1);
 };
@@ -521,6 +645,10 @@ const DRAWN: { [K in Prop["kind"]]?: Draw<K> } = {
   antenna,
   cable,
   tent,
+  lights,
+  floodlight,
+  lantern,
+  fire,
   flag,
   silo,
   brazier,

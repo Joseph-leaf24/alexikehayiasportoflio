@@ -762,40 +762,8 @@ html.no-canvas body {
 .hud-top > * {
   pointer-events: auto;
 }
-.hud-brand {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 14px 9px 10px;
-  font-family: var(--font-display);
-  font-size: 11px;
-  line-height: 1;
-  text-transform: uppercase;
-  color: var(--text);
-  background: rgba(29, 33, 53, 0.94);
-  box-shadow: var(--frame), var(--bevel);
-}
-/* A tiny grass block: the site's icon */
-.hud-brand__mark {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  background:
-    linear-gradient(#9be36b 0 2px, #5bbf3a 2px 6px, transparent 6px),
-    linear-gradient(
-        90deg,
-        transparent 0 4px,
-        #5bbf3a 4px 6px,
-        transparent 6px 10px,
-        #5bbf3a 10px 12px,
-        transparent 12px
-      )
-      0 6px / 100% 2px no-repeat,
-    #8a5a2b;
-  box-shadow: 0 0 0 2px var(--ink);
-}
 .hud-section {
+  grid-column: 2;
   display: none;
   align-items: center;
   gap: 10px;
@@ -817,6 +785,7 @@ html.no-canvas body {
   background: repeating-linear-gradient(90deg, var(--dim) 0 4px, transparent 4px 8px);
 }
 .hud-right {
+  grid-column: 3;
   justify-self: end;
   display: flex;
   align-items: center;

@@ -7,13 +7,13 @@
  * with catenary masts.
  */
 import type { Content } from "../game/content";
-import { registerShapeArt } from "./index";
+import { registerDetailedArt, registerShapeArt } from "./index";
 import { disc, INK } from "./sprites";
 import { barrel, char, hull } from "./vehicles";
 
 type Ctx = CanvasRenderingContext2D;
 
-export type CarKind = "loco" | "tanker" | "coach" | "boxcar" | "flak";
+export type CarKind = "loco" | "tanker" | "coach" | "boxcar" | "flak" | "rocket" | "mg";
 
 /** Each car's half length, px, and how many liveries it comes in. */
 export const CARS: Readonly<Record<CarKind, { half: number; liveries: number }>> = {
@@ -22,6 +22,8 @@ export const CARS: Readonly<Record<CarKind, { half: number; liveries: number }>>
   coach: { half: 30, liveries: 2 },
   boxcar: { half: 26, liveries: 1 },
   flak: { half: 26, liveries: 1 },
+  rocket: { half: 26, liveries: 1 },
+  mg: { half: 26, liveries: 1 },
 };
 export const TRAIN_FRAMES = 2;
 export const carArt = (kind: CarKind) => `vehicle.train.${kind}`;
@@ -211,7 +213,53 @@ function flakCar(c: Ctx, frame: number): void {
   hull(c, -3, -23, 8, 6, "#5a6248", "#7a8462");
 }
 
+/** A rocket car: a flatbed with an armoured cab at the back and a launcher rack of rockets raised toward the front. */
+function rocketCar(c: Ctx, frame: number): void {
+  underframe(c, 26, frame);
+  hull(c, -26, -13, 52, 3, "#4a4a40", "#6a6a58");
+  hull(c, -26, -24, 10, 11, "#4e5a44", "#6a7a5a");
+  c.fillStyle = INK;
+  c.fillRect(-24, -21, 6, 1);
+  // The turntable and the rack's frame
+  hull(c, -12, -17, 22, 4, "#3e4836", "#5a6a4a");
+  hull(c, -6, -21, 6, 4, "#3e4836");
+  // Four rails of rockets, stacked, each nose painted red
+  for (let k = 0; k < 4; k++) {
+    barrel(c, -10 + k * 2, -20 - k * 2, -0.5, 28, "#5a6248", 2);
+    const nx = -10 + k * 2 + Math.cos(-0.5) * 28,
+      ny = -20 - k * 2 + Math.sin(-0.5) * 28;
+    c.fillStyle = "#c8302a";
+    c.fillRect(Math.round(nx) - 1, Math.round(ny), 2, 2);
+  }
+  c.fillStyle = "#e8c830";
+  c.fillRect(-25, -15, 8, 1);
+}
+
+/** A gun wagon: an armoured casemate with firing slits, two MG turrets on its roof. */
+function mgCar(c: Ctx, frame: number): void {
+  underframe(c, 26, frame);
+  const body = "#4e5a44",
+    hi = "#6a7a5a",
+    dark = "#3e4836";
+  hull(c, -25, -26, 50, 15, body, hi);
+  // Sloped armour at the ends, the slits along the side, a band of hazard paint
+  hull(c, -27, -22, 2, 9, dark);
+  hull(c, 25, -22, 2, 9, dark);
+  c.fillStyle = INK;
+  for (let x = -20; x < 22; x += 8) c.fillRect(x, -20, 4, 1);
+  c.fillStyle = "#c8302a";
+  c.fillRect(-25, -14, 50, 1);
+  c.fillStyle = dark;
+  for (let x = -22; x < 24; x += 6) c.fillRect(x, -25, 1, 1);
+  for (const tx of [-14, 8]) {
+    hull(c, tx, -31, 9, 5, dark, "#5a6a4a");
+    barrel(c, tx + 8, -29, -0.1, 9, STEEL, 1);
+  }
+}
+
 const PAINT: Record<CarKind, (c: Ctx, frame: number, livery: number) => void> = {
+  rocket: rocketCar,
+  mg: mgCar,
   loco,
   tanker,
   coach,
@@ -460,7 +508,7 @@ function steelTrestle(c: Ctx): void {
 export function registerTrainArt(content: Content): void {
   for (const kind of Object.keys(CARS) as CarKind[]) {
     const wreck = carWreck(kind);
-    registerShapeArt(content, carArt(kind), {
+    registerDetailedArt(content, carArt(kind), {
       w: 76,
       h: 38,
       ox: 38,

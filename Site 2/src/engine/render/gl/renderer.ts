@@ -291,7 +291,11 @@ export class WebGLRenderer implements Renderer {
     // Present: nearest-neighbour upscale to the canvas
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, gpu.out.fb);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-    gl.blitFramebuffer(0, 0, W, H, 0, 0, this.canvas.width, this.canvas.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    // To the drawing buffer's own size: a browser may give a very large canvas (an 8K screen) a smaller one
+    const db = (n: unknown, fallback: number) => (typeof n === "number" && n > 0 ? n : fallback);
+    const bw = db(gl.drawingBufferWidth, this.canvas.width),
+      bh = db(gl.drawingBufferHeight, this.canvas.height);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, bw, bh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (check) checkGl(gl, "present");
     if (this.timer) {

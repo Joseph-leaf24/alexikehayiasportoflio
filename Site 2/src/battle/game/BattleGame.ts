@@ -111,6 +111,11 @@ export class BattleGame {
    * read it through `chaos`; off, the battle plays as usual.
    */
   chaos = false;
+  /**
+   * How much cosmetic detail to draw, 0.25 to 1: the frame governor (`FrameGovernor`) turns it down when frames run
+   * over their budget. Effects emit fewer particles below 1, and the busiest backdrop and water effects thin out.
+   */
+  detail = 1;
 
   private readonly bootHooks: ((game: BattleGame) => void)[] = [];
   private booted = false;

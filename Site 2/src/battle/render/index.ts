@@ -4,7 +4,7 @@
  *
  * Systems: camera.follow (camera); fx.particles, fx.flashes, fx.beams, fx.screen, fx.fire (effects); sky.clock,
  * fx.text (late).
- * Passes: sky 0, chunks 100, units 200, projectiles 300, beams 350, particles 400, lights 500, screen 600, text 700.
+ * Passes: sky 0, chunks 100, units 200, sea 250, projectiles 300, beams 350, particles 400, lights 500, screen 600, text 700.
  */
 import type { BattleGame } from "../game/BattleGame";
 import { Beams, BEAMS, beamsPass } from "./beams";
@@ -22,6 +22,7 @@ import {
 } from "./passes";
 import { emitEffect } from "./effects";
 import { installLetterbox } from "./letterbox";
+import { registerSeaArt, seaPass } from "./sea";
 
 export { Camera, type CameraTarget } from "./camera";
 export { FrameBuilder, type RenderPass, type View } from "./extract";
@@ -77,6 +78,8 @@ export function install(game: BattleGame): void {
   f.add(skyPass(game));
   f.add(chunksPass());
   f.add(unitsPass(game));
+  registerSeaArt(game);
+  f.add(seaPass(game));
   f.add(projectilesPass(game));
   f.add(beamsPass());
   f.add(particlesPass());

@@ -174,7 +174,7 @@ describe("the events director", () => {
     }
     // All but those that need open ground just there
     expect(ran.length).toBeGreaterThanOrEqual(EVENT_LIST.length - 2);
-    for (const id of ["airRaid", "airborne", "barrage", "flank", "behemoth", "giants", "airship", "massed"])
+    for (const id of ["airRaid", "airborne", "barrage", "rockets", "flank", "behemoth", "giants", "airship", "massed"])
       expect(ran).toContain(id);
   });
 });

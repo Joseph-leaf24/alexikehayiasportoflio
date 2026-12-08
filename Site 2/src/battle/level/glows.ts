@@ -8,7 +8,19 @@ import { pixelText } from "@/battle/art/sprites";
 import { ASSETS, asset } from "@/battle/art/assets";
 import { BUILDINGS } from "@/battle/level/buildings";
 import { hash2, SPRITE_ADDITIVE, SPRITE_EMISSIVE } from "@/engine";
-import { alpha, lightState, shape, strip, type Draw, type Pen, type Prop, type Shape } from "./drawn";
+import {
+  alpha,
+  BULB_COLORS,
+  FESTOON_GAP,
+  festoonSag,
+  lightState,
+  shape,
+  strip,
+  type Draw,
+  type Pen,
+  type Prop,
+  type Shape,
+} from "./drawn";
 
 const GLOW = SPRITE_EMISSIVE | SPRITE_ADDITIVE;
 const rgb = (hex: string): number => parseInt(hex.slice(1), 16);
@@ -32,6 +44,44 @@ const STREET_GLOW = shape("streetlight.glow", {
     else for (let k = 0; k < 22; k++) c.fillRect(5 - Math.round(k * 0.4), -22 + k, 1 + Math.round(k * 0.8), 1);
   },
 });
+
+/** Festoon bulbs lit: a hot centre in each bulb's colour. */
+const BULBS_ON = BULB_COLORS.map((c, k) => strip(`festoon.lit.${k}`, "x", "#ffffff", c));
+
+/** A floodlight's wash: a wide cone down from its heads (pose 0) and the bright pool on the ground (pose 1). */
+const FLOOD_GLOW = shape("floodlight.glow", {
+  w: 61,
+  h: 31,
+  ox: 30,
+  oy: 30,
+  poses: 2,
+  paint(c, pose) {
+    c.fillStyle = "#fff4d8";
+    if (pose === 1) {
+      c.fillRect(-26, -2, 53, 2);
+      c.fillRect(-18, -3, 37, 1);
+    } else for (let k = 0; k < 28; k++) c.fillRect(-3 - k, -28 + k, 7 + k * 2, 1);
+  },
+});
+
+/** A warm halo, for a lantern or a tent lit from inside. */
+const HALO = shape("halo.warm", {
+  w: 15,
+  h: 15,
+  ox: 7,
+  oy: 7,
+  paint(c) {
+    for (let y = -7; y <= 7; y++)
+      for (let x = -7; x <= 7; x++) {
+        const d = Math.hypot(x, y) / 7;
+        if (d > 1) continue;
+        c.fillStyle = `rgba(255, 200, 110, ${((1 - d) ** 2).toFixed(3)})`;
+        c.fillRect(x, y, 1, 1);
+      }
+  },
+});
+/** A tent's doorway lit by a lamp inside. */
+const TENT_LIT = strip("tent.lit", "x", "#ffb050");
 
 /** A searchlight's beam: 150 px long, 0.12 rad either side, from its tip at the pivot along +x (turned when drawn). */
 const BEAM = 150;
@@ -151,6 +201,49 @@ const fire = (pen: Pen, p: Prop, x: number, y: number) => {
   pen.light(x, y - (brazier ? 11 : 4), 20, 0xff8a1a, a * 4);
 };
 
+/** After dusk a festoon string's bulbs light up, twinkling now and then, every third throwing a little light. */
+const lights: Draw<"lights"> = (pen, p, x, y) => {
+  if (pen.night < 0.25) return;
+  const a = Math.min(1, (pen.night - 0.25) * 3);
+  for (let k = 2, n = 0; k < p.w - 1; k += FESTOON_GAP, n++) {
+    const by = y + festoonSag(k, p.w) + 1;
+    if (hash2(Math.floor(pen.time * 3), Math.round(p.x) + n) < 0.06) continue;
+    pen.run(BULBS_ON[n % BULBS_ON.length], x + k, by, 1, SPRITE_EMISSIVE);
+    if (n % 3 === 1) pen.light(x + k, by + 1, 12, rgb(BULB_COLORS[n % BULB_COLORS.length]), 0.5 * a);
+  }
+};
+
+/** After dusk a floodlight floods the ground under it: a cone, a bright pool, and plenty of light. */
+const floodlight: Draw<"floodlight"> = (pen, _p, x, y) => {
+  if (pen.night < 0.2) return;
+  const a = Math.min(1, (pen.night - 0.2) * 2.5);
+  pen.shape(FLOOD_GLOW, 0, x, y - 27 + 28, GLOW, alpha(0.06 * a));
+  pen.shape(FLOOD_GLOW, 1, x, y, GLOW, alpha(0.14 * a));
+  pen.run(BULBS_ON[0], x - 5, y - 28, 4, SPRITE_EMISSIVE);
+  pen.run(BULBS_ON[0], x + 2, y - 28, 4, SPRITE_EMISSIVE);
+  pen.light(x, y - 12, 54, 0xfff0c8, 1.1 * a);
+};
+
+/** A lantern's flame, flickering, with a warm halo; brighter after dark. */
+const lantern: Draw<"lantern"> = (pen, p, x, y) => {
+  const flick = 0.75 + 0.25 * Math.sin(pen.time * 13 + p.x) * Math.sin(pen.time * 7.3 + p.x * 0.3);
+  const a = (0.35 + pen.night * 0.65) * flick;
+  pen.run(TENT_LIT, x + 2, y - 11, 1, SPRITE_EMISSIVE);
+  pen.shape(HALO, 0, x + 3, y - 10, GLOW, alpha(0.35 * a));
+  pen.light(x + 3, y - 10, 22, 0xffb860, 0.8 * a);
+};
+
+/** After dusk a tent glows from a lamp inside: its doorway, and a little light spilling out. */
+const tent: Draw<"tent"> = (pen, p, x, y) => {
+  if (pen.night < 0.3) return;
+  const a = Math.min(1, (pen.night - 0.3) * 2.5) * (0.85 + 0.15 * Math.sin(pen.time * 5 + p.x));
+  for (let k = 1; k < 6; k++) {
+    const half = Math.floor((7 - k) / 2);
+    pen.run(TENT_LIT, x - half, y - k - 1, half * 2 + 1, SPRITE_EMISSIVE);
+  }
+  pen.light(x, y - 4, 20, 0xffb050, 0.6 * a);
+};
+
 /** After dusk a searchlight's beam sweeps the ground below its tower. */
 const searchlight: Draw<"searchlight"> = (pen, p, x, y) => {
   if (pen.night <= 0.2) return;
@@ -159,6 +252,10 @@ const searchlight: Draw<"searchlight"> = (pen, p, x, y) => {
 };
 
 const GLOWS: { [K in Prop["kind"]]?: Draw<K> } = {
+  lights,
+  floodlight,
+  lantern,
+  tent,
   alarm,
   lamp,
   streetlight,

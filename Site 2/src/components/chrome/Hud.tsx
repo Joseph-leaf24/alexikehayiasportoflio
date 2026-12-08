@@ -73,7 +73,7 @@ function ScrollMeter() {
 }
 
 /**
- * Fixed chrome on every page: frame corners, a top bar with the brand, current section and nav, a
+ * Fixed chrome on every page: frame corners, a top bar with the current section and nav, a
  * full-screen menu on small screens, and a bottom bar with the shortcuts hint and scroll progress.
  * Off the home page, nav links go home first.
  */
@@ -120,20 +120,6 @@ export default function Hud() {
       </div>
 
       <header className="hud-top">
-        <a
-          href="#/"
-          className="hud-brand"
-          onClick={(e) => {
-            e.preventDefault();
-            navTo("top");
-          }}
-        >
-          <span className="hud-brand__mark" aria-hidden="true" />
-          <ScrambleText text="Alexi Kehayias" trigger="mount" hover />
-          {/* The visible name plus "home", so the accessible name contains the label (WCAG 2.5.3) */}
-          <span className="sr-only"> — home</span>
-        </a>
-
         <div className="hud-section" aria-hidden="true">
           <span className="hud-section__idx">{sectionIndex}</span>
           <span className="hud-section__rule" />

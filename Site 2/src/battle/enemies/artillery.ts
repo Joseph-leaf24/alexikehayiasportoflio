@@ -49,6 +49,15 @@ export const GUN_ROCKET: ProjectileDef = {
   glow: { color: 0xff9a2a, radius: 12, intensity: 0.8 },
 };
 
+/** The events director's rocket barrage: a bigger warhead on a longer, brighter trail, fired in from off the map. */
+export const BARRAGE_ROCKET: ProjectileDef = {
+  ...GUN_ROCKET,
+  speed: 300,
+  explode: { r: 20 },
+  trailRate: 40,
+  glow: { color: 0xff8a2a, radius: 16, intensity: 0.9 },
+};
+
 /** A flak round: bursts where its fuse is set to, near the target, not on what it passes. */
 export const GUN_FLAK: ProjectileDef = {
   speed: FLAK_SPEED,
@@ -337,6 +346,7 @@ export function installArtillery(game: BattleGame): void {
   const c = game.content;
   c.projectiles.register("regime.gun.shell", GUN_SHELL);
   c.projectiles.register("regime.gun.rocket", GUN_ROCKET);
+  c.projectiles.register("regime.barrage.rocket", BARRAGE_ROCKET);
   c.projectiles.register("regime.gun.flak", GUN_FLAK);
   for (const s of SPECS) c.units.register(gunUnit(s.kind), GUNS[s.kind]);
 }

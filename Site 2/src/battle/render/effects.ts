@@ -40,7 +40,12 @@ export function emitDef(game: BattleGame, d: EffectDef, x: number, y: number, o?
   const r = game.rng.fx;
   const p = game.particles;
   const base = typeof d.count === "number" ? d.count : r.int(d.count[0], d.count[1] + 1);
-  const count = Math.round(base * (o?.count ?? 1));
+  let count = Math.round(base * (o?.count ?? 1));
+  // Under load, fewer: the fraction left over is a chance of one more
+  if (game.detail < 1 && count > 0) {
+    const want = count * game.detail;
+    count = Math.floor(want) + (r.next() < want - Math.floor(want) ? 1 : 0);
+  }
   const colors = o?.colors ?? d.colors;
   const angle = o?.angle ?? d.angle ?? 0;
   const spread = o?.spread ?? d.spread ?? TAU;

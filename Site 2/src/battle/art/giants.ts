@@ -9,7 +9,7 @@
  *   then the wreck, burnt through and sagging.
  */
 import type { Content } from "../game/content";
-import { registerShapeArt } from "./index";
+import { registerDetailedArt } from "./index";
 import { INK } from "./sprites";
 import { barrel, char, hull } from "./vehicles";
 
@@ -262,7 +262,7 @@ function airshipWreck(c: Ctx): void {
 }
 
 export function registerGiantArt(content: Content): void {
-  registerShapeArt(content, "vehicle.behemoth", {
+  registerDetailedArt(content, "vehicle.behemoth", {
     w: 196,
     h: 98,
     ox: 92,
@@ -277,7 +277,7 @@ export function registerGiantArt(content: Content): void {
       behemoth(c, BEHEMOTH_AIMS[pose >> 1], pose & 1);
     },
   });
-  registerShapeArt(content, "vehicle.airship", {
+  registerDetailedArt(content, "vehicle.airship", {
     w: 212,
     h: 78,
     ox: 106,

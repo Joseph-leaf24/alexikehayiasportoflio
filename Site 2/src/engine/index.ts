@@ -3,6 +3,7 @@
 // A1: core, frame loop, headless runs
 export * from "./core";
 export * from "./loop";
+export * from "./governor";
 export * from "./headless";
 
 // A2: destructible terrain (material ids and tables under `materials`, e.g. `materials.STONE`)
