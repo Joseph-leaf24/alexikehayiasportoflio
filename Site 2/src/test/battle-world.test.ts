@@ -102,13 +102,17 @@ describe("the climate", () => {
     // A wander, not a loop: most lands within the first thirty borders
     const order = walk(11, 40, "jungle");
     expect(new Set(order.slice(0, 30)).size).toBeGreaterThanOrEqual(20);
-    // Neighbours are kin: consecutive lands lie nearer each other in climate space than lands paired at random
+    // Each land suits the climate at its border: over many borders, the land drawn lies well nearer that climate
+    // than lands do on average (one walk alone is too short to say, its balancing pulling in far lands too)
     let near = 0,
       any = 0;
-    for (let k = 1; k < order.length; k++) near += distance(CLIMATE[order[k]], CLIMATE[order[k - 1]]);
-    for (let a = 0; a < ROTATION.length; a++)
-      for (let b = 0; b < ROTATION.length; b++) any += distance(CLIMATE[ROTATION[a]], CLIMATE[ROTATION[b]]);
-    expect(near / (order.length - 1)).toBeLessThan(any / ROTATION.length ** 2);
+    for (let seed = 1; seed <= 10; seed++)
+      for (let k = 1; k <= 40; k++) {
+        const here = climateAt(seed, k * 320);
+        near += distance(here, CLIMATE[nextBiome(seed, k * 320, "jungle", [], ROTATION, {})]);
+        for (const key of ROTATION) any += distance(here, CLIMATE[key]) / ROTATION.length;
+      }
+    expect(near).toBeLessThan(any * 0.8);
     // Over many worlds every land comes up, and none several times as often as another (the nearest-climate pick
     // alone never reached the far corners: desert, inferno, the hive)
     const tally: Record<string, number> = {};

@@ -104,6 +104,8 @@ export const CLIMATE: Readonly<Record<string, Climate>> = {
   farmland: [0.15, 0.3, 0.4, 0.8, -0.5],
   suburbs: [0.2, 0.2, 0.2, 0.85, -0.4],
   megacity: [0.3, 0.1, -0.1, 1, 0.5],
+  oldtown: [0.25, 0.3, 0.1, 0.7, -0.1],
+  uptown: [0.3, 0.05, -0.05, 0.95, 0.6],
   airbase: [0.3, -0.3, 0.3, 1, 0.2],
   archipelago: [0.6, 0.5, -1, 0.5, 0],
   mangrove: [0.7, 0.9, -0.8, 0.8, 0.2],

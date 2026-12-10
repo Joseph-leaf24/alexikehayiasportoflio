@@ -83,6 +83,8 @@ const SEWERS: Partial<Record<string, number>> = {
   hq: 0.04,
   industry: 0.04,
   refinery: 0.03,
+  oldtown: 0.05,
+  uptown: 0.06,
 };
 for (const [key, share] of Object.entries(SEWERS)) {
   const t = THEMES[key];
@@ -91,12 +93,38 @@ for (const [key, share] of Object.entries(SEWERS)) {
   t.features.sewers = Math.round(total * share * 100) / 100;
 }
 
+// The newer city pieces in the older city lands: high streets, skyways, hill towns and the town's utilities
+const CITYWORKS: Partial<Record<string, Partial<Record<SetPiece, number>>>> = {
+  city: { highstreet: 0.08, skyway: 0.05, hillside: 0.03, utilities: 0.03 },
+  megacity: { skyway: 0.08, highstreet: 0.05, utilities: 0.02 },
+  suburbs: { highstreet: 0.08, hillside: 0.06, utilities: 0.05 },
+  industry: { utilities: 0.08 },
+  refinery: { utilities: 0.06 },
+  hq: { highstreet: 0.04, skyway: 0.03 },
+};
+for (const [key, add] of Object.entries(CITYWORKS)) {
+  const t = THEMES[key];
+  if (!t || !add) continue;
+  const total = (Object.values(t.features) as number[]).reduce((s, v) => s + v, 0);
+  for (const [f, share] of Object.entries(add) as [SetPiece, number][])
+    t.features[f] = Math.round(total * share * 100) / 100;
+}
+
 /**
  * Keep each land's set pieces in keeping with it: towers, metros and boulevards only where there's a city (or an
  * industrial one), no reactors or dams in a land of lava or in the hive, no streets in the hive, and no mines dug in
  * waterlogged country.
  */
-const URBAN: SetPiece[] = ["metropolis", "metro", "boulevard", "junction", "citybridge", "sewers"];
+const URBAN: SetPiece[] = [
+  "metropolis",
+  "metro",
+  "boulevard",
+  "junction",
+  "citybridge",
+  "sewers",
+  "highstreet",
+  "skyway",
+];
 const OUT_OF_PLACE: Partial<Record<string, SetPiece[]>> = {
   volcano: ["nuclear", "dam", "lake"],
   hive: ["downtown", "nuclear", "dam"],

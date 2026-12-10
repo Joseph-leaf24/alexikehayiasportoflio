@@ -7,7 +7,7 @@ import { int, rng } from "./rng";
 import { fbm1, noise2, ridged1, smoothstep } from "./noise";
 import { districts, landform, warp } from "./climate";
 import { asset, pickAsset, type AssetId } from "../art/assets";
-import { buildingsFor, SPEC_BY_KEY, type BuildingSpec, type Material } from "./buildings";
+import { buildingsFor, SHOPS, SPEC_BY_KEY, type BuildingSpec, type Material } from "./buildings";
 import type { BossKind, SetPiece, Theme, Troop } from "./themes";
 
 /** Edge of one block, in scene pixels. */
@@ -263,6 +263,37 @@ const CITY_ESSENTIAL = [
   "stockexchange",
   "museum",
 ];
+/** Street furniture for pavements, terraces and arcades. */
+const KERB_KIT = [
+  "bench",
+  "trashbin",
+  "newsbox",
+  "bicycle",
+  "treeplanter",
+  "mailbox",
+  "bikerack",
+  "hydrant",
+  "flowers",
+  "phonebooth",
+  "newsstand",
+];
+/**
+ * The lands that make up a city, and the district names on the gantries over the street at the borders between them
+ * (a river marks every other border).
+ */
+export const DISTRICTS: Readonly<Record<string, string>> = {
+  city: "DOWNTOWN",
+  megacity: "CITY CENTRE",
+  suburbs: "SUBURBS",
+  industry: "INDUSTRIAL ZONE",
+  refinery: "REFINERY DISTRICT",
+  hq: "GOVERNMENT QUARTER",
+  oldtown: "OLD TOWN",
+  uptown: "SKYWAY DISTRICT",
+};
+export const CITY_LANDS: ReadonlySet<string> = new Set(Object.keys(DISTRICTS));
+/** The district signs' board colour. */
+export const DISTRICT_BOARD = "#1a5a3a";
 /** Buildings always built of reinforced concrete. */
 const HARDENED = new Set([
   "bank",
@@ -1213,6 +1244,55 @@ function feature(L: Level, out: Spawn[]) {
   };
   const climb = (c: number, top: number, bottom: number) => ladder(L, c, top, bottom);
   /**
+   * A power line from column `from` to `to`: poles (or pylons) `every` columns apart where the ground is level, and
+   * the wires sagging from each one's insulators to the next's. `back` stands them in shadow behind the blocks.
+   */
+  const powerline = (from: number, to: number, id: "pylon" | "powerpole", every: number, back = false) => {
+    const a = asset(id);
+    const arms =
+      id === "pylon"
+        ? [
+            [0, 12],
+            [21, 12],
+            [3, 22],
+            [18, 22],
+          ]
+        : [
+            [0, 2],
+            [13, 2],
+            [3, 2],
+            [10, 2],
+          ];
+    const sag = id === "pylon" ? 10 : 5;
+    let last: { x: number; y: number } | null = null;
+    for (let c = from; c < to; c += every) {
+      const n = L.props.length;
+      if (!placeProp(L, id, c, back)) continue;
+      const p = L.props[n];
+      const x = Math.round(p.x - a.w / 2),
+        y = p.y - a.h;
+      if (last)
+        for (const [ax, ay] of arms)
+          L.props.push({ kind: "cable", x: last.x + ax, y: last.y + ay, x2: x + ax, y2: y + ay, sag, deck: 0 });
+      last = { x, y };
+    }
+  };
+  /**
+   * A small shop (`SHOPS`) from column c, `floors` storeys and at most `most` columns inside its walls. Returns its
+   * width, or 0 if there's no room for one.
+   */
+  const shop = (c: number, floors: [number, number], most: number) => {
+    if (most < 5) return 0;
+    const s = SHOPS[int(r, SHOPS.length)];
+    const spec: BuildingSpec = {
+      ...s,
+      floors,
+      width: [Math.min(s.width[0], most), Math.min(s.width[1], most)],
+    };
+    if (L.h - spec.fh * floors[1] < 12) return 0;
+    return building(L, c, spec, out, troop);
+  };
+  /**
    * A metro line from column `from` to `to` with its floor at row `floor`: a lined tunnel `METRO_H` rows high under a
    * reinforced roof, ribbed every few metres, with cable runs, fans, fuse boxes, signals, posters and tags along its
    * walls, its rails and lamps; at each of `stations` (start column, name) a tiled platform `PLATFORM_W` columns long
@@ -1742,17 +1822,38 @@ function feature(L: Level, out: Spawn[]) {
     }
     const rw = 6 + int(r, 6);
     w = rw + 4;
-    ground(c0, 2);
-    const g = L.h;
-    ground(c0 + 2, rw, g + 2);
-    for (let c = c0 + 2; c < c0 + 2 + rw; c++) {
-      put(L, c, g + 2, MUD);
-      put(L, c, g + 1, WATER);
-    }
-    ground(c0 + 2 + rw, 2);
-    for (const c of [c0 + 1, c0 + 2 + rw]) soft(c, g - 1, LEAF, c0, c0 + w);
     L.next = c0 + w;
     const next = L.pickTheme ? L.pickTheme(t) : t;
+    if (CITY_LANDS.has(t.key) && CITY_LANDS.has(next.key)) {
+      // From one part of a city to the next: a street under a steel gantry with the district's name on it
+      ground(c0, w);
+      const g = L.h;
+      for (let c = c0; c < c0 + w; c++) put(L, c, g, PAVEMENT, t.fill);
+      for (const c of [c0 + 1, c0 + w - 2]) {
+        backWall(L, c, g - 10, 1, 10, STEEL);
+        L.props.push({ kind: "streetlight", x: px(c + (c === c0 + 1 ? 1 : -1)), y: g * TILE });
+      }
+      backWall(L, c0 + 1, g - 11, w - 2, 1, STEEL);
+      L.props.push({
+        kind: "sign",
+        x: c0 * TILE + (w * TILE) / 2,
+        y: (g - 11) * TILE,
+        text: DISTRICTS[next.key],
+        ink: "#ffffff",
+        board: DISTRICT_BOARD,
+        neon: false,
+      });
+    } else {
+      ground(c0, 2);
+      const g = L.h;
+      ground(c0 + 2, rw, g + 2);
+      for (let c = c0 + 2; c < c0 + 2 + rw; c++) {
+        put(L, c, g + 2, MUD);
+        put(L, c, g + 1, WATER);
+      }
+      ground(c0 + 2 + rw, 2);
+      for (const c of [c0 + 1, c0 + 2 + rw]) soft(c, g - 1, LEAF, c0, c0 + w);
+    }
     const length = Math.round((240 + int(r, 160)) * (next.long ?? 1));
     const kind = next.bosses.length && r() < 0.7 ? next.bosses[int(r, next.bosses.length)] : null;
     L.segment++;
@@ -2386,6 +2487,183 @@ function feature(L: Level, out: Spawn[]) {
       towers(c0, w);
       if (w >= 14 && r() < 0.55) underground(c0, w);
       enemies(c0, 3);
+      break;
+    }
+    case "highstreet": {
+      // A high street: a terrace of small shops, one or two storeys, with their awnings and signs over the pavement,
+      // benches, bins, bikes and planters in the gaps between them; then a crossing with its traffic lights, a bus
+      // stop and the phone wires strung along on poles, and the traffic and shoppers all the way along
+      ground(c0, 3);
+      const g = L.h;
+      for (let k = c0; k < c0 + 3; k++) put(L, k, g, PAVEMENT, t.fill);
+      let c = c0 + 3;
+      for (let n = 3 + int(r, 3); n > 0; n--) {
+        const bw = shop(c, [1, 2], 11);
+        if (!bw) break;
+        for (let k = c; k < c + bw; k++) put(L, k, g, PAVEMENT, t.fill);
+        c += bw;
+        if (r() < 0.55) {
+          const gap = 3 + int(r, 3);
+          ground(c, gap);
+          for (let k = c; k < c + gap; k++) put(L, k, g, PAVEMENT, t.fill);
+          prop(KERB_KIT[int(r, KERB_KIT.length)], c + int(r, gap - 1));
+          if (night || r() < 0.5) L.props.push({ kind: "streetlight", x: px(c + (gap >> 1)), y: g * TILE });
+          c += gap;
+        }
+      }
+      const sw = 20 + int(r, 10);
+      ground(c, sw);
+      for (let k = c; k < c + sw; k++)
+        put(L, k, g, k - c >= 4 && k - c < 9 && (k - c) % 2 === 0 ? PAVEMENT : ASPHALT, t.fill);
+      const lights = [px(c + 3), px(c + 9)];
+      for (const x of lights) L.props.push({ kind: "stoplight", x, y: g * TILE });
+      const stops: number[] = [];
+      if (placeProp(L, "busstop", c + 12)) stops.push(px(c + 12) + 4);
+      powerline(c + 1, c + sw - 1, "powerpole", 9 + int(r, 4));
+      c += sw;
+      w = c - c0;
+      out.push({
+        kind: "road",
+        x: px(c0),
+        y: g * TILE,
+        extra: [c0 * TILE, (c0 + w) * TILE, lights.length, ...lights, ...stops],
+      });
+      towers(c0, w);
+      if (r() < 0.6) spawn("manhole", c - sw + 16);
+      enemies(c0, w, -1, 0.7);
+      barrels(c0, w);
+      break;
+    }
+    case "skyway": {
+      // A street in the sky: escalators climb to a road deck high over the pavement, with the traffic and buses along
+      // it under its streetlights, and an arcade of small shops between the pillars underneath, a stairwell down to it
+      const H = 12;
+      const span = 40 + int(r, 30);
+      w = H + span + H + 2;
+      ground(c0, w);
+      const g = L.h;
+      const deck = g - H;
+      const d0 = c0 + H,
+        d1 = d0 + span;
+      for (let c = c0; c < c0 + w; c++) put(L, c, g, PAVEMENT, t.fill);
+      towers(c0, w);
+      for (let c = d0 + 3; c < d1 - 2; c += 10) backWall(L, c, deck + 2, 2, g - deck - 2, CONCRETE);
+      // The arcade, before the deck: a building clears its columns
+      const gaps: number[] = [];
+      let c = d0 + 2;
+      while (c < d1 - 10) {
+        const bw = shop(c, [1, 1], Math.min(12, d1 - 4 - c));
+        if (!bw) break;
+        for (let k = c; k < c + bw; k++) put(L, k, g, PAVEMENT, t.fill);
+        c += bw;
+        const gap = 3 + int(r, 3);
+        gaps.push(c + 1);
+        prop(KERB_KIT[int(r, KERB_KIT.length)], c + int(r, gap - 1));
+        c += gap;
+      }
+      for (let k = d0; k < d1; k++) {
+        put(L, k, deck, ASPHALT, 0);
+        put(L, k, deck + 1, REINFORCED, 0);
+      }
+      // The escalators: steel steps a row up a column on a steel truss, with handrails
+      const step = (x: number, row: number) => {
+        put(L, x, row, STEEL, METAL);
+        put(L, x, row + 1, METAL, METAL);
+        backWall(L, x, row + 2, 1, g - row - 2, METAL);
+      };
+      for (let k = 1; k < H; k++) {
+        step(d0 - H + k, g - k);
+        step(d1 + H - 1 - k, g - k);
+      }
+      const rail = (x: number, y: number, x2: number, y2: number) =>
+        L.props.push({ kind: "cable", x, y: y - 9, x2, y2: y2 - 9, sag: 0, deck: 0 });
+      rail((d0 - H + 1) * TILE, (g - 1) * TILE, d0 * TILE, (deck + 1) * TILE);
+      rail(d1 * TILE, (deck + 1) * TILE, (d1 + H - 1) * TILE, (g - 1) * TILE);
+      // A stairwell through the deck down to the arcade
+      const lc = gaps.length ? gaps[gaps.length >> 1] : d0 + (span >> 1);
+      put(L, lc, deck, LADDER, 0);
+      put(L, lc, deck + 1, LADDER, 0);
+      climb(lc, deck + 2, g);
+      // The street up top
+      const lights: number[] = [];
+      const stops: number[] = [];
+      for (let k = d0 + 2; k < d1 - 1; k += 9) L.props.push({ kind: "streetlight", x: px(k), y: deck * TILE });
+      for (const k of [d0 + 6, d1 - 7]) {
+        L.props.push({ kind: "stoplight", x: px(k), y: deck * TILE });
+        lights.push(px(k));
+      }
+      const bs = d0 + (span >> 1) + 3;
+      if (placeAt(L, "busstop", bs, deck)) stops.push(px(bs) + 4);
+      out.push({
+        kind: "road",
+        x: px(d0),
+        y: deck * TILE,
+        extra: [d0 * TILE, d1 * TILE, lights.length, ...lights, ...stops],
+      });
+      enemies(d0, span, deck, 0.7);
+      enemies(d0 + 2, span - 4, -1, 0.3);
+      if (t.enemies > 0 && r() < 0.4) spawn(r() < 0.5 ? "apc" : "armoredcar", d1 - 8, deck);
+      break;
+    }
+    case "hillside": {
+      // A hill town: streets climbing the slope in terraces, each a step up a cobbled retaining wall, a cottage or a
+      // corner shop on every terrace with its lamp and planter, and back down the far side
+      const ups = 2 + int(r, 3);
+      const downs = Math.max(1, ups - int(r, 2));
+      let c = c0;
+      ground(c, 2);
+      c += 2;
+      for (let k = 0; k < ups + downs; k++) {
+        const dir = k < ups ? -1 : 1;
+        for (let s = 3 + int(r, 2); s > 0; s--, c++) {
+          L.h += dir;
+          ground(c, 1);
+          for (let row = L.h; row < L.h + 3; row++) put(L, c, row, COBBLE, t.fill);
+        }
+        const tw = 14 + int(r, 10);
+        ground(c, tw);
+        for (let x = c; x < c + tw; x++) put(L, x, L.h, PAVEMENT, t.fill);
+        let x = c + 1;
+        if (r() < 0.8) {
+          const bw = shop(x, [1, 2], tw - 6);
+          for (let k = x; k < x + bw; k++) put(L, k, L.h, PAVEMENT, t.fill);
+          x += bw;
+        }
+        if (x < c + tw - 3) {
+          L.props.push({ kind: "streetlight", x: px(x + 1), y: L.h * TILE });
+          prop(KERB_KIT[int(r, KERB_KIT.length)], x + 2 + int(r, Math.max(1, c + tw - x - 4)));
+        }
+        c += tw;
+      }
+      ground(c, 2);
+      c += 2;
+      w = c - c0;
+      enemies(c0, w, -1, 0.8);
+      barrels(c0, w);
+      break;
+    }
+    case "utilities": {
+      // The town's services: pylons carrying the power in on their wires, a substation of transformers behind its wire,
+      // and the water main on its stands, with a water tower and the valves along it
+      w = 52 + int(r, 30);
+      ground(c0, w);
+      const g = L.h;
+      powerline(c0 + 2, c0 + w - 2, "pylon", 18 + int(r, 6), true);
+      const pr = g - 4;
+      fill(L, c0 + 2, pr, w - 4, 1, PIPE);
+      for (let c = c0 + 3; c < c0 + w - 3; c += 6)
+        L.props.push({ kind: "support", x: c * TILE + TILE / 2, y: (pr + 1) * TILE, h: (g - pr - 1) * TILE });
+      prop("watertower", c0 + 4, true);
+      for (let c = c0 + 9; c < c0 + w - 4; c += 14 + int(r, 8)) prop("valve", c);
+      const sc = c0 + (w >> 1) - 5;
+      for (let c = sc; c < sc + 11; c++) put(L, c, g, CONCRETE, t.fill);
+      L.props.push({ kind: "wire", x: px(sc) - 4, y: g * TILE, w: 11 * TILE });
+      prop("transformer", sc + 1);
+      prop("transformer", sc + 4);
+      prop("utilitybox", sc + 7);
+      prop("dangersign", sc + 9);
+      enemies(c0, w, -1, 0.7);
+      barrels(c0, w);
       break;
     }
     case "ocean": {

@@ -67,7 +67,8 @@ function dropIn(game: BattleGame): void {
   const sq = game.world.res(SQUAD);
   const { player } = game.c;
   const x0 = sq.players.length === 0 ? START_X : Math.round(sq.advance);
-  sq.advance = x0;
+  sq.advance = sq.best = x0;
+  sq.stallT = 0;
   sq.holdT = 0;
   sq.queue.length = 0;
   for (let p = 0; p < SQUAD_SIZE; p++) {

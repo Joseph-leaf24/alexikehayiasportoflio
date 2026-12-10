@@ -2,7 +2,20 @@
 import { describe, expect, it } from "vitest";
 import { runHeadless } from "@/engine";
 import { BattleGame } from "@/battle";
-import { cell, createLevel, extend, LADDER, METRO_H, PLATFORM_W, WATER, type Spawn } from "@/battle/level/blocks";
+import {
+  cell,
+  CITY_LANDS,
+  createLevel,
+  DISTRICTS,
+  extend,
+  LADDER,
+  METRO_H,
+  PIPE,
+  PLATFORM_W,
+  STEEL,
+  WATER,
+  type Spawn,
+} from "@/battle/level/blocks";
 import { inKeeping, THEMES } from "@/battle/level/themes";
 import { LEVEL } from "@/battle/level";
 import { DIRECTOR } from "@/battle/level/director";
@@ -126,5 +139,54 @@ describe("start and the director", () => {
     runHeadless(g.world, 0.2);
     expect(g.world.res(DIRECTOR).cuts).toBeGreaterThan(cuts);
     expect(sq.cutHard).toBe(true);
+  });
+});
+
+describe("city districts", () => {
+  it("raises a skyway street on a deck, its escalators stepping up a row a column to it, with traffic up top", () => {
+    const { L, s } = only("uptown", "skyway", 300, 4);
+    const road = s.find((p) => p.kind === "road")!;
+    const [x0, x1] = road.extra!;
+    const g = L.ground[(Math.floor(x0 / 8) + 2) & 511];
+    expect(road.y).toBe((g - 12) * 8);
+    // The escalator up to the deck's first column: a steel step a row higher each column
+    const d0 = Math.floor(x0 / 8);
+    for (let k = 1; k < 12; k++) expect(L.fg[cell(d0 - 12 + k, g - k)]).toBe(STEEL);
+    expect(x1 - x0).toBeGreaterThanOrEqual(40 * 8);
+    // A way down through the deck to the arcade underneath
+    expect(Array.from({ length: (x1 - x0) / 8 }, (_, k) => L.fg[cell(d0 + k, g - 12)]).includes(LADDER)).toBe(true);
+  });
+
+  it("lines a high street with small shops, and strings wires along its poles", () => {
+    const { L, s } = only("oldtown", "highstreet", 300, 6);
+    expect(s.some((p) => p.kind === "road")).toBe(true);
+    expect(L.props.filter((p) => p.kind === "sprite" && p.id === "powerpole").length).toBeGreaterThanOrEqual(2);
+    expect(L.props.filter((p) => p.kind === "cable").length).toBeGreaterThanOrEqual(4);
+    expect(L.props.filter((p) => p.kind === "sign").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("builds hill towns in terraces and the town's utilities: pylons, wires and the water main", () => {
+    const hill = only("oldtown", "hillside", 300, 2).L;
+    const rows = Array.from({ length: 250 }, (_, c) => hill.ground[(c + 40) & 511]);
+    expect(Math.max(...rows) - Math.min(...rows)).toBeGreaterThanOrEqual(6);
+    const { L } = only("industry", "utilities", 300, 2);
+    expect(L.props.filter((p) => p.kind === "sprite" && p.id === "pylon").length).toBeGreaterThanOrEqual(2);
+    expect(L.props.some((p) => p.kind === "cable")).toBe(true);
+    let pipe = 0;
+    for (let c = 0; c < 300; c++) if (L.fg[cell(c, L.ground[c & 511] - 4)] === PIPE) pipe++;
+    expect(pipe).toBeGreaterThan(30);
+  });
+
+  it("marks the border between two parts of a city with a gantry naming the district, and a river elsewhere", () => {
+    for (const [from, to, gate] of [
+      ["city", "oldtown", true],
+      ["city", "jungle", false],
+    ] as const) {
+      const L = createLevel(THEMES[from], 3, { length: 60 });
+      L.pickTheme = () => THEMES[to];
+      extend(L, 200);
+      expect(L.props.some((p) => p.kind === "sign" && p.text === DISTRICTS[to])).toBe(gate);
+    }
+    expect(CITY_LANDS.has("uptown") && CITY_LANDS.has("industry")).toBe(true);
   });
 });

@@ -14,7 +14,7 @@ import { indexOf, resource, type Haze, type Inset } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import { TAG_ARMOURED, TAG_BOSS, TAG_FLYING, TAG_PROP } from "../game/defs";
 import { LAVA } from "@/engine/terrain/materials";
-import { TEXT_LAYER, type RenderPass } from "../render";
+import type { RenderPass } from "../render";
 
 const MAX_HAZE = 8;
 const SANDY = new Set(["desert", "badlands", "canyon", "savanna"]);
@@ -294,16 +294,6 @@ function opticsPass(): RenderPass {
       if (o.inset.open > 0) {
         o.inset.size = Math.round(Math.min(v.w, v.h) * 0.3);
         fx.inset = o.inset;
-        // Its caption over the frame, and a blinking dot
-        const size = Math.round(o.inset.size * o.inset.open);
-        const m = Math.round(v.h * 0.05);
-        const x = v.w - m - size,
-          y = m + Math.round(v.h * 0.08);
-        if (o.inset.open > 0.9) {
-          f.text.push(o.insetLabel, x + 1, y - 7, 0xebebe0ff, 1, 0, TEXT_LAYER.BANNERS);
-          if (Math.floor(v.time * 2) % 2 === 0)
-            f.text.push("REC", x + size - 14, y + 3, 0xff3b3bff, 1, 0, TEXT_LAYER.BANNERS);
-        }
       } else fx.inset = null;
     },
   };

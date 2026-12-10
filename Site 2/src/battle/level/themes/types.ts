@@ -64,7 +64,11 @@ export type SetPiece =
   | "deepmetro"
   | "sewers"
   | "powerplant"
-  | "milbase";
+  | "milbase"
+  | "highstreet"
+  | "skyway"
+  | "hillside"
+  | "utilities";
 
 /** Enemy foot-soldier kinds. */
 export type Troop =

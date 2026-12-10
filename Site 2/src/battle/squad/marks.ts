@@ -8,7 +8,7 @@
 import { indexOf, PARTICLE_EMISSIVE, type ParticleBuffer } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import type { RenderPass, View } from "../render/extract";
-import { LAYER, TEXT_LAYER } from "../render/layers";
+import { LAYER } from "../render/layers";
 import { SQUAD } from "./squad";
 import {
   agentAt,
@@ -97,15 +97,12 @@ function lerped(g: BattleGame, v: View, id: number, out: { x: number; y: number 
 
 const p = { x: 0, y: 0 };
 
-/** P5's lock: brackets 6 px out closing to 1 px over the 0.8 s, and "LOCK" over each. */
+/** P5's lock: brackets 6 px out closing to 1 px over the 0.8 s. */
 function lockBoxes(g: BattleGame, f: Frame, v: View, a: ActiveSpecial, color: number): void {
   const left = Math.max(0, Math.min(1, (a.until - v.time) / LOCK_TIME));
   const pad = 1 + Math.round(left * 5);
   for (const id of a.ids) {
     bracketUnit(g, f.particles, v, id, pad, color);
-    if (!lerped(g, v, id, p)) continue;
-    const top = p.y - g.unitDef(id).h - pad - 6;
-    f.text.push("LOCK", (p.x - v.left) * v.zoom, (top - v.top) * v.zoom, color, 1, 1, TEXT_LAYER.POPUPS);
   }
 }
 

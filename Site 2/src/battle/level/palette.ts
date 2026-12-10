@@ -66,6 +66,8 @@ const LANDS: Readonly<Record<string, Palette>> = {
   fortress: P(0x40508a, 0xffd8a0, 0.32, 0.3),
   city: NEON,
   megacity: NEON,
+  uptown: NEON,
+  oldtown: PASTORAL,
   metroline: NEON,
   hq: NEON,
   suburbs: PASTORAL,

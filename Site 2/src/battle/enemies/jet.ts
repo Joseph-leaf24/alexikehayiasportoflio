@@ -177,7 +177,10 @@ export const JET_ENTRY: ScheduleEntry = {
       }
     const top = game.camera.top;
     const y = PLANES[type].high ? top + 14 + game.rng.spawn.next() * 10 : top + 20 + game.rng.spawn.next() * 30;
-    return game.spawn(`regime.jet.${type}`, x + 20, y, { facing: -1 }) ? 1 : 0;
+    // Clear of anything standing up into the sky along its run (a peak, a tower), or it would fly through it
+    let peak = Infinity;
+    for (let px = game.camera.left - 100; px <= x + 60; px += 16) peak = Math.min(peak, game.terrain.surfaceY(px, 0));
+    return game.spawn(`regime.jet.${type}`, x + 20, Math.min(y, peak - 24), { facing: -1 }) ? 1 : 0;
   },
 };
 

@@ -21,7 +21,6 @@ import { TAG_INFANTRY, TAG_BOSS, type EffectDef } from "../game/defs";
 import { TEAM_SQUAD } from "../game/teams";
 import { FLOW } from "../flow";
 import { beam } from "../render/beams";
-import { TEXT_LAYER, type RenderPass } from "../render";
 import { SQUAD } from "../squad/squad";
 import { season } from "./palette";
 import type { LevelSource } from "./generator";
@@ -193,7 +192,6 @@ export function installStory(game: BattleGame, level: LevelSource): Story {
       seasons(game, st, level, dt);
     },
   });
-  game.frames.add(storyPass(st));
   return st;
 }
 
@@ -317,21 +315,4 @@ function seasons(game: BattleGame, st: Story, level: LevelSource, dt: number): v
   const r = game.rng.sparkle;
   if (r.next() < dt * 6 * st.seasonK * game.detail)
     game.effect(look.fx, cam.left + r.next() * (cam.right - cam.left + 80), cam.top - 4, { rng: r });
-}
-
-/** The rival's name over his head, and his taunt when he shows. */
-function storyPass(st: Story): RenderPass {
-  return {
-    name: "story",
-    order: 655,
-    draw(g, f, v) {
-      if (!st.rival || !g.overlays || !g.world.alive(st.rival)) return;
-      const i = indexOf(st.rival);
-      const x = (g.core.pos.x[i] - v.left) * v.zoom;
-      const y = (g.core.pos.y[i] - g.core.body.h[i] - v.top) * v.zoom - 10;
-      if (x < -40 || x > v.w + 40 || y < -10 || y > v.h) return;
-      f.text.push(st.name, x, y, 0xff7060ff, 1, 1, TEXT_LAYER.POPUPS);
-      if (st.lineT > 0) f.text.push(`"${st.line}"`, x, y - 8, 0xffe8d0ff, 1, 1, TEXT_LAYER.POPUPS);
-    },
-  };
 }

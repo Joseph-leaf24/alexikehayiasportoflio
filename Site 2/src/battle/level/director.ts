@@ -13,7 +13,7 @@ import { TAG_ARMOURED, TAG_BOSS, TAG_FLYING, TAG_PROP } from "../game/defs";
 import { hostileTo, TEAM_SQUAD } from "../game/teams";
 import { LETTERBOX, LETTERBOX_TIME, letterbox } from "../render/letterbox";
 import { SQUAD } from "../squad/squad";
-import { closeUp, lookThrough, visionFor, VISION_NIGHT, VISION_THERMAL } from "./optics";
+import { closeUp, lookThrough, visionFor } from "./optics";
 
 /** A blast at least this big is worth a cut. */
 const BIG = 34;
@@ -42,11 +42,11 @@ export const DIRECTOR = resource<Director>("level.director");
 const between = (game: BattleGame, r: readonly [number, number]) => r[0] + game.rng.fx.next() * (r[1] - r[0]);
 
 /**
- * Cut to (x), or to entity `follow` as it moves, captioned `what`, for `hold` seconds, if the director is free to
+ * Cut to (x), or to entity `follow` as it moves, for `hold` seconds (`_what`, what it shows, is no longer captioned), if the director is free to
  * call one. `force` is for the moments that can't be missed (a boss going down, a nuke): it cuts in whatever else is
  * on, a boss fight or another cut, and the shot goes over to it all the way.
  */
-export function highlight(game: BattleGame, x: number, what = "", follow = 0, force = false, hold = HOLD): boolean {
+export function highlight(game: BattleGame, x: number, _what = "", follow = 0, force = false, hold = HOLD): boolean {
   const sq = game.world.tryRes(SQUAD);
   const lb = game.world.tryRes(LETTERBOX);
   const d = game.world.tryRes(DIRECTOR);
@@ -66,8 +66,8 @@ export function highlight(game: BattleGame, x: number, what = "", follow = 0, fo
   // After dark (or underground) the cut is often through night vision or thermal, and now and then by day
   const look = visionFor(game.sky.night, game.camera.top > game.terrain.surfaceY(x, 0) + 24, game.rng.fx.next());
   if (look) lookThrough(game, look, hold);
-  const tag = look === VISION_NIGHT ? " · NV" : look === VISION_THERMAL ? " · THERMAL" : "";
-  letterbox(game, "", (what ? `DIRECTOR CAM · ${what}` : "DIRECTOR CAM") + tag);
+  // The bars and the slow-motion only: no caption over the cut
+  letterbox(game);
   sq.cut = x;
   return true;
 }

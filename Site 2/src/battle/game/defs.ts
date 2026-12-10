@@ -105,6 +105,8 @@ export interface UnitDef {
   readonly move?: Partial<MoveSpec>;
   /** TAG_* bits. */
   readonly tags?: number;
+  /** Held to its track (a train on its rails): never lifted out of the ground by `game.unbury`. */
+  readonly fixed?: boolean;
   /** Multiplies incoming damage (0.5 takes half). */
   readonly armour?: number;
   /** Killed and flung outright by a blast that reaches it (light infantry), instead of only damaged. */

@@ -13,7 +13,7 @@
  */
 import { INK, pixelText } from "@/battle/art/sprites";
 import { BUILDINGS } from "@/battle/level/buildings";
-import { AIRPORT_STATIONS, STATIONS, type Level } from "@/battle/level/blocks";
+import { AIRPORT_STATIONS, DISTRICT_BOARD, DISTRICTS, STATIONS, type Level } from "@/battle/level/blocks";
 import { hash2, SPRITE_EMISSIVE, type RenderFrame } from "@/engine";
 import { registerShapeArt, registerStripArt, STRIP_PIECE, type ShapeSpec } from "../art";
 import type { BattleGame } from "../game/BattleGame";
@@ -448,6 +448,7 @@ const SIGN_LOOKS: SignLook[] = [
   ...[...new Set([...STATIONS, ...AIRPORT_STATIONS])].flatMap((text) =>
     ["#2a4a9a", "#1e2a3a"].map((board) => ({ text, board, ink: "#ffffff" }))
   ),
+  ...Object.values(DISTRICTS).map((text) => ({ text, board: DISTRICT_BOARD, ink: "#ffffff" })),
 ];
 const SIGNS = new Map<string, Shape>();
 for (const look of SIGN_LOOKS) {

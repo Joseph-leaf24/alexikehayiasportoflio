@@ -7,7 +7,7 @@
  *
  * System: bosses.director (director). Pass: bosses.bar (690).
  */
-import { indexOf, resource } from "@/engine";
+import { indexOf, resource, TILE } from "@/engine";
 import { TEAM_SQUAD } from "../../game/teams";
 import { FLOW } from "../../flow";
 import type { BattleGame } from "../../game/BattleGame";
@@ -57,6 +57,25 @@ export const BOSS = resource<Boss>("enemies.boss");
 export function liveBoss(game: BattleGame): number {
   const b = game.world.tryRes(BOSS);
   return b && b.id !== 0 && game.fighting(b.id) ? b.id : 0;
+}
+
+/** Rock or street this far over the feet counts as being underground (a storey's roof doesn't). */
+const COVER = 8 * TILE;
+
+/** A good part of the squad in the fight is underground (or on the way down): something solid well over their heads. */
+function underground(game: BattleGame): boolean {
+  const sq = game.world.tryRes(SQUAD);
+  if (!sq) return false;
+  const { pos } = game.core;
+  let n = 0,
+    under = 0;
+  for (const id of sq.players) {
+    if (!game.fighting(id)) continue;
+    const i = indexOf(id);
+    n++;
+    if (game.terrain.surfaceY(pos.x[i], 0) < pos.y[i] - COVER) under++;
+  }
+  return under > 0 && under * 4 >= n;
 }
 
 function release(game: BattleGame): void {
@@ -171,6 +190,9 @@ export function installBosses(
       }
       const arrive = ARRIVE_AT / game.more(2);
       if (boss.done || game.level.t < arrive || (w.tryRes(FLOW)?.phase ?? "play") !== "play") return;
+      // Not while the squad is down a metro or a tunnel: the boss comes in at the surface, and would wait up on the
+      // street with the squad held below it; it comes once they're back out under the sky
+      if (underground(game)) return;
       boss.done = true;
       // A faction's level brings its own boss
       const faction = factionOf(game);

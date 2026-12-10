@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createFrame, indexOf, runHeadless } from "@/engine";
 import { UNIT_HIDDEN } from "@/battle/game/components";
+import { TAG_ARMOURED, TAG_FLYING } from "@/battle/game/defs";
 import { AIR } from "@/engine/terrain/materials";
 import { BattleGame } from "@/battle";
 import {
@@ -161,7 +162,7 @@ describe("marks", () => {
   });
 
   it("leaves holes where the fighting is", () => {
-    const g = new BattleGame({ seed: 9 });
+    const g = new BattleGame({ seed: 4 });
     runHeadless(g.world, 40);
     expect(g.world.res(MARKS).holes).toBeGreaterThan(0);
   });
@@ -183,6 +184,31 @@ describe("allied support", () => {
     expect(visitsOf(g, "tank")).toBeGreaterThanOrEqual(1);
     const s = g.world.res(SUPPORT);
     for (const id of [...s.gunship.ids, ...s.tank.ids]) expect(g.world.alive(id)).toBe(true);
+  });
+
+  it("never leaves a vehicle or aircraft inside the ground: debris settling on it, a peak in a jet's way", () => {
+    // Worlds where the squad tank and the APC sank into settling debris and jets came in inside a mountain
+    for (const [theme, seed, secs] of [
+      ["autumn", 6, 30],
+      ["city", 5, 60],
+    ] as const) {
+      const g = new BattleGame({ seed, feature: { level: { theme } } });
+      const inside = new Set<string>();
+      runHeadless(g.world, secs, {
+        onTick: () => {
+          const { pos, body } = g.core;
+          const u = g.c.unit;
+          for (let k = 0; k < u.$.size; k++) {
+            const i = u.$.dense[k];
+            const tags = g.unitDef(g.world.idOf(i)).tags ?? 0;
+            if (!(tags & (TAG_ARMOURED | TAG_FLYING)) || u.flags[i] & UNIT_HIDDEN) continue;
+            if (g.terrain.overlapsSolid(pos.x[i], pos.y[i], body.hw[i], body.h[i]))
+              inside.add(`${theme}: ${g.unitDef(g.world.idOf(i)).name}`);
+          }
+        },
+      });
+      expect([...inside]).toEqual([]);
+    }
   });
 
   it("finds open water in the view, and runs boats along it on water levels", () => {

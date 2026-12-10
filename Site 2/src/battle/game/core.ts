@@ -4,8 +4,8 @@
  */
 import { TICK, type System } from "@/engine";
 import type { BattleGame } from "./BattleGame";
-import { UNIT_COUNTED, UNIT_DEAD, UNIT_HELD } from "./components";
-import type { AiMachine, Think } from "./defs";
+import { UNIT_COUNTED, UNIT_DEAD, UNIT_HELD, UNIT_HIDDEN } from "./components";
+import { TAG_ARMOURED, TAG_FLYING, TAG_SHIP, type AiMachine, type Think } from "./defs";
 
 /** Compile a state machine spec into a `Think`; state numbers are kept in `ai.state` (0 = not started). */
 export function machine(spec: AiMachine): Think {
@@ -118,9 +118,47 @@ export function installCore(game: BattleGame): void {
     run: () => game.timers.run(game, game.now),
   });
   world.addSystem({
+    name: "game.unbury",
+    phase: "late",
+    order: 990,
+    run: () => unbury(game),
+  });
+  world.addSystem({
     name: "game.origin",
     phase: "late",
     order: 1000,
     run: () => game.origin.update(),
   });
+}
+
+/** How far a vehicle is lifted, at most, to get it out of the ground. */
+const LIFT = 48;
+
+/**
+ * Last thing in the tick: a vehicle or aircraft (or its wreck) left inside the ground is lifted out on top. The
+ * vehicles ride the ground by hand (`groundUnder`) before the tick's terrain is final, so debris settling into a fresh
+ * hole could land in the hull for a tick, and a wide one could come in on a step. Ships ride the water and trains their
+ * rails; foot soldiers' bodies sort themselves out.
+ */
+function unbury(game: BattleGame): void {
+  const { pos, body, vel, kind } = game.core;
+  const u = game.c.unit;
+  const t = game.terrain;
+  for (let k = 0; k < u.$.size; k++) {
+    const i = u.$.dense[k];
+    const x = pos.x[i],
+      y = pos.y[i],
+      hw = body.hw[i],
+      h = body.h[i];
+    if (u.flags[i] & UNIT_HIDDEN || !t.overlapsSolid(x, y, hw, h)) continue;
+    const def = game.content.units.get(kind.def[i]);
+    const tags = def.tags ?? 0;
+    if (!(tags & (TAG_ARMOURED | TAG_FLYING)) || tags & TAG_SHIP || def.fixed) continue;
+    for (let up = 2; up <= LIFT; up += 2)
+      if (!t.overlapsSolid(x, y - up, hw, h)) {
+        pos.y[i] = y - up;
+        if (vel.vy[i] > 0) vel.vy[i] = 0;
+        break;
+      }
+  }
 }

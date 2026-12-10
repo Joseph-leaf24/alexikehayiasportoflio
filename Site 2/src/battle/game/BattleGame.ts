@@ -89,6 +89,9 @@ const errorReporter = () => {
 /** Chaos mode's enemy budget, against the usual. */
 const CHAOS_ENEMIES = 3.5;
 
+/** The least priority a banner needs to be shown (`banner`). */
+export const BANNER_MIN = 10;
+
 export class BattleGame {
   readonly options: ResolvedOptions;
   readonly budgets: Readonly<Budgets>;
@@ -276,13 +279,19 @@ export class BattleGame {
     this.camera.shake = Math.max(this.camera.shake, amount);
   }
 
-  /** Queue a banner (title text across the screen). */
+  /**
+   * Queue a banner (title text across the screen). Only the big moments come up (priority `BANNER_MIN` and over: the
+   * level card, a mission, a finale, a boss down, chaos, a nuclear strike); the flavour ones are dropped, so the
+   * screen stays mostly clear. The line under the title is kept for the `banner` event but never drawn.
+   */
   banner(text: string, sub = "", color = 0xffffffff, opts?: BannerOptions): void {
+    if ((opts?.priority ?? 0) < BANNER_MIN) return;
     this.banners.push(text, sub, color, opts);
   }
 
-  /** A short floating label at a world point ("P2 DOWN", "!"). */
+  /** A mark floating up from a world point ("!"); worded labels ("P2 DOWN", strike names) are no longer shown. */
   popup(text: string, x: number, y: number, color = 0xffffffff): void {
+    if (text.length > 1) return;
     this.popups.add(text, x, y, color);
   }
 

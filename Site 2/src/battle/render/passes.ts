@@ -376,7 +376,7 @@ export function screenPass(): RenderPass {
   };
 }
 
-/** Banners across the upper third, and popups floating up from their world points. */
+/** Banners across the upper third (the title only), and popups floating up from their world points. */
 export function textPass(): RenderPass {
   return {
     name: "text",
@@ -390,7 +390,6 @@ export function textPass(): RenderPass {
         const big = measureText(b.text, 3) < W - 16 ? 3 : 2;
         const y = Math.round(v.h * 0.26) - (b.t < BANNER_FADE ? Math.round((1 - alpha) * 6) : 0);
         f.text.push(b.text, W / 2, y, ((b.color & 0xffffff00) | a) >>> 0, big, 1, TEXT_LAYER.BANNERS);
-        if (b.sub) f.text.push(b.sub, W / 2, y + 6 * big, (0xe8e4dc00 | a) >>> 0, 1, 1, TEXT_LAYER.BANNERS);
       }
       const p = g.popups;
       for (let k = 0; k < p.n; k++) {

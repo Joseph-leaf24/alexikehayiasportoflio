@@ -11,6 +11,7 @@ import { TAG_BOSS, TAG_FLYING, TAG_PROP } from "../game/defs";
 import { hostileTo, TEAM_SQUAD } from "../game/teams";
 import { OFFSETS, queueDrop, SQUAD } from "./squad";
 import { boardingAt, riding } from "./apc";
+import { breach } from "./breach";
 
 const near: number[] = [];
 const props: number[] = [];
@@ -165,9 +166,9 @@ export function playerThink(game: BattleGame, id: number, i: number, dt: number)
   // Climbing into an overhang counts as stuck at once: back off and come at it again
   if (motor.mode[i] === MODE_CLIMB && vel.vy[i] === 0 && ai.cover[i] <= 0 && motor.stuckT[i] > 0.3) ai.cover[i] = 0.4;
   if (motor.stuckT[i] > 1.6) {
-    // Over it on the jetpack, or blow a way through
-    if (r.chance(0.5)) player.jet[i] = 3;
-    else throwGrenade(game, id, x + (dir || 1) * 24);
+    // Over it on the jetpack, or shoot a way through, whatever it's made of
+    if (r.chance(0.4)) player.jet[i] = 3;
+    else breach(game, id, dx >= 0 ? 1 : -1);
     motor.stuckT[i] = 0;
   }
   // Well behind its place and making no progress: blast a way on and fly, then drop back in
@@ -179,6 +180,7 @@ export function playerThink(game: BattleGame, id: number, i: number, dt: number)
     ai.t[i] = 0;
   } else if ((ai.t[i] += dt) > 4 && ai.t[i] - dt <= 4) {
     throwGrenade(game, id, x + 20);
+    breach(game, id, 1);
     player.jet[i] = 3;
   }
   if (ai.t[i] > 9) queueDrop(game, id);

@@ -9,6 +9,8 @@ import type { BattleGame } from "../game/BattleGame";
 import { MODE_CHUTE, MODE_WALK, UNIT_DEAD, UNIT_HIDDEN } from "../game/components";
 import { TAG_FLYING, TAG_PROP } from "../game/defs";
 import { hostileTo, TEAM_SQUAD } from "../game/teams";
+import { FLOW } from "../flow";
+import { breach } from "./breach";
 
 export const SQUAD_SIZE = 8;
 export const PLAYER_HP = 6;
@@ -28,6 +30,9 @@ export class Squad {
   holdT = 0;
   /** Never past this x (a feature holding the squad: a boss arena, a defence). */
   holdAt = Infinity;
+  /** The furthest the advance point got, and how long it has been stuck short of it with nothing holding it. */
+  best = START_X;
+  stallT = 0;
   /** A point the camera eases a little toward (a live boss), or NaN. */
   focus = NaN;
   /** A highlight the director cuts to (`level/director.ts`), or NaN; a boss's focus wins. */
@@ -138,6 +143,9 @@ export function queueDrop(game: BattleGame, id: number): void {
 }
 
 const near: number[] = [];
+/** Seconds the advance point may stall before the squad shoots its way on, and before it drops back in ahead. */
+const STALL_BREACH = 6;
+const STALL_DROP = 20;
 
 /** The advance point ("director" phase). */
 export function advanceSystem(game: BattleGame): System {
@@ -174,6 +182,21 @@ export function advanceSystem(game: BattleGame): System {
       if (!threat || sq.holdT > 2.5) sq.advance += sq.speed * dt;
       const mean = n > 0 ? sum / n : sq.advance;
       sq.advance = Math.min(sq.advance, front + 50, mean + 40, sq.holdAt);
+      // Nobody getting anywhere with nothing holding them (a wall no one can climb, a pit no one can leave): every
+      // soldier shoots a way on through the rock, once a second, and if even that doesn't do it they drop back in ahead
+      if (sq.advance > sq.best + 2 || sq.advance < sq.best - 400) {
+        sq.best = sq.advance;
+        sq.stallT = 0;
+      } else if (n > 0 && !threat && sq.holdAt === Infinity && (w.tryRes(FLOW)?.phase ?? "play") === "play") {
+        const was = sq.stallT;
+        sq.stallT += dt;
+        if (sq.stallT > STALL_BREACH && Math.floor(sq.stallT) !== Math.floor(was))
+          for (const id of sq.players) if (game.fighting(id)) breach(game, id, 1);
+        if (sq.stallT > STALL_DROP) {
+          for (const id of sq.players) if (game.fighting(id)) queueDrop(game, id);
+          sq.stallT = 0;
+        }
+      } else sq.stallT = 0;
     },
   };
 }

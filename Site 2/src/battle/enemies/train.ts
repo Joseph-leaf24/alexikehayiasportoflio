@@ -232,6 +232,7 @@ function carDef(kind: CarKind): UnitDef {
     ai: { think: machine(carAi(kind)), every: 2 },
     move: { speed: SPEED, jump: 0, climb: 0, stepUp: 1, swim: false, autoJump: false, ladders: false },
     tags: TAG_ARMOURED,
+    fixed: true,
     armour: spec.armour,
     corpse: 0.05,
     onDeath: carDeath(kind),

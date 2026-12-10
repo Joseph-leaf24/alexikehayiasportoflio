@@ -2007,6 +2007,12 @@ b(
 
 export const BUILDINGS: BuildingSpec[] = SPECS;
 export const SPEC_BY_KEY = new Map(SPECS.map((s) => [s.key, s]));
+/** Roofs too tall for a shop under a skyway deck. */
+const TALL_ROOFS = new Set(["helipad", "antenna", "spire", "tank", "billboard", "dome", "stepped"]);
+/** Small shops for high streets, hill towns and arcades: shop windows, three storeys at most, nothing tall on top. */
+export const SHOPS = SPECS.filter(
+  (s) => s.windows === "shop" && s.floors[1] <= 3 && s.width[0] <= 14 && !TALL_ROOFS.has(s.roof)
+);
 
 /** The buildings that stand in this kind of land; if there are none, the low ones from the common outdoor backdrops. */
 export function buildingsFor(kind: Backdrop) {

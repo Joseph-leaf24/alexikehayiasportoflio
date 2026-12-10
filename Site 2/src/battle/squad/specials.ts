@@ -122,7 +122,7 @@ const SPECIAL_NAMES = [
 
 /** The barricade's material in the biome at x: snow-covered in the cold, metal in the cities, else sandbags. */
 const SNOWY = new Set(["snow", "tundra", "summit"]);
-const URBAN = new Set(["city", "megacity", "suburbs", "industry", "hq", "refinery"]);
+const URBAN = new Set(["city", "megacity", "suburbs", "industry", "hq", "refinery", "oldtown", "uptown"]);
 function barricade(game: BattleGame): number {
   const key = game.world.tryRes(LEVEL)?.biome.key ?? "";
   return SNOWY.has(key) ? materials.SNOW : URBAN.has(key) ? materials.METAL : materials.SANDBAG;

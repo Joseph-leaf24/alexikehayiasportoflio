@@ -3,7 +3,7 @@
  * about pipelines, the scientist about overfitting, the agents player about tool calls), calls a kill streak or a
  * boss going down, shouts when a teammate falls, says so when running to help, thanks the medic after a revive, quips
  * on landing after a drop, and looks up when the sky goes strange. A bubble lasts a couple of seconds and follows
- * its speaker; each player waits a while between lines and never more than three talk at once. Bubbles are page
+ * its speaker; each player waits long between lines, one bubble on screen at a time, so it's rare. Bubbles are page
  * overlays: they hide while the visitor reads the page (`game.overlays`), like the boss bar.
  *
  * System: squad.chatter (late). Pass: chatter 650 (screen space, under the popups).
@@ -56,9 +56,9 @@ export const LINES = {
 
 /** Seconds a bubble shows; a player's wait before talking again; the least gap between any two lines. */
 const LIFE = 2.6;
-const OWN_GAP = 7;
-const ANY_GAP = 1.1;
-const MAX_BUBBLES = 3;
+const OWN_GAP = 40;
+const ANY_GAP = 12;
+const MAX_BUBBLES = 1;
 /** Bubble widths painted: from `BUBBLE_MIN` px in steps of 4. */
 const BUBBLE_MIN = 12;
 const BUBBLES = 34;

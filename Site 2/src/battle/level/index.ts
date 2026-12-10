@@ -8,7 +8,8 @@
  *
  * Systems: level.ambient (effects, every 2 ticks), level.weather (effects), level.biome (late).
  */
-import { BASE_ROW } from "@/battle/level/blocks";
+import { BASE_ROW, CITY_LANDS } from "@/battle/level/blocks";
+import { hash } from "./noise";
 import { resource, TILE } from "@/engine";
 import { backdropArt, registerBackdropArt, registerTroopArt, warmBackdrop } from "../art";
 import type { BattleGame } from "../game/BattleGame";
@@ -96,10 +97,13 @@ export function install(game: BattleGame): void {
   const level = game.world.setRes(LEVEL, new LevelSource(theme, game.options.seed));
   // Past the first, each biome is the land nearest the climate at its border (`climate.ts`), not the deck's next
   const recent: string[] = [];
+  const CITY_ROTATION = ROTATION.filter((k) => CITY_LANDS.has(k));
   const counts: Record<string, number> = { [theme.key]: 1 };
   level.old.pickTheme = (cur) => {
     const col = level.old.next;
-    const key = nextBiome(level.old.seed, col, cur.key, recent, ROTATION, counts);
+    // A city goes on through its districts most of the time before it gives way to open country
+    const city = CITY_LANDS.has(cur.key) && hash(level.old.seed + 29, col, 91) < 0.75;
+    const key = nextBiome(level.old.seed, col, cur.key, recent, city ? CITY_ROTATION : ROTATION, counts);
     counts[key] = (counts[key] ?? 0) + 1;
     recent.push(key);
     if (recent.length > RECENT_LANDS) recent.shift();

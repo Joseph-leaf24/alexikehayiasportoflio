@@ -153,7 +153,8 @@ describe("battle render extraction (headless)", () => {
     g.buildFrame(f, 0.5);
     expect(f.camera.x).toBe(1050);
     expect(f.terrain).toBe(g.terrain);
-    expect((f.text as TextList).count).toBe(2);
+    // The level card's title, without the line under it
+    expect((f.text as TextList).count).toBe(1);
     const daySky = f.sky.top;
     g.explode(1200, GROUND_Y, { r: 30 });
     g.sky.clock = 0.5;
@@ -201,5 +202,24 @@ describe("battle render extraction (headless)", () => {
     expect(err).toHaveBeenCalledTimes(1);
     book.frame(1, 0, 1);
     expect(painted).toBe(1);
+  });
+});
+
+describe("on-screen text", () => {
+  it("shows only the big banners, no line under them, and no worded popups", () => {
+    const g = stagedGame({});
+    g.banner("WILDFIRE", "the hills are burning");
+    g.banner("CHAOS UNLEASHED", "Everything, everywhere, all at once", 0xff4030ff, { priority: 12 });
+    const x = g.camera.x,
+      y = g.camera.top + 60;
+    g.popup("P2 DOWN", x, y);
+    g.popup("!", x, y);
+    runHeadless(g.world, 0.1);
+    expect(g.banners.current?.text).toBe("CHAOS UNLEASHED");
+    expect(g.banners.queue.some((b) => b.text === "WILDFIRE")).toBe(false);
+    expect(g.popups.n).toBe(1);
+    const f = createFrame();
+    g.buildFrame(f, 0);
+    expect((f.text as TextList).count).toBe(2);
   });
 });

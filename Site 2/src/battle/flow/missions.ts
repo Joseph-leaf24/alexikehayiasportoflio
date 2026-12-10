@@ -10,9 +10,6 @@
  */
 import { resource } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
-import type { RenderPass } from "../render/extract";
-import { TEXT_LAYER } from "../render/layers";
-import { liveBoss } from "../enemies/bosses";
 import { LEVEL } from "../level";
 import { failLevel, FLOW } from "./index";
 import { installDefend, placeDefend } from "./defend";
@@ -53,7 +50,7 @@ export class Mission {
 export const MISSION = resource<Mission>("flow.mission");
 
 /** Lands with streets enough for a motorcade. */
-const URBAN = new Set(["city", "megacity", "suburbs", "hq", "village"]);
+const URBAN = new Set(["city", "megacity", "suburbs", "hq", "village", "oldtown", "uptown"]);
 
 /** Level 1 is always an assault (and every level in endless play); after it 40/20/20/20. */
 function choose(game: BattleGame): MissionKind {
@@ -103,22 +100,6 @@ export function loseMission(game: BattleGame, why?: string): void {
   failLevel(game, why);
 }
 
-function objectivePass(): RenderPass {
-  return {
-    name: "flow.objective",
-    order: 695,
-    draw(g, f, v) {
-      const m = g.world.tryRes(MISSION);
-      if (!m || m.line === "" || g.world.res(FLOW).phase !== "play") return;
-      // In its last seconds a countdown flashes: off for a quarter of each half second
-      if (m.flash && Math.floor(v.time * 4) % 2 === 1) return;
-      // Under the boss's name and bar while one is in the fight
-      const y = liveBoss(g) !== 0 ? 26 : 6;
-      f.text.push(m.line, v.w / 2, y, m.flash ? 0xff5a4aff : 0xfff0c0ff, 1, 1, TEXT_LAYER.BANNERS);
-    },
-  };
-}
-
 export function installMissions(game: BattleGame): void {
   game.world.setRes(MISSION, new Mission());
   installSabotage(game);
@@ -138,5 +119,4 @@ export function installMissions(game: BattleGame): void {
     const m = game.world.res(MISSION);
     for (let k = 0; k < m.places.length; k++) m.places[k] += e.dx;
   });
-  game.frames.add(objectivePass());
 }
