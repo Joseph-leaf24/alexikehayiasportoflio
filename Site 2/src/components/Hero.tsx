@@ -9,8 +9,8 @@ import PlayerPortrait from "@/components/fx/PlayerPortrait";
 import { SQUAD } from "@/data/squad";
 
 /**
- * Hero section, styled as a title screen: the player line-up, focus areas and the "View Projects"
- * button, with the rest left open for the battle behind. Pressing and holding on it calls in an
+ * Hero section, styled as a title screen: the name, the player line-up, focus areas and the
+ * "View Projects" button, with the rest left open for the battle behind. Pressing and holding on it calls in an
  * airstrike on the scene.
  */
 const Hero = () => {
@@ -49,7 +49,7 @@ const Hero = () => {
 
   // Hero copy drifts up and fades as you scroll away, except with reduced motion. The GSAP scope is
   // the element, not the ref: React nulls the ref before this cleanup runs, and ScrollTrigger re-reads
-  // the scope while tearing down, which made GSAP warn "Invalid scope" every time the page was left.
+  // the scope while tearing down, so it needs one that is still valid then.
   useEffect(() => {
     const el = ref.current;
     if (!el || prefersReducedMotion()) return;
@@ -83,8 +83,11 @@ const Hero = () => {
         </div>
 
         <div className="hero__main">
-          {/* The page heading for screen readers and search, hidden to leave the room to the scene */}
-          <h1 className="sr-only">{profile.name}</h1>
+          <Reveal delay={250}>
+            <h1 className="display-xl hero__name">
+              <ScrambleText text={profile.name} duration={1100} />
+            </h1>
+          </Reveal>
 
           <div className="hero__meta">
             <Reveal className="hero__focus" delay={700}>

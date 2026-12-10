@@ -182,6 +182,11 @@ export const sceneState = {
   intel: blankIntel(),
   /** The spectator space at the bottom of the home page is in view: the scene keeps its full frame rate. */
   watching: false,
+  /**
+   * Where the scene's own text (level cards, captions, popups) is drawn: "always", or only while `watching`, so it
+   * never lands on the page's copy. The site sets "watch"; the Wallpaper keeps the default.
+   */
+  captions: "always" as "always" | "watch",
   /** The end-of-level white-out over the scene (0–1), so the page can fade its HUD with it. */
   white: 0,
   /** Domain card being hovered: that domain's player is pointed out in the scene (-1 = none). */
@@ -204,6 +209,12 @@ export const sceneState = {
 export const nav = { inApp: false };
 // Registered at import, before the router's own listener, so it is set before the new route renders
 if (typeof window !== "undefined") window.addEventListener("popstate", () => (nav.inApp = true));
+
+/** Pause or resume the battle from anywhere; every pause button listens for "scenepause" to stay in step. */
+export function setScenePaused(paused: boolean): void {
+  sceneState.paused = paused;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("scenepause"));
+}
 
 /** Ping the scene on UI events: the loader exit, page transitions, card hovers and tab changes. */
 export const triggerPulse = () => {

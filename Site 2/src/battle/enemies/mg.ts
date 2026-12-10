@@ -11,7 +11,7 @@ import { troopArt } from "../art";
 import { infantryAi, REGIME_RIFLE } from "./infantry";
 import { scratch } from "./state";
 
-export const MG_GUN: WeaponDef = {
+const MG_GUN: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Machine gun",
   range: 230,
@@ -43,7 +43,7 @@ function sandbags(game: BattleGame, i: number): void {
   }
 }
 
-export const MG_NEST: UnitDef = {
+const MG_NEST: UnitDef = {
   name: "MG nest",
   hw: 7,
   h: 12,

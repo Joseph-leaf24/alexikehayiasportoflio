@@ -64,14 +64,14 @@ export interface AiMachine {
   readonly states: Readonly<Record<string, AiState>>;
 }
 
-export interface AiSpec {
+interface AiSpec {
   readonly think: Think | AiMachine;
   /** Think every n ticks (default 3: 10 Hz), staggered across units. */
   readonly every?: number;
 }
 
 /** Which frame of a unit's art set to draw (see `render/poses.ts`). */
-export type PoseFn = (game: BattleGame, i: number) => number;
+type PoseFn = (game: BattleGame, i: number) => number;
 
 /** Draws extra sprites for a unit after its body (a parachute, a jetpack flame, a turret on a hull). */
 export type UnitDrawFn = (game: BattleGame, i: number, x: number, y: number, ctx: DrawSink) => void;

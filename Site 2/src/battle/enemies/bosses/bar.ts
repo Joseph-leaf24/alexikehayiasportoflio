@@ -22,7 +22,7 @@ export function bossBarPass(): RenderPass {
     order: 690,
     draw(g, f, v) {
       const id = liveBoss(g);
-      if (id === 0) return;
+      if (id === 0 || !g.overlays) return;
       const i = indexOf(id);
       const { hp, max } = g.core.health;
       const k = Math.max(0, Math.min(1, hp[i] / max[i]));

@@ -13,10 +13,10 @@ import type { BossKind, SetPiece, Theme, Troop } from "./themes";
 /** Edge of one block, in scene pixels. */
 export const TILE = 8;
 /** Rows of blocks, with room above BASE_ROW for the tallest mountains and below it for deep caverns. */
-export const ROWS = 240;
+const ROWS = 240;
 /** Columns kept in memory; a power of two so `c & MASK` indexes the ring. */
-export const RING = 512;
-export const MASK = RING - 1;
+const RING = 512;
+const MASK = RING - 1;
 /** Ground row of the flat lowlands and the landing zone. */
 export const BASE_ROW = 148;
 /** Limits of terrainAt's hills and valleys; set-piece mountains go far higher. */
@@ -154,10 +154,6 @@ export const TILE_HP = Uint8Array.from([
   // reinforced concrete
   32,
 ]);
-/** 1 for loose ground that slides down into a crater dug beneath it. */
-export const LOOSE = new Uint8Array(KINDS).map((_, k) =>
-  k === SAND || k === GRAVEL || k === SNOW || k === SCREE || k === ASH || k === SALT ? 1 : 0
-);
 
 /** An entity for the game to create, at world-px x and feet y; a boat's y is the water line. */
 export interface Spawn {

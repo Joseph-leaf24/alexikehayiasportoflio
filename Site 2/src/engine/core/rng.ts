@@ -5,7 +5,7 @@
  */
 
 /** murmur3's 32-bit finaliser: a cheap, well-mixed integer hash. */
-export function hash32(x: number): number {
+function hash32(x: number): number {
   x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
   return (x ^ (x >>> 16)) >>> 0;
@@ -229,5 +229,3 @@ export class RngStreams {
     return h;
   }
 }
-
-export const streams = (seed: number): RngStreams => new RngStreams(seed);

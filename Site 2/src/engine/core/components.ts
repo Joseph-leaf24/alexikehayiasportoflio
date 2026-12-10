@@ -5,29 +5,14 @@ import { INDEX_MASK } from "./ecs";
 
 /* body.flags */
 export const BODY_GROUNDED = 1 << 0;
-export const BODY_FLYING = 1 << 1;
-export const BODY_SWIMMING = 1 << 2;
-export const BODY_NO_GRAVITY = 1 << 3;
 export const BODY_COLLIDES_TERRAIN = 1 << 4;
 export const BODY_SOLID_TO_SHOTS = 1 << 5;
-export const BODY_SOLID_TO_UNITS = 1 << 6;
 /** Left out of the spatial hash (bullets, debris, props nobody queries for). */
 export const BODY_UNINDEXED = 1 << 7;
-export const BODY_CLIMBING = 1 << 8;
 export const BODY_INVULNERABLE = 1 << 9;
-/** Bits from here up are the game's own. */
-export const BODY_USER = 1 << 16;
-
-/**
- * sprite.flags: the low bits are the renderer's SPRITE_* flags passed straight through (flipX = 1, emissive = 2,
- * …); this one is the core's, and tells the sprite pass to skip the entity.
- */
-export const SPRITE_HIDDEN = 1 << 7;
 
 export const TEAM_NEUTRAL = 0;
 export const TEAM_SQUAD = 1;
-/** Factions take 2 and up (spatial team masks cover 0..31). */
-export const TEAM_FIRST_FACTION = 2;
 
 export function defineCoreComponents(ecs: Ecs) {
   return {

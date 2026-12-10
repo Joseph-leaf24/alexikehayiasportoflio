@@ -61,7 +61,7 @@ export interface PhysicsConfig {
   lavaIgnite: number;
 }
 
-export const DEFAULT_PHYSICS: PhysicsConfig = {
+const DEFAULT_PHYSICS: PhysicsConfig = {
   maxMoves: 3000,
   maxActiveChunks: 64,
   fireSpread: 0.08,

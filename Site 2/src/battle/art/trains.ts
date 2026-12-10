@@ -1,5 +1,5 @@
 /**
- * Trains, all new art. On the battlefield: the Regime's armoured diesel with its roof MG, fuel tankers (black or
+ * Art for the trains. On the battlefield: the Regime's armoured diesel with its roof MG, fuel tankers (black or
  * silver, a hazard diamond on the side), passenger coaches (green or red, troops at the windows), boxcars and a flak
  * car, each on its own stretch of rail, facing right, pivoted at the rail under its middle; per car two wheel frames
  * (per livery), then a charred wreck. Far off: small hazy trains for the backdrop's railway (`FAR_CARS`), and the
@@ -404,7 +404,7 @@ export type RailStyle = "stone" | "steel";
 export const railArt = (style: RailStyle) => `backdrop.rail.${style}`;
 /** The band's width (it tiles), its rail's height from the top, and how far its piers reach down. */
 const BAND_W = 256;
-export const RAIL_Y = 24;
+const RAIL_Y = 24;
 const BAND_H = RAIL_Y + 260;
 
 /** A pixel's worth of noise, the same every time. */

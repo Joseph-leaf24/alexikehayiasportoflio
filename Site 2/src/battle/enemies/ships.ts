@@ -39,7 +39,7 @@ export function waterline(game: BattleGame, x: number, y0: number): number {
   return NaN;
 }
 
-export const SHIP_MG: WeaponDef = {
+const SHIP_MG: WeaponDef = {
   ...TANK_MG,
   name: "Ship MG",
   range: 320,
@@ -489,7 +489,7 @@ function shipDef(
   };
 }
 
-export const BATTLESHIP = shipDef(
+const BATTLESHIP = shipDef(
   "Battleship",
   "vehicle.battleship",
   90,
@@ -501,7 +501,7 @@ export const BATTLESHIP = shipDef(
   battleshipPose
 );
 
-export const CARRIER = shipDef(
+const CARRIER = shipDef(
   "Aircraft carrier",
   "vehicle.carrier",
   130,
@@ -517,7 +517,7 @@ export const CARRIER = shipDef(
   }
 );
 
-export const SUBMARINE = shipDef(
+const SUBMARINE = shipDef(
   "Missile submarine",
   "vehicle.submarine",
   60,

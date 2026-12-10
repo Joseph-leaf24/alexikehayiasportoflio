@@ -12,13 +12,12 @@ import { projectileSystem } from "./projectiles";
 import { terrainSystems } from "./terrain";
 import { weaponsSystem } from "./weapons";
 
-export { hurt, kill, playerOf, LETHAL } from "./damage";
+export { hurt, kill, playerOf } from "./damage";
 export { explode } from "./explosions";
-export { DEFAULT_MOVE, GRAVITY, knock, moveBox, moveUnit, pushOut, SUB_STEP, type Mover } from "./locomotion";
-export { spawnUnit, unitIndex, type SpawnOptions } from "./spawn";
+export { DEFAULT_MOVE, GRAVITY, knock } from "./locomotion";
+export { spawnUnit, type SpawnOptions } from "./spawn";
 export { fireWeapon, lobAt, shoot, type ShotOptions } from "./weapons";
-export { hitscan, type HitscanOptions, type HitscanResult } from "./hitscan";
-export { CRUSH_DAMAGE, CRUSH_SPEED, GENERATE_AHEAD } from "./terrain";
+export { hitscan } from "./hitscan";
 
 export function install(game: BattleGame): void {
   const w = game.world;

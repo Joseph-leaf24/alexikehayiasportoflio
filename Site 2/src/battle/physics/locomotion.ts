@@ -59,7 +59,7 @@ export const DEFAULT_MOVE: Readonly<MoveSpec> = {
 };
 
 /** Most px moved per sub-step on either axis: half a cell, so a move can never pass through one. */
-export const SUB_STEP = TILE / 2;
+const SUB_STEP = TILE / 2;
 /** Sub-steps per tick at most (a body flung at 1,900 px/s still moves exactly). */
 const MAX_SUB = 16;
 /** Seconds a blast takes control away for, at least, before landing gives it back. */
@@ -108,7 +108,7 @@ export function knock(game: BattleGame, id: number, vx: number, vy: number): voi
 /* ---------------------------------------------------------------- the box mover */
 
 /** A moving box: feet position, velocity, and what it hit. Module scratch, so moving allocates nothing. */
-export interface Mover {
+interface Mover {
   x: number;
   y: number;
   vx: number;
@@ -139,7 +139,7 @@ function stepUp(t: Terrain, s: Mover, nx: number, hw: number, h: number, step: n
  * when grounded), then y (landing flush on floors, stopping flush under ceilings). Sets `grounded` from the cell
  * under the feet afterwards.
  */
-export function moveBox(t: Terrain, s: Mover, hw: number, h: number, step: number, dt: number): void {
+function moveBox(t: Terrain, s: Mover, hw: number, h: number, step: number, dt: number): void {
   const dist = Math.max(Math.abs(s.vx), Math.abs(s.vy)) * dt;
   const n = dist > SUB_STEP ? Math.min(MAX_SUB, Math.ceil(dist / SUB_STEP)) : 1;
   const sdt = dt / n;
@@ -183,7 +183,7 @@ export function moveBox(t: Terrain, s: Mover, hw: number, h: number, step: numbe
  * Find the nearest room for a box that overlaps terrain: straight up first (out of sand or rubble), then a cell or
  * two to either side, then down, then anywhere up the column. Writes the spot into `s`; false when it was clear.
  */
-export function pushOut(t: Terrain, s: Mover, hw: number, h: number): boolean {
+function pushOut(t: Terrain, s: Mover, hw: number, h: number): boolean {
   const x = s.x;
   if (free(t, x, s.y, hw, h)) return false;
   const base = Math.floor(s.y / TILE) * TILE;
@@ -243,7 +243,7 @@ function floatY(t: Terrain, x: number, y: number, h: number): number {
 }
 
 /** Move one unit for one tick. */
-export function moveUnit(game: BattleGame, i: number, dt: number): void {
+function moveUnit(game: BattleGame, i: number, dt: number): void {
   const t = game.terrain;
   const { pos, vel, body } = game.core;
   const { motor, intent, unit } = game.c;

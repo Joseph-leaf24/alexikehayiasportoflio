@@ -53,7 +53,7 @@ function paintSpitter(c: CanvasRenderingContext2D, pose: number): void {
   px(3, -6, 1, 1, ACID);
 }
 
-export const BROOD_GLOB: ProjectileDef = {
+const BROOD_GLOB: ProjectileDef = {
   speed: 140,
   life: 3,
   damage: 0,
@@ -66,7 +66,7 @@ export const BROOD_GLOB: ProjectileDef = {
   trailRate: 12,
 };
 
-export const SPITTER_GLOB: WeaponDef = {
+const SPITTER_GLOB: WeaponDef = {
   name: "Acid glob",
   range: RANGE,
   cadence: EVERY,
@@ -106,7 +106,7 @@ function spitterThink(game: BattleGame, id: number, i: number, dt: number): void
   }
 }
 
-export const SPITTER: UnitDef = {
+const SPITTER: UnitDef = {
   name: "Spitter",
   hw: 4,
   h: 12,

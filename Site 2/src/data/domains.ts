@@ -10,7 +10,7 @@ interface ProjectLink {
   index: number;
 }
 
-export interface Domain {
+interface Domain {
   id: DomainId;
   /** Step in the data lifecycle */
   step: string;
@@ -48,8 +48,6 @@ export const domains: Domain[] = [
     projects: [
       { category: "machineLearning", index: 0 },
       { category: "nlp", index: 1 },
-      { category: "mlops", index: 0 },
-      { category: "nlp", index: 0 },
     ],
     explore: "mlops",
     icon: Database,
@@ -116,7 +114,6 @@ export const domains: Domain[] = [
     projects: [
       { category: "mlops", index: 0 },
       { category: "nlp", index: 1 },
-      { category: "machineLearning", index: 0 },
     ],
     explore: "mlops",
     icon: Rocket,

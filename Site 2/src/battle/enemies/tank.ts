@@ -35,7 +35,7 @@ interface TankSpec {
 const LIGHT: TankSpec = { stop: 240, shell: 230, reload: 2.8, hull: 0 };
 const MEDIUM: TankSpec = { stop: 230, shell: 290, reload: 2.5, hull: WHEEL_FRAMES * TANK_AIMS.length };
 
-export const TANK_SHELL: ProjectileDef = {
+const TANK_SHELL: ProjectileDef = {
   art: "ord.tankshell",
   speed: 230,
   life: 4,
@@ -169,8 +169,8 @@ function tankDef(name: string, spec: TankSpec, hp: number, score: number, speed:
   };
 }
 
-export const TANK = tankDef("Light tank", LIGHT, 36, 1500, 30, 14);
-export const MEDIUM_TANK = tankDef("Medium tank", MEDIUM, 50, 2000, 32, 15);
+const TANK = tankDef("Light tank", LIGHT, 36, 1500, 30, 14);
+const MEDIUM_TANK = tankDef("Medium tank", MEDIUM, 50, 2000, 32, 15);
 
 export const TANK_ENTRY: ScheduleEntry = {
   id: "regime.tank",

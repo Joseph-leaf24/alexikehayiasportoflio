@@ -57,7 +57,7 @@ const LOOK = 40;
 const COOK = 1.2;
 const TOWED = 14;
 
-export class Traffic {
+class Traffic {
   readonly roads: Road[] = [];
   /** Road spawns placed but not yet near the camera. */
   readonly pending: Spawn[] = [];

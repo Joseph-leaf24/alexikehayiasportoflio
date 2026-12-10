@@ -9,13 +9,15 @@ const snap2 = (v: number) => Math.round(v / 2) * 2;
 /** Controls that lean toward the pointer while hovered; the ring sticks to them. */
 const MAGNETIC = ".btn-px, .hud-nav a, .back-link, .site-footer__top, .hud-burger, [data-magnetic]";
 
-/** Pixel crosshair: a dot plus a lagging bracket with labels from `data-cursor`, and magnetic controls. Mouse only. */
+/**
+ * Pixel brackets that follow the system pointer (which stays visible), with labels from `data-cursor`, and
+ * magnetic controls. Mouse only.
+ */
 export default function Cursor() {
   const [enabled] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(hover: hover) and (pointer: fine)").matches
   );
   const rootRef = useRef<HTMLDivElement>(null);
-  const dotRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
 
@@ -117,7 +119,6 @@ export default function Cursor() {
       drawn.rx = ring.x;
       drawn.ry = ring.y;
       // Snapped to a 2 px grid so the cursor moves in pixel steps, like the scene
-      if (dotRef.current) dotRef.current.style.transform = `translate3d(${snap2(pos.x)}px, ${snap2(pos.y)}px, 0)`;
       if (ringRef.current) ringRef.current.style.transform = `translate3d(${snap2(ring.x)}px, ${snap2(ring.y)}px, 0)`;
       raf = requestAnimationFrame(loop);
     };
@@ -150,7 +151,6 @@ export default function Cursor() {
       <div ref={ringRef} className="cursor__ring">
         <span ref={labelRef} className="cursor__label" />
       </div>
-      <div ref={dotRef} className="cursor__dot" />
     </div>
   );
 }

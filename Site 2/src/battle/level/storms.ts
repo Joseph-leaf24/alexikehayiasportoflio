@@ -67,7 +67,7 @@ const EFFECTS: Readonly<Record<string, EffectDef>> = {
   },
 };
 
-export class Storm {
+class Storm {
   kind: Kind = "thunder";
   /** Seconds into the front, and how long it lasts; −1 between fronts. */
   t = -1;

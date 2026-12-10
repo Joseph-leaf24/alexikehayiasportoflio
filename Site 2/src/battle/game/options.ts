@@ -48,8 +48,6 @@ export interface BattleOptions {
   viewW?: number;
   viewH?: number;
   budgets?: Partial<Budgets>;
-  /** Per-system timings for the debug overlay (`?debug=1`); off, systems aren't timed. */
-  debug?: boolean;
   /** Report a throwing system and carry on (`world.onError`), for long unattended runs. */
   unattended?: boolean;
   /** Seconds per day–night cycle (default 240); and where in it the battle starts, 0..1. */
@@ -66,7 +64,6 @@ export interface ResolvedOptions {
   readonly viewW: number;
   readonly viewH: number;
   readonly budgets: Readonly<Budgets>;
-  readonly debug: boolean;
   readonly unattended: boolean;
   readonly dayLength: number;
   readonly timeOfDay: number;
@@ -80,7 +77,6 @@ export function resolveOptions(o: BattleOptions): ResolvedOptions {
     viewW: o.viewW ?? 480,
     viewH: o.viewH ?? 270,
     budgets: { ...budgetsFromQuality(qualityFor("high")), ...o.budgets },
-    debug: o.debug ?? false,
     unattended: o.unattended ?? false,
     dayLength: o.dayLength ?? 240,
     timeOfDay: o.timeOfDay ?? 0.15,

@@ -95,7 +95,7 @@ interface Miner {
   phase: number;
 }
 
-export class Mines {
+class Mines {
   readonly lifts: Lift[] = [];
   readonly rails: Rail[] = [];
   readonly belts: Belt[] = [];

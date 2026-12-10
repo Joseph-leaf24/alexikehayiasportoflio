@@ -17,7 +17,7 @@ const MISSILE_MAX = 420;
 /** Missile steering, rad/s. */
 const TURN = 3;
 
-export const REGIME_ROCKET: ProjectileDef = {
+const REGIME_ROCKET: ProjectileDef = {
   art: "ord.rocket",
   speed: LAUNCH,
   life: 2.2,
@@ -33,7 +33,7 @@ export const REGIME_ROCKET: ProjectileDef = {
 /** Where each missile in flight is headed, by projectile id. */
 const AIMS = resource<Map<number, { x: number; y: number }>>("enemies.missiles");
 
-export const REGIME_MISSILE: ProjectileDef = {
+const REGIME_MISSILE: ProjectileDef = {
   art: "ord.missile",
   speed: MISSILE,
   life: 3,
@@ -81,7 +81,7 @@ export function homeMissile(game: BattleGame, id: number, x: number, y: number):
 }
 
 /** The launcher: a rocket straight at the target, or two times in five a missile at the ground under it. */
-export const ROCKET_LAUNCHER: WeaponDef = {
+const ROCKET_LAUNCHER: WeaponDef = {
   name: "Rocket launcher",
   range: 210,
   cadence: 3,
@@ -106,7 +106,7 @@ export const ROCKET_LAUNCHER: WeaponDef = {
   },
 };
 
-export const ROCKET_TROOPER: UnitDef = {
+const ROCKET_TROOPER: UnitDef = {
   name: "Rocket trooper",
   hw: 3,
   h: 15,

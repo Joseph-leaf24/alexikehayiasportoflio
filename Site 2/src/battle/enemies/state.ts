@@ -5,7 +5,7 @@
 import { resource, type ObjectComponent } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 
-export interface UnitScratch {
+interface UnitScratch {
   /** Cooldowns and clocks, seconds; each unit says which is which. */
   a: number;
   b: number;

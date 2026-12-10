@@ -67,6 +67,10 @@ export function defineGameComponents(world: World) {
       killer: "u32",
       /** How big it's drawn: 1, or a giant's 2 (`enemies/giants.ts`). */
       scale: ["f32", 1],
+      /** Seconds left of a shot's kick, of a hard landing's crouch, and airborne so far (`render/poses.ts`). */
+      kick: "f32",
+      land: "f32",
+      air: "f32",
     }),
     /** Locomotion state and tuning (copied from the def's MoveSpec at spawn; per-unit so pickups can change it). */
     motor: world.defineComponent("motor", {

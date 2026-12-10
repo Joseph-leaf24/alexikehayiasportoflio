@@ -24,7 +24,7 @@ const SHELL_GRAVITY = 300;
 const ROCKET_GRAVITY = 160;
 const FLAK_SPEED = 360;
 
-export const GUN_SHELL: ProjectileDef = {
+const GUN_SHELL: ProjectileDef = {
   art: "ord.shell",
   speed: 260,
   life: 5,
@@ -38,7 +38,7 @@ export const GUN_SHELL: ProjectileDef = {
   glow: { color: 0xffc860, radius: 10, intensity: 0.6 },
 };
 
-export const GUN_ROCKET: ProjectileDef = {
+const GUN_ROCKET: ProjectileDef = {
   art: "ord.rocket",
   speed: 220,
   life: 5,
@@ -52,7 +52,7 @@ export const GUN_ROCKET: ProjectileDef = {
 };
 
 /** The events director's rocket barrage: a bigger warhead on a longer, brighter trail, fired in from off the map. */
-export const BARRAGE_ROCKET: ProjectileDef = {
+const BARRAGE_ROCKET: ProjectileDef = {
   ...GUN_ROCKET,
   speed: 300,
   explode: { r: 20 },
@@ -61,7 +61,7 @@ export const BARRAGE_ROCKET: ProjectileDef = {
 };
 
 /** A flak round: bursts where its fuse is set to, near the target, not on what it passes. */
-export const GUN_FLAK: ProjectileDef = {
+const GUN_FLAK: ProjectileDef = {
   speed: FLAK_SPEED,
   life: 1,
   damage: 0,
@@ -320,9 +320,10 @@ function gunDef(spec: GunSpec): UnitDef {
   };
 }
 
-export const GUNS: Readonly<Record<GunKind, UnitDef>> = Object.fromEntries(
-  SPECS.map((s) => [s.kind, gunDef(s)])
-) as Record<GunKind, UnitDef>;
+const GUNS: Readonly<Record<GunKind, UnitDef>> = Object.fromEntries(SPECS.map((s) => [s.kind, gunDef(s)])) as Record<
+  GunKind,
+  UnitDef
+>;
 
 /** The unit a level's gun spawn is. */
 export const gunUnit = (kind: GunKind) => `regime.${kind}`;

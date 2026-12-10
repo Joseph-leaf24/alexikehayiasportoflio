@@ -40,7 +40,7 @@ const HIGH = 150;
 const LAND_SPEED = 90;
 const LIFT_SPEED = 95;
 
-export class AirTraffic {
+class AirTraffic {
   readonly planes: Plane[] = [];
   /** Runways placed but not yet near the camera. */
   readonly pending: Spawn[] = [];

@@ -22,7 +22,7 @@ import type { FootKind } from "./roster";
 import { airY, type ScheduleEntry } from "./schedule";
 
 /** What the events need from the enemies feature. */
-export interface EventKit {
+interface EventKit {
   /** A foot soldier of the side fighting now at x, on the ground (`chuteY` NaN) or by parachute; its id, or 0. */
   troop(game: BattleGame, x: number, chuteY: number, kind?: FootKind): number;
   jet: ScheduleEntry;
@@ -35,7 +35,7 @@ export interface EventKit {
   train: ScheduleEntry;
 }
 
-export interface BattleEvent {
+interface BattleEvent {
   id: string;
   title: string;
   sub: string;
@@ -49,7 +49,7 @@ export interface BattleEvent {
 }
 
 /** The director's state: when the next event is due, and the last few. */
-export class Events {
+class Events {
   next = 25;
   readonly recent: string[] = [];
   constructor(readonly kit: EventKit) {}
@@ -312,7 +312,7 @@ export const EVENT_LIST: readonly BattleEvent[] = [
 ];
 
 /** The events that suit the fight now, less the last few. */
-export function eligible(game: BattleGame, recent: readonly string[]): BattleEvent[] {
+function eligible(game: BattleGame, recent: readonly string[]): BattleEvent[] {
   const regime = factionOf(game) === "regime";
   return EVENT_LIST.filter((e) => (!e.regime || regime) && (e.from ?? 1) <= game.level.no && !recent.includes(e.id));
 }

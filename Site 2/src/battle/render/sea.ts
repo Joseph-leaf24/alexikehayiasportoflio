@@ -28,6 +28,8 @@ const FOAM_POSES = 4;
 /** Caustics: 16 px across, in two shimmer phases; drawn down this many shading pieces. */
 const CAUSTIC_POSES = WAVE * 2;
 const CAUSTIC_PIECES = 3;
+/** Rows the sky's reflection reaches down from the surface. */
+const SHEEN_H = 10;
 
 /** How far the surface heaves at column `col` at time `t`: two swells running at different speeds. */
 const heave = (col: number, t: number) =>
@@ -117,6 +119,23 @@ export function registerSeaArt(game: BattleGame): void {
       ctx.fillRect(-1, 0, 3, 1);
     },
   });
+  // The sky mirrored in the top of the water: white (tinted per frame), thinning downward in dithered steps
+  registerShapeArt(c, "sea.sheen", {
+    w: TILE,
+    h: SHEEN_H,
+    ox: 0,
+    oy: 0,
+    paint(ctx) {
+      for (let y = 0; y < SHEEN_H; y++)
+        for (let x = 0; x < TILE; x++) {
+          const a = 1 - y / SHEEN_H;
+          if (a * a > ((x * 5 + y * 3) % 8) / 8 + 0.05) {
+            ctx.fillStyle = `rgba(255,255,255,${(0.35 + 0.65 * a).toFixed(2)})`;
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+    },
+  });
   // Foam where the surface meets the shore
   registerShapeArt(c, "sea.foam", {
     w: TILE,
@@ -147,11 +166,21 @@ export function seaPass(game: BattleGame): RenderPass {
         surfK = art("sea.surf"),
         foamK = art("sea.foam"),
         causticK = art("sea.caustic"),
-        glintK = art("sea.glint");
+        glintK = art("sea.glint"),
+        sheenK = art("sea.sheen");
       if (shadeK <= 0) return;
       const now = g.now;
-      const night = g.sky.night;
+      const sky = g.sky;
+      const night = sky.night;
       const glintTint = night > 0.5 ? 0xb8c8ffc0 : 0xfffff0ff;
+      // The sky's colour low down, laid over the surface: orange water at dusk, steel blue by moonlight
+      const sheenF = sheenK > 0 ? g.art.frame(sheenK, 0, 1) : -1;
+      const sheenTint = ((f.sky.bottom << 8) | Math.round(255 * (night > 0.5 ? 0.22 : 0.4))) >>> 0;
+      // A path of glitter under the sun (or the moon), widest when it hangs low
+      const sunK = Math.max(sky.sunK, sky.moonK * 0.7);
+      const pathX = v.left + sky.sunX;
+      const pathW = 26 + 70 * sky.sunLow;
+      const pathTint = (((sky.sunK >= sky.moonK * 0.7 ? sky.sunRgb : 0xc8d8ff) << 8) | 0xff) >>> 0;
       const shimmer = Math.floor(now * 3) % 2 === 0 ? 0 : WAVE;
       const drift = Math.floor(now * 6);
       const deepF = g.art.frame(deepK, 0, 1);
@@ -180,6 +209,27 @@ export function seaPass(game: BattleGame): RenderPass {
             const y = top * TILE + heave(col, now);
             const sf = g.art.frame(surfK, (col * TILE + roll) % WAVE, 1);
             if (sf >= 0) f.sprites.push(sf, x, y, LAYER.UNDER_PARTICLES, 0, lit, 1, 0);
+            if (sheenF >= 0) f.sprites.push(sheenF, x, y + 1, LAYER.UNDER_PARTICLES, 0, sheenTint, 1, 0);
+            // The glitter path: thick near its middle, thinning out to its edges
+            const near = sunK > 0.05 ? 1 - Math.abs(x + 4 - pathX) / pathW : 0;
+            if (near > 0 && g.detail > 0.3) {
+              const gf = g.art.frame(glintK, 0, 1);
+              for (let d = 0; d < 3 && gf >= 0; d++) {
+                const tk = Math.floor(now * 6 + hash2(col, d + 9) * 6);
+                if (hash2(col * 3 + d, tk) > near * sunK * 0.7) continue;
+                const gx = x + Math.floor(hash2(col, tk + d) * TILE);
+                f.sprites.push(
+                  gf,
+                  gx,
+                  y + 2 + d * 3 + (tk & 1),
+                  LAYER.UNDER_PARTICLES,
+                  SPRITE_EMISSIVE,
+                  pathTint,
+                  1,
+                  0
+                );
+              }
+            }
             // A whitecap breaking where the swells pile up
             if (Math.sin(col * 0.23 - now * 1.3 + Math.sin(col * 0.05)) > 0.93) {
               const wf = g.art.frame(foamK, (foamPose + col * 3) % FOAM_POSES, 1);

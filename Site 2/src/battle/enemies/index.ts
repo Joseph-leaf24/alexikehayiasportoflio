@@ -69,13 +69,13 @@ import { COLOSSUS_BOSS, HOVER_ENTRY, installLegion } from "./legion";
 import { beam } from "../render/beams";
 
 export { ROSTER, type FootKind } from "./roster";
-export { INFANTRY_AI, REGIME_BULLET, REGIME_GRENADE, REGIME_RIFLE, TROOPER, infantryAi } from "./infantry";
+export { REGIME_BULLET, REGIME_GRENADE, REGIME_RIFLE, TROOPER, infantryAi } from "./infantry";
 
 /** The jungle's `enemies`: the theme numbers scale the spawner relative to it. */
 const BASE_ENEMIES = 4.8;
 
 /** A troop kind by the theme's weights. */
-export function pickTroop(game: BattleGame): Troop {
+function pickTroop(game: BattleGame): Troop {
   const troops = game.world.tryRes(LEVEL)?.biome.troops ?? {};
   let total = 0;
   for (const k in troops) total += troops[k as Troop] ?? 0;
@@ -100,12 +100,12 @@ function spawnFactionTroop(game: BattleGame, f: Faction, t: FactionTroop, x: num
   // Legion units arrive with a brief red scanline flicker; Brood ones with a shiver of dust from the ground
   if (f === "legion") {
     for (let k = 0; k < 3; k++)
-      game.at(k * 0.06, (g) => beam(g, x - 6, ground - 2 - k * 4, x + 6, ground - 2 - k * 4, 0xff3b3bb0, 1, 0.05));
+      game.at(k * 0.06, (g) => beam(g, x - 6, ground - 2 - k * 4, x + 6, ground - 2 - k * 4, 0xff3b3b, 1, 0.05));
   } else game.effect("brood.rumble", x, ground);
   return id;
 }
 
-export interface EnemyOptions {
+interface EnemyOptions {
   /** Spawn troopers ahead of the squad (default true; tests turn it off to stage their own fights). */
   spawn?: boolean;
   /** Troopers wanted per 100 px of view width (default 2.5). */
@@ -155,7 +155,7 @@ function spawnTroop(game: BattleGame, kind: FootKind, x: number, chuteY: number)
 const GIANT_ODDS = 0.05;
 
 /** A foot soldier of the side fighting now: the Regime's by the theme's weights, or the faction's. */
-function anyTroop(game: BattleGame, x: number, chuteY: number, kind?: FootKind): number {
+export function anyTroop(game: BattleGame, x: number, chuteY: number, kind?: FootKind): number {
   const f = factionOf(game);
   if (f !== "regime" && !kind) return spawnFactionTroop(game, f, pickFactionTroop(game, ROSTERS[f]), x, chuteY);
   return spawnTroop(game, kind ?? pickTroop(game), x, chuteY);
@@ -267,14 +267,14 @@ export function install(game: BattleGame): void {
         // The level's intensity wave scales it (none during a finale), and so does the theme's
         const k = game.world.tryRes(FLOW)?.k ?? 1;
         const theme = game.world.res(LEVEL).biome.enemies / BASE_ENEMIES;
-        // The level's difficulty tier ramps it up level by level; chaos mode: three times as many, in bigger groups
+        // The level's difficulty tier ramps it up level by level; chaos mode: five times as many, in far bigger groups
         const tier = tierOf(game.level.no).k;
         const want = Math.min(
           game.enemyCap,
-          Math.round(((cam.viewW / cam.zoom) * (opts.density ?? 2.25) * k * tier * theme * game.more(3)) / 100)
+          Math.round(((cam.viewW / cam.zoom) * (opts.density ?? 2.25) * k * tier * theme * game.more(5)) / 100)
         );
         if (ahead >= want || game.now < 1.5) return;
-        const group = Math.min(want - ahead, (2 + r.int(3)) * game.more(2));
+        const group = Math.min(want - ahead, (2 + r.int(3)) * game.more(4));
         // Paratroopers, except under a roof of rock
         const chute = r.chance(0.25) && !game.world.res(LEVEL).biome.ceiling;
         // Now and then a group works round behind the squad; most come in ahead. Paratroopers come down anywhere

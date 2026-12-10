@@ -46,9 +46,7 @@ flat out vec4 vTint;
 flat out uint vFlags;
 void main() {
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-  // Outlined sprites grow by a texel on each side for the outline to land in
-  float pad = (aFlags & 8u) != 0u ? 1.0 : 0.0;
-  vec2 t = c * (aUv.zw + 2.0 * pad) - pad;
+  vec2 t = c * aUv.zw;
   vec2 local = vec2((aFlags & 1u) != 0u ? aPivot.x - t.x : t.x - aPivot.x, t.y - aPivot.y) * aXform.x;
   if (aXform.y != 0.0) {
     float s = sin(aXform.y), k = cos(aXform.y);
@@ -64,28 +62,16 @@ void main() {
 
 export const SPRITE_FS = `${HEAD}
 uniform sampler2D uTex;
-uniform vec2 uTexel;
 in vec2 vUv;
 flat in vec4 vRect;
 flat in vec4 vTint;
 flat in uint vFlags;
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out vec4 oEmit;
-float alphaAt(vec2 uv) {
-  return (uv.x < vRect.x || uv.y < vRect.y || uv.x >= vRect.z || uv.y >= vRect.w) ? 0.0 : texture(uTex, uv).a;
-}
 void main() {
   vec4 c = (vUv.x < vRect.x || vUv.y < vRect.y || vUv.x >= vRect.z || vUv.y >= vRect.w)
     ? vec4(0.0) : texture(uTex, vUv);
-  if ((vFlags & 8u) != 0u) {
-    // Outline: the sprite as painted, ringed by one texel of the tint colour
-    if (c.a < 0.5) {
-      float n = alphaAt(vUv + vec2(uTexel.x, 0.0)) + alphaAt(vUv - vec2(uTexel.x, 0.0))
-        + alphaAt(vUv + vec2(0.0, uTexel.y)) + alphaAt(vUv - vec2(0.0, uTexel.y));
-      if (n <= 0.0) discard;
-      c = vTint;
-    }
-  } else if ((vFlags & 16u) != 0u) {
+  if ((vFlags & 16u) != 0u) {
     c = vec4(vTint.rgb, c.a * vTint.a);
   } else {
     c *= vTint;
@@ -232,8 +218,16 @@ void main() {
     }
   }
   if (c.r == 0u && c.g == 0u) discard;
-  int top = int(texelFetch(uTop, ivec2(ringCol(cell.x), 0), 0).r);
-  int depth = cell.y - top - 6;
+  // Depth below the surface, in cells, per pixel rather than per cell: the column's top is blended with its
+  // neighbours' (unless they're a cliff or a pit away) so the shading fades evenly instead of in blocky steps
+  float tc = float(texelFetch(uTop, ivec2(ringCol(cell.x), 0), 0).r);
+  float tl = float(texelFetch(uTop, ivec2(ringCol(cell.x - 1), 0), 0).r);
+  float tr = float(texelFetch(uTop, ivec2(ringCol(cell.x + 1), 0), 0).r);
+  if (abs(tl - tc) > 4.0) tl = tc;
+  if (abs(tr - tc) > 4.0) tr = tc;
+  float fx = (float(px.x) + 0.5) / float(uT);
+  float topS = fx < 0.5 ? mix((tl + tc) * 0.5, tc, fx * 2.0) : mix(tc, (tc + tr) * 0.5, (fx - 0.5) * 2.0);
+  float depth = float(cell.y) + (float(px.y) + 0.5) / float(uT) - topS - 6.0;
   vec4 col;
   float glow = 0.0;
   int last = uT - 1;
@@ -259,7 +253,7 @@ void main() {
       if (crack) col.rgb *= 0.42;
     }
     glow = m.r * (0.85 + 0.15 * sin(uTime * 3.0 + float(cell.x) * 0.7 + float(cell.y) * 1.3));
-    if (depth > 0) col.rgb *= 1.0 - min(0.6, float(depth) * 0.04);
+    if (depth > 0.0) col.rgb *= 1.0 - min(0.6, depth * 0.04);
     if (col.a < 1.0 && c.g != 0u) {
       // Translucent tiles (water, glass) show the back wall through them
       vec4 b = tile(c.g, c.b, px);
@@ -272,7 +266,7 @@ void main() {
     // Back wall: the same tile in shadow, darkening with depth at half the rate so caverns stay readable
     col = tile(c.g, c.b, px);
     col.rgb *= vec3(0.36, 0.36, 0.42);
-    if (depth > 0) col.rgb *= 1.0 - min(0.6, float(depth) * 0.02);
+    if (depth > 0.0) col.rgb *= 1.0 - min(0.6, depth * 0.02);
   }
   if (col.a <= 0.003) discard;
   vec3 pm = col.rgb * col.a;
@@ -323,6 +317,8 @@ uniform float uChroma, uBloomK, uVignette, uFlash, uWhite, uLetterbox, uLightSte
 uniform int uGrade;
 uniform vec4 uGradeA;
 uniform vec3 uTint;
+uniform vec4 uGradeB;
+uniform vec3 uShadow, uHigh;
 uniform int uHazes;
 uniform vec4 uHaze[${MAX_HAZE}];
 uniform float uHazeS[${MAX_HAZE}];
@@ -405,6 +401,20 @@ void main() {
     c = (c - 0.5) * uGradeA.y + 0.5;
     float luma = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(vec3(luma), c, uGradeA.z) * uTint;
+    if (uGradeB.y > 0.0) {
+      // Vibrance: dull colours gain more than vivid ones
+      float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b));
+      float L = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(L), c, 1.0 + uGradeB.y * (1.0 - clamp((hi - lo) * 2.0, 0.0, 1.0)));
+    }
+    if (uGradeB.x > 0.0) {
+      // Split toning: a hue for the shadows and one for the highlights, at the brightness already there
+      float L = dot(c, vec3(0.299, 0.587, 0.114));
+      vec3 hue = mix(uShadow, uHigh, smoothstep(0.12, 0.8, L));
+      hue /= max(dot(hue, vec3(0.299, 0.587, 0.114)), 0.05);
+      c *= mix(vec3(1.0), hue, uGradeB.x);
+    }
+    c = max(c, vec3(0.0));
   }
   if (uVignette > 0.0) {
     vec2 q = fp / uSize - 0.5;

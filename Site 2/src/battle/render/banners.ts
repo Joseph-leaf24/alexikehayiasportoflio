@@ -11,7 +11,7 @@ export interface BannerOptions {
   priority?: number;
 }
 
-export interface Banner {
+interface Banner {
   text: string;
   sub: string;
   color: number;

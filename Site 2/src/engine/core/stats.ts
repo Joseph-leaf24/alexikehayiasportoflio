@@ -1,4 +1,4 @@
-/** Debug statistics the scheduler and loop keep up to date, read by the debug overlay. */
+/** Statistics the scheduler and frame loop keep up to date: tick and frame timings, counts and drops. */
 
 import type { Ecs } from "./ecs";
 
@@ -13,7 +13,7 @@ const EMA = 0.05;
 const PEAK_WINDOW = 60;
 
 /** A rolling average and recent peak of one timing, in milliseconds. */
-export class Timing {
+class Timing {
   /** Rolling average. */
   ms = 0;
   /** Latest sample. */
@@ -47,7 +47,7 @@ export class SystemStat extends Timing {
   }
 }
 
-export interface ComponentStat {
+interface ComponentStat {
   readonly name: string;
   count: number;
 }

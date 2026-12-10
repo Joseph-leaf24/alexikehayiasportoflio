@@ -7,7 +7,7 @@ import type { World } from "./world";
 const f64 = new Float64Array(1);
 const words = new Uint32Array(f64.buffer);
 
-export interface HashOptions {
+interface HashOptions {
   /** Include every random stream's state (default true); off compares entity state alone. */
   rng?: boolean;
 }

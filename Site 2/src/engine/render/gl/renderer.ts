@@ -6,7 +6,7 @@ import type { RenderFrame, Renderer, RendererOptions, RenderStats } from "../typ
 import { clipScale, computeView, internalSize, makeView, parallaxOrigin, rgbInto } from "../view";
 import { LightBatch, ParticleBatch } from "./batches";
 import { BLUR_FS, BRIGHT_FS, FULLSCREEN_VS, MAX_HAZE, MAX_WAVES, POST_FS, SKY_FS } from "./shaders";
-import { AtlasTextures, SpriteBatch, spriteProgram } from "./sprites";
+import { AtlasTextures, LAYERS, SpriteBatch, spriteProgram } from "./sprites";
 import { TerrainPass } from "./terrain";
 import { checkGl, freeTarget, program, target, type Program, type Target } from "./util";
 
@@ -131,6 +131,9 @@ export class WebGLRenderer implements Renderer {
         "uGrade",
         "uGradeA",
         "uTint",
+        "uGradeB",
+        "uShadow",
+        "uHigh",
         "uHazes",
         "uHaze",
         "uHazeS",
@@ -247,7 +250,11 @@ export class WebGLRenderer implements Renderer {
     gl.uniform1f(su.uStars, frame.sky.stars);
     gl.uniform1f(su.uTime, frame.time % 3600);
     gl.uniform1f(su.uH, H);
-    gl.uniform2i(su.uStarOff, Math.floor(frame.camera.x * 0.02) % 4096, Math.floor(frame.camera.y * 0.02) % 4096);
+    gl.uniform2i(
+      su.uStarOff,
+      Math.floor((frame.camera.x + (frame.camera.originX ?? 0)) * 0.02) % 4096,
+      Math.floor(frame.camera.y * 0.02) % 4096
+    );
     gl.bindVertexArray(gpu.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     let calls = 1;
@@ -256,7 +263,7 @@ export class WebGLRenderer implements Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const ps = this.atlas.pageSize;
     this.useSprites(gpu, clip[0], clip[1]);
-    calls += gpu.bg.draw(gpu.sprite, gpu.atlas, 0, 15, ps);
+    calls += gpu.bg.draw(gpu.sprite, gpu.atlas, 0, LAYERS - 1, ps);
     calls += gpu.world.draw(gpu.sprite, gpu.atlas, 0, terrainLayer - 1, ps);
     if (frame.terrain) {
       calls += gpu.terrain.draw(view, frame.time, gpu.empty, this.quality === "low" ? 0 : (frame.effects.wind ?? 0));
@@ -335,20 +342,21 @@ export class WebGLRenderer implements Renderer {
     const view = this.view;
     const ww = view.w / view.zoom;
     const cam = frame.camera;
-    for (let li = 0; li < frame.parallax.length && li < 16; li++) {
+    for (let li = 0; li < frame.parallax.length && li < LAYERS; li++) {
       const p = frame.parallax[li];
       const f = this.atlas.frame(p.frame);
       if (f.w === 0) continue;
-      const o = parallaxOrigin(view, cam.x + cam.shakeX, cam.y + cam.shakeY, p.factor, p.y, this.tmp2);
+      const o = parallaxOrigin(view, cam.x + cam.shakeX, cam.y + cam.shakeY, p.factor, p.y, this.tmp2, p.x ?? 0);
+      const flags = p.flags ?? 0;
       if (!p.repeatX) {
-        list.push(p.frame, o[0], o[1], li, 0, p.tint, 1, 0);
+        list.push(p.frame, o[0], o[1], li, flags, p.tint, 1, 0);
         continue;
       }
       // Tile across the view: copies at whole frame widths from the pivot
       const left = o[0] - f.ox;
       const k0 = Math.floor(-left / f.w);
       const k1 = Math.ceil((ww - left) / f.w);
-      for (let k = k0; k < k1; k++) list.push(p.frame, o[0] + k * f.w, o[1], li, 0, p.tint, 1, 0);
+      for (let k = k0; k < k1; k++) list.push(p.frame, o[0] + k * f.w, o[1], li, flags, p.tint, 1, 0);
     }
   }
 
@@ -442,10 +450,21 @@ export class WebGLRenderer implements Renderer {
     gl.uniform1f(u.uLetterbox, fx.letterbox);
     gl.uniform1f(u.uLightSteps, 16);
     const g = fx.grade;
-    const graded = g.exposure !== 1 || g.contrast !== 1 || g.saturation !== 1 || (g.tint & 0xffffff) !== 0xffffff;
+    const split = g.split ?? 0;
+    const vibrance = g.vibrance ?? 0;
+    const graded =
+      g.exposure !== 1 ||
+      g.contrast !== 1 ||
+      g.saturation !== 1 ||
+      (g.tint & 0xffffff) !== 0xffffff ||
+      split > 0 ||
+      vibrance > 0;
     gl.uniform1i(u.uGrade, graded ? 1 : 0);
     gl.uniform4f(u.uGradeA, g.exposure, g.contrast, g.saturation, 0);
     gl.uniform3fv(u.uTint, rgbInto(g.tint, this.rgb));
+    gl.uniform4f(u.uGradeB, split, vibrance, 0, 0);
+    gl.uniform3fv(u.uShadow, rgbInto(g.shadows ?? 0xffffff, this.rgb));
+    gl.uniform3fv(u.uHigh, rgbInto(g.highlights ?? 0xffffff, this.rgb));
     // Heat shimmer, off at low quality
     let h = 0;
     const haze = this.quality === "low" ? null : fx.haze;

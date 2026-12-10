@@ -130,6 +130,6 @@ describe("ProjectGraph", () => {
     expect(container.querySelector("svg")).toHaveAttribute("viewBox", "0 0 360 270");
     expect(container.querySelectorAll(".pgraph__node--l2")).toHaveLength(0);
     const titles = Array.from(container.querySelectorAll("title")).map((t) => t.textContent);
-    expect(titles).toContain("Retrieval Augmented Generation");
+    expect(titles).toContain("Retrieval-Augmented Generation");
   });
 });

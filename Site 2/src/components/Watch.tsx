@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { sceneState } from "@/lib/store";
+import SectionHead from "@/components/fx/SectionHead";
 
 type Awake = "on" | "off" | "unsupported";
 
@@ -57,7 +58,9 @@ export default function Watch() {
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.25 });
+    // "In view" once the open ground reaches the top of the screen, so the footer above has scrolled away
+    // before the run stats and the scene's captions come in
+    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { rootMargin: "0px 0px -85% 0px" });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -83,9 +86,19 @@ export default function Watch() {
       id="watch"
       className="section section--watch"
       data-scene="watch"
-      data-section="06|Spectate"
-      aria-label="The battle"
+      data-section="06|Watch"
+      aria-labelledby="watch-title"
     >
+      <div className="container-x">
+        <SectionHead index="06" label="Watch" />
+        <h2 id="watch-title" className="display-2">
+          Watch the battle
+        </h2>
+        <p className="watch__text">
+          The battle behind the page plays itself. Leave it running here: the controls at the bottom pause it, speed it
+          up, zoom out or turn on Chaos.
+        </p>
+      </div>
       <div ref={stageRef} className="watch__stage" />
     </section>
   );

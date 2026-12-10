@@ -13,16 +13,24 @@ describe("page head (index.html)", () => {
     expect(head.title).toBe("Alexi Kehayias — Data Science & AI Portfolio");
   });
 
-  it("is a local-only copy: no links to the deployed site, no link-preview or search-profile tags", () => {
+  it("is a local-only copy: no links to the deployed site, no canonical or search-profile tags", () => {
     expect(html).not.toMatch(/github\.io|alexikehayiasportoflio/);
-    expect(
-      head.querySelector('link[rel="canonical"], meta[property^="og:"], script[type="application/ld+json"]')
-    ).toBeNull();
+    expect(head.querySelector('link[rel="canonical"], script[type="application/ld+json"]')).toBeNull();
   });
 
-  it("loads the three pixel fonts and an inline pixel-art icon", () => {
-    const fonts = head.querySelector('link[rel="stylesheet"]')?.getAttribute("href") ?? "";
-    for (const family of ["Press+Start+2P", "Silkscreen", "Pixelify+Sans"]) expect(fonts).toContain(family);
+  it("has link-preview tags that match the title and description", () => {
+    const og = (key: string) => head.querySelector(`meta[property="og:${key}"]`)?.getAttribute("content");
+    expect(og("title")).toBe(head.title);
+    expect(og("description")).toBe(meta("description"));
+    expect(meta("twitter:card")).toBe("summary");
+  });
+
+  it("self-hosts the three pixel fonts and uses an inline pixel-art icon", () => {
+    // No third-party font requests: the fonts are bundled from @fontsource in main.tsx
+    expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic/);
+    const main = readFileSync(resolve(process.cwd(), "src/main.tsx"), "utf8");
+    for (const pkg of ["@fontsource/press-start-2p", "@fontsource/silkscreen", "@fontsource-variable/pixelify-sans"])
+      expect(main).toContain(pkg);
     const icon = head.querySelector('link[rel="icon"]')?.getAttribute("href") ?? "";
     expect(icon).toMatch(/^data:image\/svg\+xml,/);
     expect(decodeURIComponent(icon)).toMatch(/shape-rendering='crispEdges'/);

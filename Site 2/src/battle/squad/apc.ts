@@ -39,7 +39,7 @@ const LEAD = 110;
 const W = 44,
   H = 24;
 
-export const APC_GUN: WeaponDef = {
+const APC_GUN: WeaponDef = {
   name: "APC gun",
   range: RANGE,
   cadence: 0.09,
@@ -75,7 +75,7 @@ function scan(game: BattleGame, i: number): number {
   return best;
 }
 
-export const APC: UnitDef = {
+const APC: UnitDef = {
   name: "APC",
   // A narrow box over the hull's middle, so it never cuts into a slope under its ends
   hw: 5,
@@ -251,6 +251,8 @@ export function installApc(game: BattleGame): void {
   game.world.addSystem({
     name: "squad.apc",
     phase: "late",
+    // Last of the tick, after anything that builds or drops cells, so it's never left standing inside them
+    order: 900,
     run(w, dt) {
       const sq = w.res(SQUAD);
       const cam = game.camera;

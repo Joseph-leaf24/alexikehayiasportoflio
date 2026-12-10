@@ -23,11 +23,11 @@ import { scratch } from "./state";
 import { nearestAim, raise } from "./bosses/tank";
 import { advanceX, leaveWreck, scanFor } from "./vehicle";
 
-/** Two slots behind the squad: at most two allies at a time. */
-const SLOTS = [40, 80];
+/** Two slots behind the squad: at most two allies at a time; a convoy (`convoy`) rolls in the two behind them. */
+const SLOTS = [40, 80, 120, 165];
 const SHELL_GRAVITY = 300;
 
-export const ALLY_MG: WeaponDef = {
+const ALLY_MG: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Ally MG",
   range: 200,
@@ -138,7 +138,7 @@ const guardAi: AiMachine = {
   },
 };
 
-export const ALLY_NEST: UnitDef = {
+const ALLY_NEST: UnitDef = {
   name: "Allied MG nest",
   hw: 10,
   h: 9,
@@ -173,8 +173,8 @@ function paintNest(c: CanvasRenderingContext2D): void {
   c.fillRect(1, -7, 1, 2);
 }
 
-export const SCOUT_CAR = allyDef("Scout car", "ally.scoutcar", 28, 16, 12, false);
-export const ALLY_TANK = allyDef("Allied tank", "ally.mbt", 40, 20, 14, true);
+const SCOUT_CAR = allyDef("Scout car", "ally.scoutcar", 28, 16, 12, false);
+const ALLY_TANK = allyDef("Allied tank", "ally.mbt", 40, 20, 14, true);
 
 /** When the next ally comes, and when the next one may be a tank (`game.now`). */
 const ARRIVALS = resource<{ next: number; tank: number }>("enemies.allies");
@@ -223,4 +223,20 @@ export function installAllies(game: BattleGame): void {
       if (id) scratch(game, id).n = slot;
     },
   });
+}
+
+/** A convoy to escort: an allied tank and a scout car rolling up from behind into the slots past the usual two. */
+export function convoy(game: BattleGame): number[] {
+  const ids: number[] = [];
+  for (const [n, def] of [
+    [2, "ally.mbt"],
+    [3, "ally.scoutcar"],
+  ] as const) {
+    const x = game.camera.left - 30 - (n - 2) * 50;
+    const id = game.spawn(def, x, game.terrain.surfaceY(x, 0), { facing: 1, team: TEAM_SQUAD });
+    if (!id) continue;
+    scratch(game, id).n = n;
+    ids.push(id);
+  }
+  return ids;
 }

@@ -5,15 +5,16 @@
  */
 import { EV_CRUSH, EV_DETACH, EV_IGNITE, EV_IMPACT, EV_STEAM, indexOf, TEAM_ALL, TILE, type System } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
+import { collapseDust } from "../level/havoc";
 import { UNIT_DEAD } from "../game/components";
 import { hurt } from "./damage";
 
 /** Columns generated past the right edge of the view. */
-export const GENERATE_AHEAD = 96;
+const GENERATE_AHEAD = 96;
 /** A falling chunk crushes what it lands on above this speed, px/s. */
-export const CRUSH_SPEED = 40;
+const CRUSH_SPEED = 40;
 /** Crushing damage: past spawn protection, through any infantry's health. */
-export const CRUSH_DAMAGE = 80;
+const CRUSH_DAMAGE = 80;
 
 export function terrainSystems(game: BattleGame): System[] {
   const events: number[] = [];
@@ -76,6 +77,7 @@ export function terrainSystems(game: BattleGame): System[] {
           else if (type === EV_IMPACT) {
             game.effect("impact.dust", x, y, { count: Math.min(3, 0.5 + v / 200) });
             game.shake(Math.min(10, 2 + v / 60));
+            collapseDust(game, x, y, v);
           } else if (type === EV_DETACH || type === EV_CRUSH) game.effect("impact.dust", x, y, { count: 0.5 });
         }
       },

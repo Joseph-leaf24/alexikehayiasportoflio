@@ -19,7 +19,7 @@
 import { hash } from "./noise";
 
 /** Climate parameters in -1..1: temperature, humidity, continentalness, erosion, weirdness. */
-export type Climate = [t: number, h: number, c: number, e: number, w: number];
+type Climate = [t: number, h: number, c: number, e: number, w: number];
 
 /** Quintic ease, as for the value noise. */
 const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -36,7 +36,7 @@ export function grad1(seed: number, x: number): number {
 }
 
 /** Fractal gradient noise in -1..1: `octaves` layers, each twice the frequency and half the height. */
-export function fbm(seed: number, x: number, octaves = 3): number {
+function fbm(seed: number, x: number, octaves = 3): number {
   let sum = 0,
     amp = 1,
     norm = 0,

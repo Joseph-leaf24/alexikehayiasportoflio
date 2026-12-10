@@ -21,7 +21,7 @@ const RANGE = 220;
 const ROCKETS_EVERY = 6;
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
 
-export const HELI_GUN: WeaponDef = {
+const HELI_GUN: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Door gun",
   range: RANGE,
@@ -54,7 +54,7 @@ const near: number[] = [];
 const knot: number[] = [];
 
 /** The squad member with the most of the squad within 40 px of them, in reach of x; or 0. */
-export function densest(game: BattleGame, x: number, y: number, r: number): number {
+function densest(game: BattleGame, x: number, y: number, r: number): number {
   const { pos } = game.core;
   const n = game.world.spatial.inRadius(x, y, r, hostileTo(TEAM_REGIME), near);
   let best = 0,
@@ -120,7 +120,7 @@ const HELI_AI: AiMachine = {
   },
 };
 
-export const HELI: UnitDef = {
+const HELI: UnitDef = {
   name: "Helicopter",
   hw: 16,
   h: 12,

@@ -112,7 +112,7 @@ function supportDef(
 
 const firing = (game: BattleGame, i: number) => (game.c.intent.fire[i] && game.c.weapon.cd[i] > 0.04 ? 1 : 0);
 
-export const GUNSHIP = supportDef(
+const GUNSHIP = supportDef(
   "Gunship",
   "squad.gunship",
   12,
@@ -122,20 +122,11 @@ export const GUNSHIP = supportDef(
   TAG_FLYING | TAG_ARMOURED,
   (game, i) => (Math.floor(game.now * 20) % 2) + 2 * firing(game, i)
 );
-export const SQUAD_TANK = supportDef(
-  "Squad tank",
-  "squad.tank",
-  6,
-  15,
-  240,
-  "squad.tank.mg",
-  TAG_ARMOURED,
-  (game, i) => {
-    const moving = game.world.tryRes(SUPPORT)?.tank.moving ?? false;
-    return (moving ? Math.floor(game.now * 10) % 2 : 0) + 2 * firing(game, i);
-  }
-);
-export const BOAT = supportDef(
+const SQUAD_TANK = supportDef("Squad tank", "squad.tank", 6, 15, 240, "squad.tank.mg", TAG_ARMOURED, (game, i) => {
+  const moving = game.world.tryRes(SUPPORT)?.tank.moving ?? false;
+  return (moving ? Math.floor(game.now * 10) % 2 : 0) + 2 * firing(game, i);
+});
+const BOAT = supportDef(
   "Patrol boat",
   "squad.boat",
   5,

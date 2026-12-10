@@ -41,7 +41,7 @@ const PLANES: Record<JetType, Plane> = {
   rocketjet: { speed: 260, bombs: 3, more: 1, hp: 2, hw: 16, drop: 0.25, weight: 2 },
 };
 
-export const BOMB: ProjectileDef = {
+const BOMB: ProjectileDef = {
   art: "ord.bomb",
   speed: 0,
   life: 4,

@@ -5,6 +5,7 @@
  */
 import {
   measureText,
+  SPRITE_EMISSIVE,
   SPRITE_FLIP_X,
   SPRITE_SILHOUETTE,
   VARIANTS,
@@ -51,10 +52,36 @@ export function assetLookup(game: BattleGame) {
   };
 }
 
-/** Sky gradient, ambient light, colour grade, the backdrop's parallax layers and the clouds. */
+/** The cloud tiers, far to near: art, parallax, drift speed, height band over the horizon (px), share of the budget. */
+const CLOUD_TIERS = [
+  { art: "sky.cirrus", par: 0.015, speed: 0.5, lo: 150, hi: 230, share: 0.5, warm: 0.5 },
+  { art: "sky.cloud.far", par: 0.025, speed: 0.45, lo: 16, hi: 70, share: 1, warm: 0.3 },
+  { art: "sky.cloud", par: 0.05, speed: 1, lo: 100, hi: 210, share: 1, warm: 0.25 },
+  { art: "sky.cloud.tower", par: 0.08, speed: 1.3, lo: 48, hi: 96, share: 0.34, warm: 0.2 },
+] as const;
+
+/** How much a backdrop layer at parallax `factor` is lost in haze, 0..1: the far peaks most, the near hills hardly. */
+export function hazeOf(factor: number, fog: number): number {
+  const k = Math.max(0, 1 - factor / 0.45);
+  return Math.min(0.7, 0.3 * k ** 1.5 * (1 + 0.8 * fog));
+}
+
+/** An RGB colour scaled by `k` (0..1), as RGBA with alpha `a` (0..255). */
+function shadeRgba(rgb: number, k: number, a: number): number {
+  const r = Math.round(((rgb >>> 16) & 255) * k);
+  const g = Math.round(((rgb >>> 8) & 255) * k);
+  const b = Math.round((rgb & 255) * k);
+  return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+}
+
+/**
+ * Sky gradient, ambient light, colour grade, the sky's own bodies (`sky.heavens`), the backdrop's parallax layers
+ * each veiled in haze of the sky's colour with mist rising off its foot, and the clouds.
+ */
 export function skyPass(game: BattleGame): RenderPass {
   const art = artLookup(game);
   const layers: ParallaxLayer[] = [];
+  const out: ParallaxLayer[] = [];
   return {
     name: "sky",
     order: 0,
@@ -74,39 +101,72 @@ export function skyPass(game: BattleGame): RenderPass {
       const hz = sky.horizon;
       const B = sky.horizonY;
       const rgb = night > 0.5 ? 0xc0c8e8 : 0xffffff;
+      const nightK = Math.min(1, night / 0.7);
+      // Haze takes the colour of the sky low down; mist is a little paler by day
+      const hazeRgb = f.sky.bottom;
+      const mistRgb = mixRgb(f.sky.bottom, 0xffffff, 0.08 * (1 - nightK));
+      const mist = art("sky.mist");
+      const mistFrame = mist > 0 ? g.art.frame(mist, 0, 1) : -1;
       let used = 0;
-      const push = (b: BackdropLayer | undefined, alpha: number) => {
+      const layer = (frame: number, factor: number, y: number, tint: number, flags: number) => {
+        const l = (layers[used++] ??= { frame: 0, factor: 0, y: 0, tint: 0xffffffff, repeatX: true });
+        l.frame = frame;
+        l.factor = factor;
+        // From the true camera x, so the backdrop doesn't jump when the world slides back (`originShift`)
+        l.x = -g.origin.x * factor;
+        l.y = y;
+        l.tint = tint >>> 0;
+        l.flags = flags;
+      };
+      const push = (b: BackdropLayer | undefined, alpha: number, veil: boolean) => {
         const k = b && alpha > 0 ? art(b.art) : 0;
         const frame = b && k > 0 ? g.art.frame(k, 0, 1) : -1;
         if (!b || frame < 0) return;
-        const l = (layers[used++] ??= { frame: 0, factor: 0, y: 0, tint: 0xffffffff, repeatX: true });
-        l.frame = frame;
-        l.factor = b.factor;
-        l.y = b.top ? f.camera.y * b.factor - H / 2 : H * hz - H / 2 + (H / 2 + B - H * hz) * b.factor + b.lift;
-        l.tint = (rgb * 256 + Math.round(alpha * 255)) >>> 0;
+        const y = b.top ? f.camera.y * b.factor - H / 2 : H * hz - H / 2 + (H / 2 + B - H * hz) * b.factor + b.lift;
+        layer(frame, b.factor, y, rgb * 256 + Math.round(alpha * 255), 0);
+        if (!veil) return;
+        const h = hazeOf(b.factor, sky.fog) * (1 - 0.25 * nightK) * alpha;
+        if (h > 0.02) layer(frame, b.factor, y, hazeRgb * 256 + Math.round(h * 255), SPRITE_SILHOUETTE);
+        const m = Math.min(0.6, h * 1.2);
+        if (!b.top && mistFrame >= 0 && m > 0.04 && !b.art.startsWith("backdrop.rail."))
+          layer(mistFrame, b.factor, y + 2, mistRgb * 256 + Math.round(m * 255), SPRITE_SILHOUETTE);
       };
-      // At a biome border, each depth's previous layer fades out under the new one
+      // At a biome border, each depth's previous layer fades out under the new one (bare, to stay within the layers)
       const fade = sky.fade;
       for (let i = 0; i < Math.max(sky.backdrop.length, sky.previous.length); i++) {
-        if (fade < 1) push(sky.previous[i], 1 - fade);
-        push(sky.backdrop[i], fade);
+        if (fade < 1) push(sky.previous[i], 1 - fade, false);
+        push(sky.backdrop[i], fade, true);
       }
       layers.length = used;
-      f.parallax = layers;
-      // Clouds: drifting sprites behind the terrain, faded out at night
-      const cloud = sky.clouds ? art("sky.cloud") : 0;
-      const poses = cloud > 0 ? g.art.poses(cloud) : 0;
-      const day = 1 - Math.min(1, night * 2);
-      if (poses === 0 || day < 0.05) return;
+      out.length = 0;
+      for (const l of sky.heavens) out.push(l);
+      for (const l of layers) out.push(l);
+      f.parallax = out;
+      if (!sky.clouds) return;
+      // Clouds: four tiers drifting behind the terrain, lit by the sky (warm at dusk, dim and blue by moonlight),
+      // greyer and more of them under an overcast sky
       const W = v.w / v.zoom;
-      const span = Math.max(W + 160, 1000);
+      const span = Math.max(W + 240, 1100);
       const base = H * hz - (v.top - (B - H * hz)) * 0.03;
-      const tint = (0xffffff00 | Math.round(day * 255)) >>> 0;
-      for (let c = 0; c < g.budgets.clouds; c++) {
-        const sx = mod(hash01(c, 1) * 1600 + v.time * (sky.cloudSpeed + hash01(c, 3) * 5) - v.left * 0.05, span) - 80;
-        const sy = base - 60 - (40 + hash01(c, 2) * 110);
-        const frame = g.art.frame(cloud, c % poses, 1);
-        if (frame >= 0) f.sprites.push(frame, v.left + sx, v.top + sy, LAYER.SKY, 0, tint, 1, 0);
+      const dim = 1 - 0.5 * nightK;
+      const alpha = Math.round(255 * (1 - 0.6 * nightK));
+      const budget = g.budgets.clouds * (1 + sky.overcastK);
+      for (let t = 0; t < CLOUD_TIERS.length; t++) {
+        const tier = CLOUD_TIERS[t];
+        const set = art(tier.art);
+        const poses = set > 0 ? g.art.poses(set) : 0;
+        if (poses === 0) continue;
+        const lit = mixRgb(mixRgb(0xffffff, f.sky.mid, tier.warm + 0.55 * nightK), sky.overcast, sky.overcastK * 0.55);
+        const tint = shadeRgba(lit, dim, alpha);
+        const n = Math.ceil(budget * tier.share);
+        for (let c = 0; c < n; c++) {
+          const seed = c + t * 101;
+          const drift = v.time * tier.speed * (sky.cloudSpeed + hash01(seed, 3) * 5);
+          const sx = mod(hash01(seed, 1) * 1600 + drift - (v.left + g.origin.x) * tier.par, span) - 120;
+          const sy = base - tier.lo - hash01(seed, 2) * (tier.hi - tier.lo);
+          const frame = g.art.frame(set, c % poses, 1);
+          if (frame >= 0) f.sprites.push(frame, v.left + sx, v.top + sy, LAYER.SKY, 0, tint, 1, 0);
+        }
       }
     },
   };
@@ -169,6 +229,14 @@ export function unitsPass(game: BattleGame): RenderPass {
       const idx = q.idx;
       const a = v.alpha;
       const blink = Math.floor(v.time * 18) & 1;
+      // Rim light: a lit edge on the side toward the sun, gold at dusk; by moonlight a faint blue one from above
+      const sky = g.sky;
+      const sunRim = sky.sunK * (0.3 + 0.7 * sky.sunLow) * 0.85;
+      const moonRim = sunRim < 0.05 ? sky.moonK * 0.5 : 0;
+      const rim = Math.max(sunRim, moonRim);
+      const rimTint = (((sunRim >= moonRim ? sky.sunRgb : 0x9ab8ff) << 8) | Math.round(Math.min(1, rim) * 230)) >>> 0;
+      const sunWX = v.left + sky.sunX;
+      const rimUp = sunRim < moonRim || sky.sunLow < 0.6 ? -1 : 0;
       for (let k = 0; k < n; k++) {
         const i = idx[k];
         const fl = unit.flags[i];
@@ -183,12 +251,15 @@ export function unitsPass(game: BattleGame): RenderPass {
         if (isPlayer && player.inv[i] > 0 && !(fl & UNIT_DEAD) && blink) continue;
         const set = unit.art[i] || links.unitArt[d];
         const facing = unit.facing[i];
-        const fr = g.art.frame(set, def.pose ? def.pose(g, i) : humanoidPose(g, i), facing);
+        const poses = g.art.poses(set);
+        const pose = def.pose ? def.pose(g, i) : humanoidPose(g, i, poses);
+        const fr = g.art.frame(set, pose, facing);
         if (fr < 0) continue;
         let flags = facing < 0 && g.art.mirrors(set) ? SPRITE_FLIP_X : 0;
         let tint = 0xffffffff;
         let rot = 0;
-        let dy = 0;
+        // A soldier's body rises a pixel as its legs pass under it
+        let dy = !def.pose && poses >= 6 && (pose === 2 || pose === 4) ? -1 : 0;
         if (fl & UNIT_DEAD) {
           // A corpse turns in quarter turns as it tumbles, lies flat once down, and fades out at the end
           const grounded = motor.mode[i] === MODE_TUMBLE && g.core.vel.vy[i] === 0;
@@ -202,6 +273,13 @@ export function unitsPass(game: BattleGame): RenderPass {
           tint = 0xfff4e0ff;
         } else if (fl & UNIT_ALLIED) tint = 0x9cffa8ff;
         const layer = def.layer ?? (team.id[i] === TEAM_SQUAD ? LAYER.PLAYERS : LAYER.ENEMIES);
+        if (rim > 0.04 && !(fl & UNIT_DEAD) && !(flags & SPRITE_SILHOUETTE)) {
+          const ox = sunRim >= moonRim && Math.abs(sunWX - x) > 24 ? (sunWX > x ? 1 : -1) : 0;
+          if (ox !== 0 || rimUp !== 0) {
+            const rf = (flags & SPRITE_FLIP_X) | SPRITE_SILHOUETTE | SPRITE_EMISSIVE;
+            f.sprites.push(fr, x + ox, y + dy * unit.scale[i] + rimUp, layer, rf, rimTint, unit.scale[i], rot);
+          }
+        }
         f.sprites.push(fr, x, y + dy * unit.scale[i], layer, flags, tint, unit.scale[i], rot);
         if (motor.mode[i] === MODE_CHUTE && chute > 0) {
           const cf = g.art.frame(chute, isPlayer ? player.id[i] : 8, 1);

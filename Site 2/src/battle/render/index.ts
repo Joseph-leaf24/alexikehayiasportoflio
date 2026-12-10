@@ -21,18 +21,19 @@ import {
   unitsPass,
 } from "./passes";
 import { emitEffect } from "./effects";
+import { installPoses } from "./poses";
 import { installLetterbox } from "./letterbox";
 import { installMarks } from "./marks";
 import { registerSeaArt, seaPass } from "./sea";
 
-export { Camera, type CameraTarget } from "./camera";
+export { Camera } from "./camera";
 export { FrameBuilder, type RenderPass, type View } from "./extract";
 export { LAYER, TEXT_LAYER } from "./layers";
 export { artLookup, assetLookup } from "./passes";
 export { beam, BEAMS, Beams, muzzle, PLAYER_RGB, zap } from "./beams";
 export { letterbox, LETTERBOX } from "./letterbox";
 export { markHole, MARKS } from "./marks";
-export { humanoidPose, POSE_IDLE, POSE_JUMP, POSE_RUN } from "./poses";
+export { humanoidPose, installPoses, POSE_IDLE, POSE_JUMP } from "./poses";
 export { emitDebris, emitDef, emitEffect, type EffectOptions } from "./effects";
 export { P_COLLIDE, P_FADE, P_POP, P_RAMP, Particles } from "./particles";
 export type { BackdropLayer, SkyLook } from "./sky";
@@ -50,6 +51,7 @@ export function install(game: BattleGame): void {
   world.events.on("originShift", (e) => beams.shiftX(e.dx));
   world.addSystem({ name: "fx.screen", phase: "effects", run: (_w, dt) => game.screen.step(dt) });
   installLetterbox(game);
+  installPoses(game);
   installMarks(game);
   world.addSystem({
     // Flames licking up from burning cells in view, a few a tick

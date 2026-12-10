@@ -10,8 +10,8 @@ import path from "path";
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   "img-src 'self' data: blob:",
   "frame-src https://app.powerbi.com",
   "connect-src 'self'",
@@ -60,10 +60,12 @@ export default defineConfig(() => ({
   build: {
     // Never ship source maps — they would expose the original, readable source
     sourcemap: false,
+    // The battle engine is one ~800 kB chunk (~285 kB gzipped). It is not lazy-loaded on purpose:
+    // the loader waits for the scene's first frame, so deferring it would only delay that frame
+    chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
-        // The battle, the motion libraries and React each get a cacheable chunk; the battle
-        // alone was most of a single 600 kB chunk
+        // The battle, the motion libraries and React each get their own cacheable chunk
         manualChunks: {
           battle: [path.resolve(__dirname, "./src/components/BattleScene.tsx")],
           motion: ["gsap", "lenis"],

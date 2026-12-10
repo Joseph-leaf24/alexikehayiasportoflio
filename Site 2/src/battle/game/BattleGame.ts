@@ -41,7 +41,7 @@ import { resolveOptions, type BattleOptions, type Budgets, type ResolvedOptions 
 import { TEAM_NEUTRAL } from "./teams";
 
 /** Gameplay random streams; effects and anything cosmetic use `fx`, never these. */
-export interface GameStreams {
+interface GameStreams {
   readonly ai: Rng;
   readonly spawn: Rng;
   readonly combat: Rng;
@@ -49,10 +49,17 @@ export interface GameStreams {
   readonly level: Rng;
   /** Cosmetic only (particles, flicker): never read by gameplay code. */
   readonly fx: Rng;
+  /**
+   * Cosmetic too, for newer touches (extra blast sparks, chatter): some gameplay does draw on `fx`, so new cosmetic
+   * draws go here and never shift the battle.
+   */
+  readonly sparkle: Rng;
+  /** Newer gameplay set pieces (wildfires, laser sweeps, the rival, mutators): their own stream so older ones keep theirs. */
+  readonly story: Rng;
 }
 
 /** Running totals for the HUD and the site contract (`sceneState.kills`, `booms`). */
-export interface BattleStats {
+interface BattleStats {
   kills: number;
   booms: number;
   shots: number;
@@ -62,7 +69,7 @@ export interface BattleStats {
 }
 
 /** The level in play, and the slot its generator fills (the level feature sets it at install). */
-export interface LevelState {
+interface LevelState {
   no: number;
   name: string;
   /** Seconds since it started. */
@@ -80,7 +87,7 @@ const errorReporter = () => {
 };
 
 /** Chaos mode's enemy budget, against the usual. */
-export const CHAOS_ENEMIES = 2.5;
+const CHAOS_ENEMIES = 3.5;
 
 export class BattleGame {
   readonly options: ResolvedOptions;
@@ -113,6 +120,8 @@ export class BattleGame {
    * read it through `chaos`; off, the battle plays as usual.
    */
   chaos = false;
+  /** Screen-space overlays (the boss bar); the site turns them off while the visitor reads the page. */
+  overlays = true;
   /**
    * How much cosmetic detail to draw, 0.25 to 1: the frame governor (`FrameGovernor`) turns it down when frames run
    * over their budget. Effects emit fewer particles below 1, and the busiest backdrop and water effects thin out.
@@ -126,7 +135,8 @@ export class BattleGame {
     const o = (this.options = resolveOptions(opts));
     this.budgets = o.budgets;
     const world = (this.world = createWorld({ seed: o.seed, capacity: 4096 }));
-    world.stats.timing = o.debug;
+    // Per-system timing costs two clock reads per system per tick, and nothing in the battle reads it
+    world.stats.timing = false;
     if (o.unattended) world.onError = errorReporter();
     definePooledEvents(world.events);
     this.core = world.core;
@@ -139,6 +149,8 @@ export class BattleGame {
       squad: r.get("squad"),
       level: r.get("level"),
       fx: r.get("fx"),
+      sparkle: r.get("sparkle"),
+      story: r.get("story"),
     };
     this.terrain = new Terrain({
       seed: o.seed,

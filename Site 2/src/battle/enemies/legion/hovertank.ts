@@ -163,16 +163,7 @@ const HOVER_AI: AiMachine = {
           s.a = TICK_HURT;
           trace(game, id, i, end);
           const f = game.c.unit.facing[i];
-          beam(
-            game,
-            game.core.pos.x[i] + f * MX,
-            game.core.pos.y[i] + MY,
-            end.x,
-            end.y,
-            0xff3b3bff,
-            2,
-            TICK_HURT + 0.02
-          );
+          beam(game, game.core.pos.x[i] + f * MX, game.core.pos.y[i] + MY, end.x, end.y, 0xff3b3b, 2, TICK_HURT + 0.02);
           if (end.hit) game.hurt(end.hit, 1, id);
           else game.explode(end.x, end.y, { r: 6, damage: 0, knock: 0 }, id, TEAM_REGIME);
           game.flash(end.x, end.y, 14, 0xff3b3b, 1, 0.1);
@@ -187,7 +178,7 @@ const HOVER_AI: AiMachine = {
 const ST_CHARGE = 3;
 const ST_FIRE = 4;
 
-export const HOVER_TANK: UnitDef = {
+const HOVER_TANK: UnitDef = {
   name: "Hover tank",
   hw: 17,
   h: 14,

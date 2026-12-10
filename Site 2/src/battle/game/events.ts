@@ -19,7 +19,7 @@ export interface KillEvent {
   score: number;
 }
 
-export interface HurtEvent {
+interface HurtEvent {
   id: number;
   dmg: number;
   source: number;
@@ -27,7 +27,7 @@ export interface HurtEvent {
   hp: number;
 }
 
-export interface BlastEvent {
+interface BlastEvent {
   x: number;
   y: number;
   r: number;
@@ -37,7 +37,7 @@ export interface BlastEvent {
   cells: number;
 }
 
-export interface FireEvent {
+interface FireEvent {
   id: number;
   /** WeaponDef index. */
   weapon: number;
@@ -47,13 +47,13 @@ export interface FireEvent {
   aimY: number;
 }
 
-export interface SpawnEvent {
+interface SpawnEvent {
   id: number;
   def: number;
   team: number;
 }
 
-export interface PlayerEvent {
+interface PlayerEvent {
   id: number;
   /** 0–7. */
   player: number;
@@ -61,7 +61,7 @@ export interface PlayerEvent {
   y: number;
 }
 
-export interface BannerEvent {
+interface BannerEvent {
   text: string;
   sub: string;
   color: number;
@@ -76,7 +76,7 @@ export interface LevelEvent {
   seamless?: boolean;
 }
 
-export interface OriginShiftEvent {
+interface OriginShiftEvent {
   /** World px every position moved by (negative: the world slid left). */
   dx: number;
   /** Terrain columns, dx / 8. */

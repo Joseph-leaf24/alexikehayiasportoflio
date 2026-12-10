@@ -4,7 +4,7 @@
  * only in a browser (the painters need a canvas), on first use of each set.
  */
 import {
-  FRAMES,
+  SOLDIER_POSES,
   makeAssets,
   makeAtlas,
   makeBackdrop,
@@ -22,15 +22,15 @@ import type { ArtFrame } from "../game/defs";
 import { tilesFromSheet } from "./ArtBook";
 import { addDetail } from "./detail";
 
-/** Poses: idle, four running frames, jumping. */
-export const HUMANOID_POSES = FRAMES.jump + 1;
+/** Poses: idle, four running frames, jumping, a breath, climbing, a crouch and a shot's kick (`FRAMES`). */
+const HUMANOID_POSES = SOLDIER_POSES;
 
 /** One player's frames with a weapon, [pose][facing] flattened, pivoted at the feet. */
-export function paintPlayer(id: number, color: string, weapon: number): ArtFrame[] {
+export function paintPlayer(id: number, color: string, weapon: number, suit = false): ArtFrame[] {
   const out: ArtFrame[] = [];
   for (let f = 0; f < HUMANOID_POSES; f++) {
-    const right = playerSprite(id, color, f, false, weapon);
-    const left = playerSprite(id, color, f, true, weapon);
+    const right = playerSprite(id, color, f, false, weapon, suit);
+    const left = playerSprite(id, color, f, true, weapon, suit);
     out.push({ canvas: right, ox: 6, oy: right.height - 1 }, { canvas: left, ox: 9, oy: left.height - 1 });
   }
   return out;

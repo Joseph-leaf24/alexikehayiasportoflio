@@ -5,7 +5,7 @@
  * biome border; `night` is that darkness, 0 for day, 0.7 at the cycle's midnight. The backdrop is a list of parallax
  * layers a level feature sets per theme.
  */
-import { mixRgb } from "@/engine";
+import { mixRgb, type ParallaxLayer } from "@/engine";
 
 /** One backdrop layer: an art id, how far it moves with the camera, and how far below the horizon its foot sits. */
 export interface BackdropLayer {
@@ -35,6 +35,8 @@ export interface SkyLook {
 const BACKDROP_FADE = 1.2;
 /** The cycle's darkness at midnight. */
 const CYCLE_NIGHT = 0.7;
+/** How dark a total eclipse makes the day. */
+const ECLIPSE_NIGHT = 0.6;
 
 /** Sky colours by time of day: top, middle and bottom of the gradient. */
 const DAY = [0x3a78d0, 0x86b6e6, 0xd8eaf6];
@@ -45,7 +47,7 @@ const AMBIENT_DAY = 0xffffff;
 const AMBIENT_NIGHT = 0x464e78;
 
 /** The look with no level feature: the plain day–night cycle. */
-export const CYCLE_LOOK: SkyLook = { cycle: true, night: 0, colors: DAY, stars: true, tint: 0xffffff, tintA: 0 };
+const CYCLE_LOOK: SkyLook = { cycle: true, night: 0, colors: DAY, stars: true, tint: 0xffffff, tintA: 0 };
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -79,6 +81,21 @@ export class SkyClock {
   /** Clouds drift this fast, px/s, and are drawn when the art book has them and the sky is open. */
   cloudSpeed = 4;
   clouds = true;
+  /** How far an eclipse has darkened the day, 0..1 (`level/heavens.ts`). */
+  dim = 0;
+  /** The sky's own bodies (sun, moon, aurora) to draw behind the backdrop, set each frame by `level/heavens.ts`. */
+  heavens: ParallaxLayer[] = [];
+  /**
+   * Where the sun stands this frame (px from the view's top-left, at the view's zoom), how strongly it shines
+   * (0 hidden … 1 clear), how low it hangs (0 overhead … 1 on the horizon) and its colour; and the moon's strength.
+   * Set by `level/heavens.ts`, read for light shafts and rim light.
+   */
+  sunX = 0;
+  sunY = 0;
+  sunK = 0;
+  sunLow = 0;
+  sunRgb = 0xfff0c0;
+  moonK = 0;
 
   constructor(dayLength: number, start: number) {
     this.dayLength = Math.max(1, dayLength);
@@ -88,12 +105,19 @@ export class SkyClock {
   /** How dark it is: 0 for day, up to 0.7 at the cycle's midnight (a biome's fixed darkness can go further). */
   get night(): number {
     const to = this.nightOf(this.look);
-    return this.fade < 1 ? this.nightOf(this.lookFrom) * (1 - this.fade) + to * this.fade : to;
+    const n = this.fade < 1 ? this.nightOf(this.lookFrom) * (1 - this.fade) + to * this.fade : to;
+    return this.dim > 0 ? Math.max(n, this.dim * ECLIPSE_NIGHT) : n;
   }
 
   /** How far through the cycle's day it is: 0 at noon, 1 at midnight. */
   private get dark(): number {
     return 0.5 - 0.5 * Math.cos(this.clock * Math.PI * 2);
+  }
+
+  /** How near dawn or dusk the cycle is, 0..1 (0 for a land with fixed light). */
+  get twilight(): number {
+    if (!this.look.cycle) return 0;
+    return Math.max(0, 1 - Math.abs(this.dark - 0.5) * 3);
   }
 
   private nightOf(l: SkyLook): number {
@@ -128,6 +152,12 @@ export class SkyClock {
     out.top = mixRgb(this.skyOf(this.lookFrom, 0), this.skyOf(this.look, 0), f);
     out.mid = mixRgb(this.skyOf(this.lookFrom, 1), this.skyOf(this.look, 1), f);
     out.bottom = mixRgb(this.skyOf(this.lookFrom, 2), this.skyOf(this.look, 2), f);
+    if (this.dim > 0) {
+      // An eclipse: the sky deepens to a dusky violet, palest round the horizon
+      out.top = mixRgb(out.top, NIGHT[0], this.dim * 0.85);
+      out.mid = mixRgb(out.mid, NIGHT[1], this.dim * 0.8);
+      out.bottom = mixRgb(out.bottom, 0x6a4a70, this.dim * 0.6);
+    }
     out.stars = this.look.stars ? clamp01((this.night - 0.25) * 2) : 0;
   }
 

@@ -145,7 +145,7 @@ describe("project page", () => {
     expect(document.querySelectorAll(".gallery .pximg--contain")).toHaveLength(project.images!.length);
 
     const images = project.images!;
-    fireEvent.click(screen.getByRole("button", { name: `Open image 2 of ${images.length}` }));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Open image 2 of ${images.length}`) }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(`02 / 0${images.length}`)).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "ArrowRight" });
@@ -157,16 +157,16 @@ describe("project page", () => {
     expect(screen.getByText(allProjects[idx + 1].project.title, { selector: ".sr-only" })).toBeInTheDocument();
   });
 
-  it("keeps the highlights in a drop-down that starts closed", () => {
+  it("shows the highlights in a drop-down that starts open", () => {
     const project = projectData.nlp.projects[1];
     renderRoute(<ProjectDetails />, { path: "/project/:category/:projectIndex", route: "/project/nlp/1" });
     const details = document.querySelector("details.highlights") as HTMLDetailsElement;
     expect(details).toBeInTheDocument();
-    expect(details.open).toBe(false);
+    expect(details.open).toBe(true);
     const summary = within(details).getByText("Highlights");
     expect(details.querySelector("summary")).toHaveTextContent(`Highlights 0${project.highlights!.length}`);
     fireEvent.click(summary);
-    expect(details.open).toBe(true);
+    expect(details.open).toBe(false);
     for (const h of project.highlights!) expect(within(details).getByText(h)).toBeInTheDocument();
   });
 

@@ -14,7 +14,7 @@ import { BASE, LIGHT, OUTLINE, pen, SHADOW, splat, VIOLET, VIOLET_LIGHT } from "
 const WALKS = 4;
 const POSE_POUNCE = WALKS;
 
-export const CRAWLER_LEAP: LeapSpec = {
+const CRAWLER_LEAP: LeapSpec = {
   sight: 180,
   height: 60,
   leapAt: 50,
@@ -57,7 +57,7 @@ function paintCrawler(c: CanvasRenderingContext2D, pose: number): void {
   if (pounce) px(hx + 2, -5, 1, 1, OUTLINE);
 }
 
-export const CRAWLER: UnitDef = {
+const CRAWLER: UnitDef = {
   name: "Crawler",
   hw: 5,
   h: 6,

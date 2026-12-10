@@ -18,7 +18,7 @@ const HOLES = 160;
 const HOLE_LIFE = 60;
 const CRATERS = 16;
 
-export class Marks {
+class Marks {
   /** Ring of holes: x, y, the cell they're in, when. */
   readonly hx = new Float32Array(HOLES);
   readonly hy = new Float32Array(HOLES);

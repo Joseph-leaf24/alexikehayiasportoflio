@@ -14,7 +14,7 @@ import { infantryAi } from "./infantry";
 const CADENCE = 0.05;
 
 /** The squad's flame at the enemy's damage: an unseen blob that shows by the fire it sheds. */
-export const REGIME_FLAME: ProjectileDef = {
+const REGIME_FLAME: ProjectileDef = {
   speed: 130,
   life: 0.45,
   damage: 1,
@@ -24,7 +24,7 @@ export const REGIME_FLAME: ProjectileDef = {
   trailRate: 60,
 };
 
-export const FLAMETHROWER: WeaponDef = {
+const FLAMETHROWER: WeaponDef = {
   name: "Flamethrower",
   range: 75,
   cadence: CADENCE,
@@ -37,7 +37,7 @@ export const FLAMETHROWER: WeaponDef = {
   projectile: "regime.flame",
 };
 
-export const FLAMER: UnitDef = {
+const FLAMER: UnitDef = {
   name: "Flamer",
   hw: 3,
   h: 15,

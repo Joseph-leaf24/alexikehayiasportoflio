@@ -8,7 +8,7 @@ import { TILE, VARIANTS, type AtlasBuilder, type ReadonlyRegistry, type Terrain 
 import type { ArtDef } from "../game/defs";
 
 /** Paints the terrain's material tiles and fills `terrain.tiles` (material × VARIANTS + variant → frame). */
-export type TilePainter = (atlas: AtlasBuilder, tiles: Int32Array) => void;
+type TilePainter = (atlas: AtlasBuilder, tiles: Int32Array) => void;
 
 const NONE = new Int32Array(0);
 

@@ -7,7 +7,7 @@ import { materials } from "@/engine";
 import { SET1 } from "./themes/set1";
 import { SET2 } from "./themes/set2";
 import { SET3 } from "./themes/set3";
-import type { Ambient, SetPiece, Theme } from "./themes/types";
+import type { SetPiece, Theme } from "./themes/types";
 
 export type { Ambient, Backdrop, BossKind, SetPiece, Theme, Troop } from "./themes/types";
 
@@ -198,29 +198,3 @@ export function variant(t: Theme, rand: () => number, wet = 0): Theme {
   v.name = notes.length ? `${t.name} ${notes[0]}` : t.name;
   return v;
 }
-
-/** HUD label for each kind of weather. */
-export const WEATHER: Record<Ambient, string> = {
-  fireflies: "Fireflies",
-  smoke: "Smoke",
-  embers: "Embers",
-  ash: "Ash fall",
-  snow: "Snow",
-  rain: "Rain",
-  storm: "Monsoon storm",
-  sand: "Sandstorm",
-  spores: "Spores",
-  none: "Clear",
-};
-
-/** HUD label for a theme's light. */
-export const lightOf = (t: Theme) =>
-  t.backdrop === "cave"
-    ? "Underground"
-    : t.night >= 0.45
-      ? "Night"
-      : t.night >= 0.2
-        ? "Dusk"
-        : t.sun === "red"
-          ? "Sunset"
-          : "Day";

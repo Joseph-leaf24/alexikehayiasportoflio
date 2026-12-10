@@ -13,8 +13,11 @@ const NotFound = () => {
   useEffect(() => {
     sceneState.override = "lost";
     ui.set({ sectionIndex: "404", sectionLabel: "Lost" });
+    const prevTitle = document.title;
+    document.title = "Page not found — Alexi Kehayias";
     return () => {
       sceneState.override = null;
+      document.title = prevTitle;
     };
   }, []);
 

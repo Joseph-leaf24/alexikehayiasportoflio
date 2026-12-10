@@ -41,6 +41,9 @@ function writeBest(no: number): void {
 /** The most frames a second: the screen's refresh rate, up to this. */
 const MAX_FPS = 120;
 
+/** The most a blast whitens the screen behind the page's copy (the Spectate space gets it all). */
+const QUIET_WHITE = 0.25;
+
 export default function BattleScene() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -133,6 +136,7 @@ export default function BattleScene() {
     let strikeT = 0;
     let shown = false;
 
+    const quiet = () => sceneState.captions === "watch" && !sceneState.watching;
     const held = () => sceneState.covered || sceneState.paused || (reduced && shown);
 
     /** Visitor input and page state, once per frame. */
@@ -150,6 +154,7 @@ export default function BattleScene() {
       }
       game.world.res(FLOW).endless = sceneState.endless;
       game.chaos = sceneState.chaos;
+      game.overlays = !quiet();
       if (sceneState.burst !== lastBurst) {
         lastBurst = sceneState.burst;
         const p = pointerWorld();
@@ -224,6 +229,17 @@ export default function BattleScene() {
       },
       render(alpha) {
         game.buildFrame(frame, alpha);
+        // Off the spectator space the scene sits behind the page's copy: no text, bars, inset or
+        // full-screen white over it, which would wash the copy out (and flash at the reader)
+        if (quiet()) {
+          frame.text.clear();
+          const fx = frame.effects;
+          fx.letterbox = 0;
+          fx.inset = null;
+          fx.white = Math.min(fx.white, QUIET_WHITE);
+          fx.flash = Math.min(fx.flash, QUIET_WHITE);
+          if (fx.silhouette) fx.silhouette = Math.min(fx.silhouette, QUIET_WHITE);
+        }
         renderer.render(frame);
         shown = true;
       },

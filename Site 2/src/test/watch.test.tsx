@@ -28,12 +28,12 @@ afterEach(() => {
 });
 
 describe("Watch (the spectator space)", () => {
-  it("is open ground with nothing over it, and lets the scene keep its full frame rate while in view", async () => {
+  it("is open ground under a short intro, and lets the scene keep its full frame rate while in view", async () => {
     useAnimationTimers();
     render(<Watch />);
     expect(document.querySelector("#watch")).toHaveAttribute("data-scene", "watch");
-    expect(document.querySelector("#watch")?.textContent).toBe("");
-    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Watch the battle" })).toBeInTheDocument();
+    expect(document.querySelector(".watch__stage")?.textContent).toBe("");
     await flush();
     advance(300);
     expect(sceneState.watching).toBe(true);

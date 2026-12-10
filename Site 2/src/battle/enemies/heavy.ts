@@ -13,7 +13,7 @@ import { scratch } from "./state";
 /** Seconds of calm after which the next hit is shrugged off. */
 const SHRUG_AFTER = 1.5;
 
-export const HEAVY_RIFLE: WeaponDef = {
+const HEAVY_RIFLE: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Heavy rifle",
   range: 170,
@@ -24,7 +24,7 @@ export const HEAVY_RIFLE: WeaponDef = {
   pauseJitter: 0.625,
 };
 
-export const HEAVY: UnitDef = {
+const HEAVY: UnitDef = {
   name: "Heavy",
   hw: 5,
   h: 17,

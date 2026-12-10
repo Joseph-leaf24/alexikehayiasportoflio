@@ -4,7 +4,7 @@ import type { SpriteBuffer } from "./types";
 
 /**
  * The 3×5 pixel font: each glyph is five rows
- * of three bits. The second block adds the symbols the HUD and debug overlay need.
+ * of three bits. The second block adds the symbols the HUD needs.
  */
 export const GLYPHS: Readonly<Record<string, string>> = {
   "0": "111101101101111",
@@ -73,10 +73,10 @@ export const GLYPHS: Readonly<Record<string, string>> = {
 
 /** The outline colour. */
 export const INK = 0x0d0b14ff;
-export const GLYPH_W = 3;
-export const GLYPH_H = 5;
+const GLYPH_W = 3;
+const GLYPH_H = 5;
 /** Glyph advance in font pixels (3 wide plus a 1 px gap). */
-export const ADVANCE = 4;
+const ADVANCE = 4;
 
 /** Char code (Latin-1) to glyph number; -1 draws nothing but still advances. Lower case maps to upper. */
 export const GLYPH_OF = (() => {

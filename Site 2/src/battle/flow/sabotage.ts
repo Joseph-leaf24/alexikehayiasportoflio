@@ -22,7 +22,7 @@ const LEAD = 60;
 const STILL = { speed: 0, jump: 0, climb: 0, swim: false, autoJump: false, ladders: false };
 /** Poses: the tip light off and on, then three toppling further. */
 const BLINK = 2;
-export const MAST_FALL = BLINK;
+const MAST_FALL = BLINK;
 const FALLS = 3;
 
 const OUTLINE = "#14121a";
@@ -70,7 +70,7 @@ function paintMast(c: CanvasRenderingContext2D, pose: number): void {
   px(0, -43, 1, 1, pose === 1 ? RED : RED_DIM);
 }
 
-export const MAST: UnitDef = {
+const MAST: UnitDef = {
   name: "Relay mast",
   hw: 5,
   h: 42,

@@ -44,7 +44,7 @@ export interface StructureConfig {
   crushHeight: number;
 }
 
-export const DEFAULT_STRUCTURE: StructureConfig = {
+const DEFAULT_STRUCTURE: StructureConfig = {
   budget: 4000,
   maxPiece: 32768,
   smallPiece: 64,

@@ -68,7 +68,7 @@ export interface TerrainOptions {
   structure?: Partial<StructureConfig>;
 }
 
-export interface SetOptions {
+interface SetOptions {
   /** Background material to write too. */
   bg?: number;
   /** Hit points; default the material's full hp. 255 makes the cell unbreakable. */
@@ -82,8 +82,8 @@ export interface SetOptions {
   variant?: number;
 }
 
-/** What the last `step` did, for the debug overlay and the budget tests. */
-export interface TerrainStats {
+/** What the last `step` did, for checking it against its budgets. */
+interface TerrainStats {
   tick: number;
   /** Cell moves (falls, slides, flows, swaps). Capped by `physics.maxMoves`. */
   moves: number;

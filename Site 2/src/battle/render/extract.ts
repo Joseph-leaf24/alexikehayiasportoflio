@@ -91,6 +91,7 @@ export class FrameBuilder {
     v.time = game.now + a * game.world.time.dt;
     frame.time = v.time;
     frame.camera.x = v.x;
+    frame.camera.originX = game.origin.x;
     frame.camera.y = v.y;
     frame.camera.zoom = v.zoom;
     frame.camera.shakeX = sx;

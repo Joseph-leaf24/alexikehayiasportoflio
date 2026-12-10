@@ -1,7 +1,7 @@
 /**
  * Explosions: carve the terrain (soft ground breaks at once, rock needs a big or
  * repeated blast), throw debris in the colours of what broke, kill or hurt and fling the units in reach, then the
- * look: fireball and smoke, a shockwave, a flash of light, screen shake and, for big ones, a white flash. Emits
+ * look: a white-hot core, the fireball, a ring of sparks racing out, embers drifting up, smoke lit orange from below, a shockwave, a flash of light, screen shake and, for big ones, a white flash. Emits
  * `blast`. Light infantry caught in a blast is killed and flung; armour and bosses take damage; props (barrels,
  * crates) are left to react through the `blast` event.
  */
@@ -21,7 +21,11 @@ let depth = 0;
 /** Fireball and smoke scaled to the radius (a grenade is about 22 px). */
 function blastLook(game: BattleGame, x: number, y: number, r: number, fx: string | number): void {
   const k = Math.max(0.5, Math.min(4, r / 22));
+  const rng = game.rng.sparkle;
+  emitEffect(game, "blast.core", x, y, { count: Math.sqrt(k), speed: Math.sqrt(k), rng });
   emitEffect(game, fx, x, y, { count: k, speed: Math.sqrt(k) });
+  emitEffect(game, "blast.ring", x, y, { count: Math.min(2.5, Math.sqrt(k)), speed: 0.6 + 0.4 * k, rng });
+  emitEffect(game, "blast.embers", x, y - 2, { count: k, rng });
   emitEffect(game, "blast.smoke", x, y - 2, { count: k });
   game.screen.shockwave(x, y, k);
   game.flash(x, y - 4, 40 + r * 2.4, 0xffb060, 1.4 + k * 0.3, 0.22 + k * 0.06);

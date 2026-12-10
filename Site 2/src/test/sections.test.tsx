@@ -80,8 +80,9 @@ describe("Hero", () => {
     media["(pointer: coarse)"] = true;
     const { container } = renderRoute(<Hero />);
     expect(container.querySelector(".hero__top .mono-label")?.textContent).toBe("Portfolio Website");
-    // The name is the page heading for screen readers, but not shown
-    expect(container.querySelector("h1")).toHaveClass("sr-only");
+    // The name is the page heading, shown on the title screen
+    expect(container.querySelector("h1")).toHaveTextContent("Alexi Kehayias");
+    expect(container.querySelector("h1")).not.toHaveClass("sr-only");
     // The title-screen line-up: all eight players
     expect(container.querySelectorAll(".hero__player")).toHaveLength(8);
     expect(container.textContent).not.toMatch(/student|hold|\b20\d\d\b/i);

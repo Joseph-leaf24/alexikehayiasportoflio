@@ -19,11 +19,11 @@ import { TEXT_LAYER, type RenderPass } from "../render";
 const MAX_HAZE = 8;
 const SANDY = new Set(["desert", "badlands", "canyon", "savanna"]);
 
-export const VISION_NONE = 0;
+const VISION_NONE = 0;
 export const VISION_NIGHT = 1;
 export const VISION_THERMAL = 2;
 
-export class Optics {
+class Optics {
   /** Haze patches this tick, world px. */
   readonly haze: Haze[] = Array.from({ length: MAX_HAZE }, () => ({ x: 0, y: 0, w: 0, h: 0, strength: 0 }));
   hazes = 0;

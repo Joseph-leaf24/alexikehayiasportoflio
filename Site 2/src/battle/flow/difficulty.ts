@@ -3,7 +3,7 @@
  * from the seventh on. A tier scales how many enemies the spawner keeps in the fight (`k`) and how often vehicles and
  * aircraft arrive (`vehicles`); the level banner names it.
  */
-export interface Tier {
+interface Tier {
   readonly name: string;
   readonly k: number;
   readonly vehicles: number;

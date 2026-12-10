@@ -19,7 +19,7 @@ import type { BackdropLayer } from "../render/sky";
 import type { Backdrop } from "./themes/types";
 
 /** Which lands have the railway, in which build. */
-export const RAIL_BACKDROPS: Partial<Record<Backdrop, RailStyle>> = {
+const RAIL_BACKDROPS: Partial<Record<Backdrop, RailStyle>> = {
   desert: "stone",
   canyon: "stone",
   snow: "stone",
@@ -39,7 +39,7 @@ export const RAIL_BACKDROPS: Partial<Record<Backdrop, RailStyle>> = {
 };
 
 /** The railway band's depth: in front of the near hills, behind the ground. */
-export const RAIL_FACTOR = 0.55;
+const RAIL_FACTOR = 0.55;
 const RAIL_LIFT = -26;
 
 /** The railway layer a backdrop adds, if it has one. */
@@ -81,7 +81,7 @@ function consist(cycle: number, seed: number, out: number[]): number[] {
 const cars: number[] = [];
 
 /** The pass; `distant` gives the war's intensity where the camera is (the biome's `distant`). */
-export function distantPass(game: BattleGame, distant: () => number): RenderPass {
+function distantPass(game: BattleGame, distant: () => number): RenderPass {
   const ids = { train: 0, plane: 0, flak: 0, beam: 0, glow: 0, dot: 0, puff: 0, boom: 0, chute: 0, dash: 0 };
   const art = (k: keyof typeof ids, id: string) => (ids[k] ||= game.art.index(id));
   return {
@@ -93,7 +93,7 @@ export function distantPass(game: BattleGame, distant: () => number): RenderPass
       const W = v.w / v.zoom;
       const hz = sky.horizon;
       const B = sky.horizonY;
-      const camX = f.camera.x,
+      const camX = f.camera.x + g.origin.x,
         camY = f.camera.y;
       const t = v.time;
       const night = sky.night;
@@ -142,7 +142,7 @@ export function distantPass(game: BattleGame, distant: () => number): RenderPass
       const light = (x: number, y: number, r: number, c: number, i: number) => {
         if (f.lights.count < g.budgets.maxLights >> 1) f.lights.push(x, y, r, c, i);
       };
-      horizonBattle(g, f, v, intensity, { far, sy, W, t, night, sx, light, art });
+      horizonBattle(g, f, intensity, { far, sy, W, t, night, sx, light, art });
 
       // Fires glowing on the horizon
       const glow = art("glow", "sky.glow");
@@ -248,7 +248,6 @@ export function distantPass(game: BattleGame, distant: () => number): RenderPass
 }
 
 type Frame = Parameters<RenderPass["draw"]>[1];
-type View = Parameters<RenderPass["draw"]>[2];
 interface Horizon {
   far: number;
   sy: number;
@@ -265,7 +264,7 @@ const smoke = (night: number, a: number) =>
   ((night > 0.5 ? 0x30343e00 : 0x56545a00) | Math.max(0, Math.min(255, Math.round(a * 255)))) >>> 0;
 
 /** The battle along the horizon: smoke columns, blasts, carpet bombing, dogfights, paratroopers and helicopters. */
-function horizonBattle(g: BattleGame, f: Frame, v: View, intensity: number, h: Horizon): void {
+function horizonBattle(g: BattleGame, f: Frame, intensity: number, h: Horizon): void {
   const { far, sy, W, t, night, sx, light } = h;
   const push = (frame: number, x: number, y: number, tint: number, scale = 1, rot = 0, flip = 0) => {
     if (frame >= 0) f.sprites.push(frame, Math.round(x), Math.round(y), LAYER.SKY, flip, tint, scale, rot);

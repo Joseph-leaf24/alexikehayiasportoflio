@@ -27,11 +27,11 @@ import {
 } from "./painters";
 import { registerOrdnanceArt } from "./ordnance";
 
-export { ArtBook, tilesFromSheet, type TilePainter } from "./ArtBook";
-export { HUMANOID_POSES, STRIP_PIECE, type ShapeSpec, type TroopKind } from "./painters";
+export { ArtBook, tilesFromSheet } from "./ArtBook";
+export { STRIP_PIECE, type ShapeSpec, type TroopKind } from "./painters";
 
 /** The weapon count: every player can be painted holding any of them. */
-export const WEAPON_ART = 17;
+const WEAPON_ART = 17;
 
 const TROOP_KINDS: readonly TroopKind[] = [
   "mook",
@@ -70,7 +70,7 @@ const PROPS: readonly PropName[] = [
 ];
 
 /** Art id of player `p` (0–7) holding weapon `w`. */
-export const playerArt = (p: number, w: number): string => `player.${p}.${w}`;
+export const playerArt = (p: number, w: number, suit = false): string => `player.${suit ? "suit." : ""}${p}.${w}`;
 export const troopArt = (look: string, kind: TroopKind): string => `troop.${look}.${kind}`;
 
 export const backdropArt = (kind: string, layer: BackdropLayerName): string => `backdrop.${kind}.${layer}`;
@@ -124,7 +124,8 @@ export function install(game: BattleGame): void {
   const art = game.content.art;
   for (let p = 0; p < PLAYER_COLORS.length; p++)
     for (let w = 0; w < WEAPON_ART; w++)
-      art.register(playerArt(p, w), { paint: () => paintPlayer(p, PLAYER_COLORS[p], w), facings: 2 });
+      for (const suit of [false, true])
+        art.register(playerArt(p, w, suit), { paint: () => paintPlayer(p, PLAYER_COLORS[p], w, suit), facings: 2 });
   // The default uniform; the level feature adds every theme's, and their backdrops
   registerTroopArt(game.content, "jungle");
   for (const name of PROPS) art.register(`prop.${name}`, { paint: () => paintProp(name) });

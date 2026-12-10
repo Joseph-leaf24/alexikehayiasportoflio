@@ -19,7 +19,7 @@ const SLOW = 0.6;
 const SLOW_TIME = 0.8;
 const RED = 0xff3b3b00;
 
-export class Letterbox {
+class Letterbox {
   /** When it started (`game.now`), or −1. */
   start = -1;
   title = "";
@@ -40,7 +40,7 @@ export function letterbox(game: BattleGame, title = "", caption = ""): void {
 }
 
 /** How far in the bars are at `t` seconds since the start, 0..1, eased. */
-export function letterboxAt(t: number): number {
+function letterboxAt(t: number): number {
   if (t < 0 || t >= LETTERBOX_TIME) return 0;
   const u = t < IN ? t / IN : t < IN + HOLD ? 1 : (LETTERBOX_TIME - t) / OUT;
   return u * u * (3 - 2 * u);

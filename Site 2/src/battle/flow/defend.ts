@@ -26,7 +26,7 @@ const REACH = 30;
 const STILL = { speed: 0, jump: 0, climb: 0, swim: false, autoJump: false, ladders: false };
 const PULSES = 3;
 
-export class Defence {
+class Defence {
   beacon = 0;
   /** Seconds left to hold, or NaN before the squad reaches it. */
   left = Number.NaN;
@@ -62,7 +62,7 @@ function paintBeacon(c: CanvasRenderingContext2D, pose: number): void {
   if (pose === 2) px(0, -19, 1, 1, "#ffffff");
 }
 
-export const BEACON: UnitDef = {
+const BEACON: UnitDef = {
   name: "Beacon",
   hw: 5,
   h: 18,

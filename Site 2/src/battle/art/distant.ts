@@ -1,5 +1,5 @@
 /**
- * The war in the distance, all new art: far aircraft as silhouettes (a fighter, a bomber, a helicopter, a transport),
+ * Art for the war in the distance: far aircraft as silhouettes (a fighter, a bomber, a helicopter, a transport),
  * a flak burst in four frames from flash to fading puff, a searchlight's beam, and a fire's glow on the horizon. For
  * the battle along the horizon: a smoke puff in four sizes (tinted per use), a ground blast in six frames from flash
  * to drifting smoke, a paratrooper under his canopy, and a tracer dash.

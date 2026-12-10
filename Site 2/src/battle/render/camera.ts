@@ -6,7 +6,7 @@ import { LEVEL_H, TILE, type System } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 
 /** Where the camera wants its centre to be this tick, or null to hold still. */
-export type CameraTarget = (game: BattleGame) => { x: number; y: number } | null;
+type CameraTarget = (game: BattleGame) => { x: number; y: number } | null;
 
 const damp = (dt: number, rate: number) => 1 - Math.exp(-dt * rate);
 

@@ -25,6 +25,8 @@ const CONTROLS = "a, button, input, select, textarea, summary, label, iframe, [r
 function Shell() {
   useEffect(() => {
     const stopScroll = initSmoothScroll();
+    // The scene's level cards and captions show in the Watch section only, never over the page's copy
+    sceneState.captions = "watch";
 
     const onPointer = (e: PointerEvent) => {
       sceneState.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;

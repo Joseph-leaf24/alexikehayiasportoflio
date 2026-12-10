@@ -52,7 +52,8 @@ describe("Domains section", () => {
     const science = within(screen.getByRole("article", { name: "Data Science & AI" }));
     // Squad select: each card names its player
     expect(science.getByText("Data Scientist", { exact: false })).toBeInTheDocument();
-    expect(science.getByText("Plasma")).toBeInTheDocument();
+    // No weapon names on the cards: they read as a game, not a CV
+    expect(science.queryByText("Plasma")).toBeNull();
     const cv = projectData.computerVision.projects[0];
     expect(science.getByRole("link", { name: new RegExp(cv.title) })).toHaveAttribute(
       "href",
@@ -149,7 +150,7 @@ describe("project cards", () => {
   it("show which domains a project belongs to", () => {
     const project = projectData.mlops.projects[0];
     renderRoute(<ProjectCard project={project} category="mlops" index={0} />);
-    expect(document.querySelector(".project-card__domains")?.textContent).toBe("Data Engineering · MLOps & Deployment");
+    expect(document.querySelector(".project-card__domains")?.textContent).toBe("MLOps & Deployment");
     expect(document.querySelector(".project-card__media .pximg")).toBeInTheDocument();
   });
 });

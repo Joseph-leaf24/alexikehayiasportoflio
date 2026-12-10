@@ -1,6 +1,6 @@
 /**
  * The world: entities and components (from `Ecs`) plus everything a tick needs — the core components, seeded
- * random streams, the event bus, resources, the fixed-step clock, the systems, the spatial hash and debug stats.
+ * random streams, the event bus, resources, the fixed-step clock, the systems, the spatial hash and run statistics.
  */
 
 import { defineCoreComponents, type CoreComponents } from "./components";
@@ -13,14 +13,14 @@ import { WorldStats } from "./stats";
 import { installCoreSystems, type CoreSystemOptions } from "./systems";
 
 /** A typed handle for a resource: `const CAMERA = resource<Camera>("camera")`, then `world.res(CAMERA)`. */
-export interface ResourceKey<T> {
+interface ResourceKey<T> {
   readonly key: string;
   /** Type-only marker; never set. */
   readonly type?: T;
 }
 export const resource = <T>(key: string): ResourceKey<T> => ({ key });
 
-export class WorldTime {
+class WorldTime {
   /** Ticks completed. */
   tick = 0;
   /** Simulation seconds at the start of the current tick (tick × TICK, so it never drifts). */
@@ -43,7 +43,7 @@ export class WorldTime {
   readonly dt = TICK;
 }
 
-export interface WorldOptions {
+interface WorldOptions {
   seed?: number;
   /** Initial entity capacity, default 4096 (grows by doubling; size it to the peak to keep columns fixed). */
   capacity?: number;

@@ -93,7 +93,7 @@ export function layoutGraph(project: Project, w: number, h: number) {
   // Mono glyph advance (0.6em) plus the label letter-spacing, with a little slack
   const charW = font * 0.64;
   const lineH = font * 1.25;
-  const maxLines = narrow ? 2 : 1;
+  const maxLines = 2;
   const inputs = (project.tools?.length ? project.tools : project.tags).slice(0, MAX_PER_LAYER);
   const hidden = project.tags.slice(0, MAX_PER_LAYER);
   const outputs = project.concepts.slice(0, MAX_PER_LAYER);

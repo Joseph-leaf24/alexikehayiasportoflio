@@ -23,10 +23,10 @@ import type { LevelSource } from "./generator";
 import { motes } from "./lightshow";
 
 export type Prop = Level["props"][number];
-export type PropOf<K extends Prop["kind"]> = Extract<Prop, { kind: K }>;
+type PropOf<K extends Prop["kind"]> = Extract<Prop, { kind: K }>;
 export type Draw<K extends Prop["kind"]> = (pen: Pen, p: PropOf<K>, x: number, y: number) => void;
 
-export interface Strip {
+interface Strip {
   readonly id: string;
   readonly axis: "x" | "y";
 }

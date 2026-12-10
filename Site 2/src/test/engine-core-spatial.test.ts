@@ -9,10 +9,49 @@ import {
   enemiesOf,
   indexOf,
   place,
-  segBox,
   teamBit,
   type SpatialFilter,
 } from "@/engine/core";
+
+/** Where (0..1) the segment p + t·d enters the box, or -1 when it misses. */
+function segBox(
+  px: number,
+  py: number,
+  dx: number,
+  dy: number,
+  bx0: number,
+  by0: number,
+  bx1: number,
+  by1: number
+): number {
+  let t0 = 0,
+    t1 = 1;
+  if (dx !== 0) {
+    let a = (bx0 - px) / dx,
+      b = (bx1 - px) / dx;
+    if (a > b) {
+      const t = a;
+      a = b;
+      b = t;
+    }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return -1;
+  } else if (px < bx0 || px > bx1) return -1;
+  if (dy !== 0) {
+    let a = (by0 - py) / dy,
+      b = (by1 - py) / dy;
+    if (a > b) {
+      const t = a;
+      a = b;
+      b = t;
+    }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return -1;
+  } else if (py < by0 || py > by1) return -1;
+  return t0;
+}
 
 interface Box {
   id: number;

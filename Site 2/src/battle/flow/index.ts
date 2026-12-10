@@ -20,11 +20,12 @@ import { b52Strike } from "../squad/bomber";
 import { FACTION_LINES, factionOf } from "../enemies/factions";
 import { installMissions } from "./missions";
 import { installOrbital } from "./orbital";
+import { installMayhem } from "./mayhem";
 import { tierOf } from "./difficulty";
 
-export { TIERS, tierOf, type Tier } from "./difficulty";
+export { TIERS, tierOf } from "./difficulty";
 
-export interface FlowOptions {
+interface FlowOptions {
   /** The first level's name, shown under its banner. */
   name?: string;
   /** Seconds into every level when its finale starts (default: 5 to 7 minutes, dealt each level). */
@@ -48,7 +49,7 @@ export const WAVES = [
 const LEVEL_MIN = 300;
 const LEVEL_SPAN = 120;
 
-export type Finale = "salvo" | "nuke" | "carpet" | "barrage";
+type Finale = "salvo" | "nuke" | "carpet" | "barrage";
 export const FINALES: readonly Finale[] = ["salvo", "nuke", "carpet", "barrage"];
 /** Banner, sub-line and the "Level complete" card's line for each ending. */
 const FINALE_TEXT: Record<Finale, [string, string, string]> = {
@@ -60,7 +61,7 @@ const FINALE_TEXT: Record<Finale, [string, string, string]> = {
 const CARD_TITLES = ["Level complete", "Mission accomplished", "Stronghold flattened"];
 const RED = 0xff3b3bff;
 
-export class Flow {
+class Flow {
   /** The wave in play, an index into `WAVES`, how long it's run and how long it lasts; waves dealt this level. */
   wave = 1;
   dealt = 0;
@@ -135,7 +136,7 @@ export function startLevel(game: BattleGame, no: number, name: string, seamless 
 }
 
 /** End the level in play: the `levelEnd` event, with how long it lasted. */
-export function endLevel(game: BattleGame): void {
+function endLevel(game: BattleGame): void {
   const L = game.level;
   game.world.events.dispatch("levelEnd", { no: L.no, name: L.name, time: L.t });
 }
@@ -147,7 +148,7 @@ export function endLevel(game: BattleGame): void {
 const roll = (game: BattleGame, n: number) => hash(game.options.seed + 4441, game.level.no, n);
 
 /** The next wave: any but this one, the lull likelier early and the big pushes later in the level. */
-export function nextWave(game: BattleGame, flow: Flow): number {
+function nextWave(game: BattleGame, flow: Flow): number {
   const p = Math.min(1, game.level.t / flow.after);
   const weights = [0.6 - 0.3 * p, 1, 0.6 + 0.8 * p, 0.15 + 1.1 * p];
   weights[flow.wave] = 0;
@@ -157,7 +158,7 @@ export function nextWave(game: BattleGame, flow: Flow): number {
 }
 
 /** The next finale: any kind but the last one. */
-export function nextFinale(game: BattleGame, last: Finale): Finale {
+function nextFinale(game: BattleGame, last: Finale): Finale {
   const kinds = FINALES.filter((k) => k !== last);
   return kinds[Math.floor(roll(game, 1) * kinds.length)];
 }
@@ -279,6 +280,7 @@ export function install(game: BattleGame): void {
   game.world.setRes(FLOW, flow0);
   installMissions(game);
   installOrbital(game);
+  installMayhem(game);
   game.world.addSystem({
     name: "flow.clock",
     phase: "director",

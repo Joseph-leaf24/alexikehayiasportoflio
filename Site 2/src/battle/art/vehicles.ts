@@ -13,7 +13,7 @@ type Ctx = CanvasRenderingContext2D;
 /* ---------------------------------------------------------------- painters */
 
 /** A jeep with a gunner on a mounted machine gun. Faces left. */
-export function drawJeep(c: Ctx, x: number, y: number, anim: number, look: Backdrop, _t: number) {
+function drawJeep(c: Ctx, x: number, y: number, anim: number, look: Backdrop, _t: number) {
   const L = LOOKS[look];
   const p = painter(c, x, y, true);
   const body = mix(L.uniform, "#3a3a30", 0.5);
@@ -44,7 +44,7 @@ export function drawJeep(c: Ctx, x: number, y: number, anim: number, look: Backd
 }
 
 /** A troop truck with a canvas-covered back, its flap open once the troops pile out. Faces left. */
-export function drawTruck(c: Ctx, x: number, y: number, anim: number, look: Backdrop, open: boolean) {
+function drawTruck(c: Ctx, x: number, y: number, anim: number, look: Backdrop, open: boolean) {
   const L = LOOKS[look];
   const p = painter(c, x, y, true);
   const body = mix(L.uniform, "#3a3a30", 0.45);
@@ -98,7 +98,7 @@ export function barrel(c: Ctx, x: number, y: number, aim: number, len: number, c
   c.fillStyle = col;
   for (let k = 0; k < len; k++) c.fillRect(Math.round(x + ux * k), Math.round(y + uy * k), t, t);
 }
-export const wheels = (c: Ctx, x: number, y: number, n: number, gap: number, r: number, anim: number) => {
+const wheels = (c: Ctx, x: number, y: number, n: number, gap: number, r: number, anim: number) => {
   for (let k = 0; k < n; k++) {
     c.fillStyle = INK;
     disc(c, x + k * gap, y, r + 1);
@@ -115,7 +115,7 @@ export const wheels = (c: Ctx, x: number, y: number, n: number, gap: number, r: 
 };
 
 /** A light tank: tracks, a hull, a turret whose gun trains on the target. */
-export function drawLightTank(c: Ctx, x: number, y: number, anim: number, aim: number, hit: boolean) {
+function drawLightTank(c: Ctx, x: number, y: number, anim: number, aim: number, hit: boolean) {
   const body = hit ? "#c8ced9" : "#6a5a3a";
   const hi = hit ? "#ffffff" : "#8a7a4a";
   hull(c, x - 20, y - 7, 40, 7, "#2a2a30");
@@ -138,7 +138,7 @@ export function drawLightTank(c: Ctx, x: number, y: number, anim: number, aim: n
 /* ---------------------------------------------------------------- aircraft */
 
 /** A helicopter centred on (x, y): `enemy` ones are dark with a red stripe, the squad's is olive. */
-export function drawHeli(c: Ctx, x: number, y: number, t: number, enemy: boolean, flip = false) {
+function drawHeli(c: Ctx, x: number, y: number, t: number, enemy: boolean, flip = false) {
   const body = enemy ? "#3a4050" : "#5a6b3a";
   const dark = enemy ? "#262a36" : "#3f4a29";
   const p = painter(c, x, y, flip);
@@ -170,7 +170,7 @@ export function drawHeli(c: Ctx, x: number, y: number, t: number, enemy: boolean
 }
 
 /** A small attack drone, its rotors blurring and a red light blinking. */
-export function drawDrone(c: Ctx, x: number, y: number, t: number, hit: boolean) {
+function drawDrone(c: Ctx, x: number, y: number, t: number, hit: boolean) {
   const p = (a: number, b: number, w: number, h: number, color: string) => {
     c.fillStyle = color;
     c.fillRect(x + a, y + b, w, h);
@@ -210,9 +210,9 @@ function framed(c: Ctx, x: number, flip: boolean, fn: () => void) {
   c.restore();
 }
 
-export type PlaneType = "bomber" | "fighter" | "attacker" | "transport" | "heavy" | "stealth" | "dive" | "rocketjet";
+type PlaneType = "bomber" | "fighter" | "attacker" | "transport" | "heavy" | "stealth" | "dive" | "rocketjet";
 /** Aircraft of every type; enemy ones fly left, allied ones right. */
-export function drawPlane(c: Ctx, x: number, y: number, type: PlaneType, ally: boolean, t: number) {
+function drawPlane(c: Ctx, x: number, y: number, type: PlaneType, ally: boolean, t: number) {
   const P = SIDE[ally ? "ally" : "enemy"];
   const body = ally ? P.body : "#4a5060";
   const hi = ally ? P.hi : "#6a7080";
@@ -356,7 +356,7 @@ export function drawPlane(c: Ctx, x: number, y: number, type: PlaneType, ally: b
 /* ---------------------------------------------------------------- bosses and allies */
 
 /** The boss gunship: twice the size, twin rotors, rocket pods and a chin gun. Faces left. */
-export function drawGunship(c: Ctx, x: number, y: number, t: number, hit: boolean) {
+function drawGunship(c: Ctx, x: number, y: number, t: number, hit: boolean) {
   const p = painter(c, x, y, true);
   const body = hit ? "#8a8a9a" : "#2e3442";
   p(-44, -10, 4, 10, "#1e222c");
@@ -384,7 +384,7 @@ export function drawGunship(c: Ctx, x: number, y: number, t: number, hit: boolea
   else p(-48, -13, 12, 2, INK);
 }
 
-export function drawTank(c: Ctx, x: number, y: number, anim: number, aim: number, hit: boolean) {
+function drawTank(c: Ctx, x: number, y: number, anim: number, aim: number, hit: boolean) {
   const hull = hit ? "#9a9a8a" : "#4a5230";
   const dark = "#2e3420";
   const p = (a: number, b: number, w: number, h: number, color: string) => {
@@ -431,7 +431,7 @@ export function drawTank(c: Ctx, x: number, y: number, anim: number, aim: number
 }
 
 /** The walker boss: two big stomping legs, a cockpit with a red visor, a gun arm and a rocket pod. Faces left. */
-export function drawMech(c: Ctx, x: number, y: number, anim: number, aim: number, hit: boolean, t: number) {
+function drawMech(c: Ctx, x: number, y: number, anim: number, aim: number, hit: boolean, t: number) {
   const metal = hit ? "#a0a4b0" : "#5a6070";
   const dark = "#2e323e";
   const p = (a: number, b: number, w: number, h: number, color: string) => {
@@ -488,7 +488,7 @@ export function drawMech(c: Ctx, x: number, y: number, anim: number, aim: number
 
 /** The allied scout car and main battle tank (only those two kinds). Faces
  * right; `aim` is the gun's angle in the world. */
-export function drawAllyArmor(c: Ctx, x: number, y: number, type: "scoutcar" | "mbt", anim: number, aim: number) {
+function drawAllyArmor(c: Ctx, x: number, y: number, type: "scoutcar" | "mbt", anim: number, aim: number) {
   const P = SIDE.ally;
   const body = "#7a8aa0";
   const hi = "#a4b2c4";

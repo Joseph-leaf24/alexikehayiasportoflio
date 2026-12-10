@@ -186,7 +186,7 @@ const BRUTE_AI: AiMachine = {
   },
 };
 
-export const BRUTE: UnitDef = {
+const BRUTE: UnitDef = {
   name: "Brute",
   hw: 7,
   h: 22,

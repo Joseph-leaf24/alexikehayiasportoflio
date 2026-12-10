@@ -63,7 +63,7 @@ export const REGIME_GRENADE: ProjectileDef = {
 };
 
 /** How a foot soldier fights: its range, advance speed, whether it holds its ground, and whether it throws grenades. */
-export interface InfantryOptions {
+interface InfantryOptions {
   /** Weapon and sight range, px (default 150). */
   range?: number;
   /** Speed pushing in, px/s: the unit's `move.speed` (default 34). */
@@ -163,7 +163,7 @@ function grenade(game: BattleGame, id: number, i: number, tgt: number): void {
  * Whether a foot soldier may go on this way, as the squad would: walls are fine (it jumps or climbs them), but not a
  * drop deeper than `DROP`, deep water, or lava.
  */
-export function passable(game: BattleGame, x: number, y: number, dir: number): boolean {
+function passable(game: BattleGame, x: number, y: number, dir: number): boolean {
   const t = game.terrain;
   const ahead = x + dir * 6;
   if (t.liquidAt(ahead, y + 2) === M.LAVA || t.liquidAt(ahead, y - 2) === M.LAVA) return false;
@@ -259,7 +259,7 @@ function coverSpot(game: BattleGame, i: number, tgt: number): number {
  * A trooper's shelter: a shield trooper on its own team within 20 px, between it and the fight, or NaN. The spot is
  * just behind the shield.
  */
-export function shieldShelter(game: BattleGame, i: number): number {
+function shieldShelter(game: BattleGame, i: number): number {
   const shield = game.content.units.index("regime.shield");
   if (shield === 0) return NaN;
   const { pos, kind } = game.core;
@@ -362,7 +362,7 @@ export function infantryAi(opts: InfantryOptions): AiMachine {
   };
 }
 
-export const INFANTRY_AI: AiMachine = infantryAi({ shelter: shieldShelter });
+const INFANTRY_AI: AiMachine = infantryAi({ shelter: shieldShelter });
 
 /** Compiled once: every trooper shares it. */
 const THINK = machine(INFANTRY_AI);

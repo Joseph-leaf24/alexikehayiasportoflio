@@ -14,8 +14,6 @@ export const TRIM = "#c8ced9";
 export const OPTIC = "#ff3b3b";
 export const OPTIC_DIM = "#8a1e1e";
 export const OPTIC_HOT = "#ffb0a0";
-/** The optics' RGB, for lights and beams. */
-export const OPTIC_RGB = 0xff3b3b;
 
 export type Px = (x: number, y: number, w: number, h: number, col: string) => void;
 

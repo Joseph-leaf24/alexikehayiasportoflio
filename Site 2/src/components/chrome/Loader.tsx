@@ -24,7 +24,7 @@ export default function Loader() {
 
   useEffect(() => {
     const reduced = prefersReducedMotion();
-    const minDur = reduced ? 250 : 2000;
+    const minDur = reduced ? 250 : 900;
     const t0 = performance.now();
     let fonts = false;
     let img = false;
@@ -52,7 +52,7 @@ export default function Loader() {
           },
           reduced ? 0 : 380
         ),
-        window.setTimeout(() => setGone(true), reduced ? 300 : 1500)
+        window.setTimeout(() => setGone(true), reduced ? 300 : 1000)
       );
     };
 
@@ -66,7 +66,7 @@ export default function Loader() {
       const dt = Math.min(0.25, (now - lastT) / 1000);
       lastT = now;
       const elapsed = now - t0;
-      const timeout = elapsed > 7000; // never hang the visitor
+      const timeout = elapsed > 4000; // never hang the visitor
       const real = timeout ? 1 : (fonts ? 0.3 : 0) + (sceneState.ready ? 0.5 : 0) + (img ? 0.2 : 0);
       const target = Math.min(real, elapsed / minDur);
       // Time-based easing so slow devices don't crawl

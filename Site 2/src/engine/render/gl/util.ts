@@ -34,7 +34,7 @@ export function program(gl: WebGL2RenderingContext, name: string, vs: string, fs
 }
 
 /** An empty texture with nearest filtering and clamped edges. */
-export function texture(
+function texture(
   gl: WebGL2RenderingContext,
   w: number,
   h: number,

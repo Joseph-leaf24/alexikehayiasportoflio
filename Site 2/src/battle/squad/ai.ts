@@ -30,7 +30,7 @@ function enemyBeside(game: BattleGame, x: number, y: number): boolean {
  * and in sight unless the weapon lobs or the target flies; but a barrel in sight with an enemy beside it comes
  * first.
  */
-export function findTarget(game: BattleGame, i: number, range: number, lobbed: boolean): number {
+function findTarget(game: BattleGame, i: number, range: number, lobbed: boolean): number {
   const { pos, body } = game.core;
   const { unit } = game.c;
   const cam = game.camera;
@@ -69,7 +69,7 @@ export function findTarget(game: BattleGame, i: number, range: number, lobbed: b
 }
 
 /** A grenade lob towards x, 30–140 px out. */
-export function throwGrenade(game: BattleGame, id: number, tx: number): void {
+function throwGrenade(game: BattleGame, id: number, tx: number): void {
   const i = indexOf(id);
   const x = game.core.pos.x[i],
     y = game.core.pos.y[i];
@@ -114,7 +114,10 @@ export function playerThink(game: BattleGame, id: number, i: number, dt: number)
     y = pos.y[i];
   // The APC waiting with its ramp down: everyone runs for it
   const apc = boardingAt(game);
-  const desired = Number.isFinite(apc) ? apc : sq.advance + OFFSETS[p] + Math.sin(game.now * 0.8 + p * 1.7) * 5;
+  // Going to a downed teammate: to their side; otherwise its slot in the formation, drifting as its stance changes
+  const mate = sq.patient[p] >= 0 ? sq.players[sq.patient[p]] : 0;
+  const slot = sq.advance + OFFSETS[p] * sq.spread + sq.stance[p] + Math.sin(game.now * 0.8 + p * 1.7) * 5;
+  const desired = Number.isFinite(apc) ? apc : mate ? pos.x[indexOf(mate)] - 3 : slot;
   const dx = desired - x;
   let dir = Math.abs(dx) > 4 ? Math.sign(dx) : 0;
   if (ai.cover[i] > 0) {

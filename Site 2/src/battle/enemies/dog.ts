@@ -94,7 +94,7 @@ const DOG_AI: AiMachine = {
   },
 };
 
-export const DOG: UnitDef = {
+const DOG: UnitDef = {
   name: "Attack dog",
   hw: 5,
   h: 8,

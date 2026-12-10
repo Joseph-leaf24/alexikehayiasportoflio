@@ -15,6 +15,12 @@ import type { BattleGame } from "../game/BattleGame";
 import type { BackdropLayer } from "../render/sky";
 import { ambientSystem, registerAmbientEffects } from "./ambient";
 import { installDistant, railLayer } from "./distant";
+import { installHeavens } from "./heavens";
+import { installPalette } from "./palette";
+import { installHavoc } from "./havoc";
+import { installSpectacle } from "./spectacle";
+import { installStory } from "./story";
+import { installLife } from "./life";
 import { LevelSource, levelGenerator } from "./generator";
 import { registerDrawnArt } from "./drawn";
 import { propsPass } from "./props";
@@ -38,7 +44,7 @@ import { installWeather, skyLook } from "./weather";
 
 export { LevelSource } from "./generator";
 
-export interface LevelOptions {
+interface LevelOptions {
   /** Play this theme (a `THEMES` key) instead of dealing one from the deck. */
   theme?: string;
 }
@@ -124,6 +130,12 @@ export function install(game: BattleGame): void {
   installOptics(game, () => level.biome.key);
   installLightshow(game, () => !!level.biome.ceiling);
   installDistant(game, () => level.biome.distant);
+  installHeavens(game, () => level.biome);
+  installPalette(game, () => level.biome);
+  installHavoc(game, level);
+  installSpectacle(game, level);
+  installStory(game, level);
+  installLife(game);
   registerAmbientEffects(game.content);
   game.world.addSystem(ambientSystem(game, level));
   installWeather(game, level);

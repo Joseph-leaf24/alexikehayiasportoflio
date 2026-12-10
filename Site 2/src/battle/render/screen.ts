@@ -5,7 +5,7 @@
 import type { RenderFrame, Shockwave } from "@/engine";
 
 /** The renderer takes at most this many rings. */
-export const MAX_SHOCKWAVES = 16;
+const MAX_SHOCKWAVES = 16;
 
 export class ScreenFx {
   /** Additive white, 0..1, decaying (big blasts). */

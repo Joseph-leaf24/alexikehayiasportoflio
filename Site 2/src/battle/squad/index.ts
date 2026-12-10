@@ -1,6 +1,7 @@
 /**
  * The squad feature: P1–P8 in their own colours and loadout sprites, each with the weapon of its number, the
- * formation's advance, respawns by parachute, grenades and the jetpack, supply crates (`supply.ts`), the level's
+ * formation's advance (each player's stance drifting off its slot), revives by a teammate (`revive.ts`), speech
+ * bubbles (`chatter.ts`), respawns by parachute, grenades and the jetpack, supply crates (`supply.ts`), the level's
  * barrels and mines (`barrels.ts`), each player's special (`specials.ts`), and the camera's framing.
  *
  * Systems: squad.advance (director), squad.respawn and squad.supply (spawn), squad.rays and squad.specials (weapons),
@@ -21,6 +22,8 @@ import { drawJetpack, installSupply } from "./supply";
 import { installTransport } from "./transport";
 import { installApc } from "./apc";
 import { installSupport } from "./support";
+import { installChatter } from "./chatter";
+import { lifeSystem } from "./revive";
 import {
   advanceSystem,
   OFFSETS,
@@ -34,12 +37,11 @@ import {
   START_X,
 } from "./squad";
 
-export { findTarget, throwGrenade } from "./ai";
 export { ARSENAL, equip } from "./arms";
 export { OFFSETS, PLAYER_HP, queueDrop, release, SQUAD, Squad, SQUAD_SIZE, START_X } from "./squad";
 
 /** One def for all eight: each player's sprite is its own (`unit.art`), by player id and weapon. */
-export const PLAYER: UnitDef = {
+const PLAYER: UnitDef = {
   name: "Player",
   hw: 3,
   h: 15,
@@ -51,7 +53,7 @@ export const PLAYER: UnitDef = {
   move: { speed: 74 },
   ai: { think: playerThink, every: 1 },
   draw: drawJetpack,
-  // Fixed damage per blast: at 3, grenades downed the squad too often
+  // Fixed damage per blast, low enough that a squad member survives a few grenades
   blastTaken: 2,
   crushTaken: 2,
   corpse: 0,
@@ -94,6 +96,7 @@ export function install(game: BattleGame): void {
   game.content.units.register("squad.player", PLAYER);
   game.world.addSystem(advanceSystem(game));
   game.world.addSystem(respawnSystem(game));
+  game.world.addSystem(lifeSystem(game, installChatter(game)));
   installTransport(game);
   installApc(game);
   installSupport(game);

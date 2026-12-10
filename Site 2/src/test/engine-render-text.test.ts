@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SpriteList } from "@/engine/render/buffers";
-import { DebugOverlay, debugFromUrl, type DebugWorldStats } from "@/engine/render/debug";
-import { createFrame } from "@/engine/render/frame";
 import { GLYPH_OF, GLYPHS, INK, layoutText, measureText, outlineBits, type FontFrames } from "@/engine/render/font";
-import type { TextList } from "@/engine/render/buffers";
-import type { Renderer } from "@/engine/render/types";
-import { WorldStats } from "@/engine/core/stats";
 
 /** Glyph n's frame is 100 + n and its outline's 200 + n, so tests can tell them apart. */
 const font: FontFrames = {
@@ -86,47 +81,5 @@ describe("pixel font", () => {
     expect(out.x[2]).toBe(93);
     out.clear();
     expect(layoutText(font, "AB", 0, 0, 0xffffff00, 1, 0, 0, out)).toBe(0);
-  });
-});
-
-describe("debug overlay", () => {
-  const renderer = {
-    kind: "webgl2",
-    width: 480,
-    height: 300,
-    stats: { drawCalls: 18, sprites: 2000, particles: 8000, lights: 64, cpuMs: 0.4, chunks: 2, gpuMs: 0.3 },
-  } as unknown as Renderer;
-
-  it("is off unless the page has ?debug=1", () => {
-    expect(debugFromUrl()).toBe(false);
-    const f = createFrame();
-    new DebugOverlay().draw(f, renderer);
-    expect((f.text as TextList).count).toBe(0);
-  });
-
-  it("shows fps, frame ms, renderer counters, draw calls and per-system ms", () => {
-    const d = new DebugOverlay(true);
-    const f = createFrame();
-    d.draw(f, renderer, undefined, 0);
-    for (let i = 0; i < 30; i++) d.tick(16.7);
-    f.text.clear();
-    d.draw(f, renderer, { systems: [{ name: "ai", ms: 0.25, max: 0.5 }], tps: 30, entities: 400 }, 500);
-    const text = f.text as TextList;
-    const lines = text.text.slice(0, text.count);
-    const joined = lines.join("\n");
-    expect(joined).toMatch(/FPS 60/);
-    expect(joined).toMatch(/FRAME 16\.7MS/);
-    expect(joined).toMatch(/DRAWS 18 {2}SPRITES 2000 {2}PARTS 8000 {2}LIGHTS 64/);
-    expect(joined).toMatch(/GPU 0\.30MS/);
-    expect(joined).toMatch(/TPS 30 {2}ENTITIES 400/);
-    expect(joined).toMatch(/ai 0\.25 \/ 0\.50/);
-  });
-
-  it("takes the core's world.stats as it is", () => {
-    const stats: DebugWorldStats = new WorldStats();
-    const f = createFrame();
-    new DebugOverlay(true).draw(f, renderer, stats, 0);
-    const text = f.text as TextList;
-    expect(text.text.slice(0, text.count)).toContainEqual(expect.stringMatching(/TPS 0 {2}ENTITIES 0/));
   });
 });

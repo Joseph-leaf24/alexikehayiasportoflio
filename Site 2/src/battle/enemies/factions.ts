@@ -8,7 +8,7 @@ import { resource } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 
 export type Faction = "regime" | "legion" | "brood";
-export const FACTIONS: readonly Faction[] = ["regime", "legion", "brood"];
+const FACTIONS: readonly Faction[] = ["regime", "legion", "brood"];
 
 const BROOD_LANDS = new Set(["hive", "swamp", "mangrove", "deepjungle", "depths", "inferno"]);
 const LEGION_LANDS = new Set(["refinery", "industry", "silos", "megacity", "airbase", "hq", "fortress"]);

@@ -6,6 +6,7 @@ import { PARTICLE_LAYER, TERRAIN_LAYER } from "../frame";
 import { countingSort } from "../sort";
 import { chunkOf, TileSheet } from "../tiles";
 import {
+  SPRITE_ADDITIVE,
   SPRITE_FLIP_X,
   SPRITE_SILHOUETTE,
   type RenderFrame,
@@ -105,9 +106,11 @@ export class Canvas2DRenderer implements Renderer {
       const p = frame.parallax[li];
       const f = this.atlas.frame(p.frame);
       const src = this.atlas.sources[p.frame];
-      if (f.w === 0 || !src) continue;
-      const o = parallaxOrigin(view, cam.x + cam.shakeX, cam.y + cam.shakeY, p.factor, p.y, this.tmp2);
+      // Haze fills are a GPU nicety: tinting a whole backdrop strip here would cost a canvas a frame
+      if (f.w === 0 || !src || (p.flags ?? 0) & SPRITE_SILHOUETTE) continue;
+      const o = parallaxOrigin(view, cam.x + cam.shakeX, cam.y + cam.shakeY, p.factor, p.y, this.tmp2, p.x ?? 0);
       c.globalAlpha = (p.tint & 255) / 255;
+      c.globalCompositeOperation = (p.flags ?? 0) & SPRITE_ADDITIVE ? "lighter" : "source-over";
       const y = Math.round((o[1] - f.oy) * z);
       const left = o[0] - f.ox;
       const k0 = p.repeatX ? Math.floor(-left / f.w) : 0;
@@ -118,6 +121,7 @@ export class Canvas2DRenderer implements Renderer {
       }
     }
     c.globalAlpha = 1;
+    c.globalCompositeOperation = "source-over";
 
     const sprites = frame.sprites instanceof SpriteList ? frame.sprites : null;
     const n = sprites ? this.sortSprites(sprites) : 0;

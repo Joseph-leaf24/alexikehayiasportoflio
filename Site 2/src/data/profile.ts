@@ -9,7 +9,7 @@ export const profile = {
   lastName: "Kehayias",
   role: "Data Science & AI Student",
   intro:
-    "Hi there! I'm Alexi, a student studying Data Science and AI with a focus on a number of areas such as Computer Vision, Natural Language processing as well as MLOps. I enjoy building innovative solutions that make a difference to companies and society. Explore my projects below to see what I've been working on!",
+    "Hi there! I'm Alexi, a student studying Data Science and AI with a focus on Computer Vision, Natural Language Processing and MLOps. Explore my projects below to see what I've been working on!",
   statement: "I enjoy building innovative solutions that make a difference to companies and society.",
   focus: ["Data Science", "Data Engineering", "Data Analytics"],
   timezone: "Europe/Amsterdam",
@@ -17,15 +17,15 @@ export const profile = {
   cv: `${import.meta.env.BASE_URL}Alexi_Kehayias_CV.pdf`,
   contact: {
     title: "Interested?",
-    text: "Click the links below to get in touch or connect with me on LinkedIn!",
+    text: "Message me on LinkedIn, or download my CV for the full picture.",
   },
   work: {
     title: "Explore My Work",
-    text: "Navigate through my portfolio by selecting a specialization to view related projects",
+    text: "Navigate through my portfolio by selecting a specialisation to view related projects.",
   },
   toolbox: {
     title: "Toolbox",
-    text: "The technologies I use in production.",
+    text: "The tools, frameworks and platforms I build my projects with.",
   },
 };
 
@@ -33,7 +33,7 @@ export const profile = {
 export type CategoryId = "dataAnalytics" | "computerVision" | "machineLearning" | "nlp" | "research" | "mlops";
 
 /** A Work-section tab. */
-export interface Specialization {
+interface Specialization {
   id: CategoryId;
   title: string;
   icon: LucideIcon;
@@ -58,7 +58,7 @@ export const specializations: Specialization[] = [
     id: "machineLearning",
     title: "Machine Learning",
     icon: Brain,
-    description: "Predictive modeling and algorithmic solutions",
+    description: "Predictive modelling and algorithmic solutions",
   },
   {
     id: "nlp",

@@ -23,7 +23,7 @@ const STOMP_EVERY = 2.5;
 /** Walk frames per second. */
 const STRIDE = 4;
 
-export const WALKER_GUN: WeaponDef = {
+const WALKER_GUN: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Walker gun",
   range: 280,
@@ -113,7 +113,7 @@ const WALKER_AI: AiMachine = {
   },
 };
 
-export const WALKER: UnitDef = {
+const WALKER: UnitDef = {
   name: "Walker",
   hw: 16,
   h: 56,

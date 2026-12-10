@@ -21,7 +21,7 @@ import { bossDown, type BossEntry } from "./index";
 const RANGE = 300;
 const SALVO_EVERY = 3.2;
 
-export const GUNSHIP_GUN: WeaponDef = {
+const GUNSHIP_GUN: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Chin gun",
   range: RANGE,
@@ -83,7 +83,7 @@ const GUNSHIP_AI: AiMachine = {
   },
 };
 
-export const GUNSHIP: UnitDef = {
+const GUNSHIP: UnitDef = {
   name: "Gunship",
   hw: 30,
   h: 16,

@@ -26,7 +26,7 @@ const MARK_RED = 0xff3b3bff;
 const ARM = 2;
 
 /** Corner brackets on the box (x0, y0)–(x1, y1), whole pixels, each arm `arm` px past its corner. */
-export function brackets(
+function brackets(
   out: ParticleBuffer,
   x0: number,
   y0: number,
@@ -49,7 +49,7 @@ export function brackets(
 }
 
 /** Brackets round a live unit's box (its def's `hw` and `h`), `pad` px out, at its interpolated position. */
-export function bracketUnit(g: BattleGame, out: ParticleBuffer, v: View, id: number, pad: number, color: number): void {
+function bracketUnit(g: BattleGame, out: ParticleBuffer, v: View, id: number, pad: number, color: number): void {
   if (!g.fighting(id)) return;
   const { pos, prev } = g.core;
   const i = indexOf(id);

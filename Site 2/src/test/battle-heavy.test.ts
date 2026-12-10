@@ -1,5 +1,6 @@
 /** The heavy pieces: artillery that fires and is destroyed, warships and carriers at sea, and trains. */
 import { describe, expect, it } from "vitest";
+import { MAYHEM } from "@/battle/flow/mayhem";
 import { materials as M, runHeadless, TICK } from "@/engine";
 import { TEAM_SQUAD, type BattleGame, type Feature } from "@/battle";
 import { TAG_INFANTRY } from "@/battle/game/defs";
@@ -72,6 +73,8 @@ describe("battle heavy pieces: artillery", () => {
     const fired = (chaos: boolean) => {
       const g = setup();
       g.chaos = chaos;
+      // Only the reload is under test: hold chaos mode's strikes, which would wreck the gun
+      Object.assign(g.world.res(MAYHEM), { was: chaos, next: Infinity });
       g.spawn("test.friend", 1150, GROUND_Y);
       g.spawn(gunUnit("howitzer"), 1400, GROUND_Y, { facing: -1 });
       const shots = countShots(g);

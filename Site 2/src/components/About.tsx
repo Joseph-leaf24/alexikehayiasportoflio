@@ -3,6 +3,7 @@ import { Linkedin } from "lucide-react";
 import profilePhoto from "@/assets/profile_photo.jpg";
 import { allProjects, profile, specializations } from "@/data/profile";
 import { SKILLS } from "@/data/skills";
+import { domains } from "@/data/domains";
 import { gsap, prefersReducedMotion } from "@/lib/smoothScroll";
 import SectionHead from "@/components/fx/SectionHead";
 import ScrambleText from "@/components/fx/ScrambleText";
@@ -12,9 +13,9 @@ import Counter from "@/components/fx/Counter";
 
 const STATS = [
   { value: allProjects.length, label: "Projects" },
-  { value: specializations.length, label: "Specializations" },
+  { value: specializations.length, label: "Specialisations" },
   { value: SKILLS.length, label: "Tools in the toolbox" },
-  { value: profile.focus.length, label: "Focus areas" },
+  { value: domains.length, label: "Domains" },
 ];
 /** The stat bars are drawn relative to the biggest number. */
 const STAT_MAX = Math.max(...STATS.map((s) => s.value));
@@ -47,6 +48,7 @@ export default function About() {
     <section id="about" className="section" data-scene="shatter" data-section="01|Who I Am">
       <div className="container-x">
         <SectionHead index="01" label="Who I Am" />
+        <h2 className="sr-only">About me</h2>
 
         <p ref={manifestoRef} className="manifesto">
           {profile.statement.split(" ").map((w, i) => (

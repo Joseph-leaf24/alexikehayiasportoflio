@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { ArrowUpRight } from "lucide-react";
-import { ui, useStore } from "@/lib/store";
+import { ArrowUpRight, Pause, Play } from "lucide-react";
+import { sceneState, setScenePaused, ui, useStore } from "@/lib/store";
 import { scrollToTarget, setScrollLocked } from "@/lib/smoothScroll";
 import { profile } from "@/data/profile";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,38 @@ const NAV = [
   { id: "contact", label: "Contact" },
   { id: "watch", label: "Watch" },
 ];
+
+/** A section's own link: opened in a new tab or shared, it lands on that section. */
+const sectionHref = (id: string) => `#/?section=${id}`;
+
+/**
+ * Pause / resume for the battle, in the top bar on every page and screen size: the one way to stop the
+ * flashing on a touch screen without scrolling down to the Spectate controls.
+ */
+function PauseToggle() {
+  const [paused, setPaused] = useState(sceneState.paused);
+  useEffect(() => {
+    const on = () => setPaused(sceneState.paused);
+    window.addEventListener("scenepause", on);
+    return () => window.removeEventListener("scenepause", on);
+  }, []);
+  if (!sceneState.canvas) return null;
+  return (
+    <button
+      type="button"
+      className={cn("hud-pause", paused && "is-on")}
+      onClick={() => setScenePaused(!sceneState.paused)}
+      aria-label={paused ? "Resume the background animation" : "Pause the background animation"}
+    >
+      {paused ? (
+        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+      ) : (
+        <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      <span>{paused ? "Play" : "Pause"}</span>
+    </button>
+  );
+}
 
 /** Scroll progress: a ten-segment bar plus a 000–100 % counter. */
 function ScrollMeter() {
@@ -95,14 +127,32 @@ export default function Hud() {
   const burgerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setScrollLocked(menuOpen);
+    const menu = document.getElementById("mobile-menu");
     if (!menuOpen) {
       // Closing with focus on one of its now-hidden links would drop focus to the page: hand it back to the burger
-      if (document.getElementById("mobile-menu")?.contains(document.activeElement)) burgerRef.current?.focus();
+      if (menu?.contains(document.activeElement)) burgerRef.current?.focus();
       return;
     }
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && ui.set({ menuOpen: false });
+    // The page under the menu is out of reach while it's open: Tab cycles the burger and the menu's links
+    const behind = [...document.querySelectorAll<HTMLElement>("main, .hud-nav, .hud-pause, .skip-link")];
+    for (const el of behind) el.inert = true;
+    menu?.querySelector<HTMLElement>("a")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") ui.set({ menuOpen: false });
+      if (e.key !== "Tab" || !menu) return;
+      const items = [burgerRef.current, ...menu.querySelectorAll<HTMLElement>("a[href]")].filter(
+        (el): el is HTMLElement => !!el
+      );
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+      e.preventDefault();
+      items[next].focus();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      for (const el of behind) el.inert = false;
+    };
   }, [menuOpen]);
 
   // Close the menu on route change
@@ -127,11 +177,13 @@ export default function Hud() {
         </div>
 
         <div className="hud-right">
+          <PauseToggle />
           <nav className="hud-nav" aria-label="Primary">
-            {NAV.map((n) => (
+            {NAV.map((n, i) => (
               <a
                 key={n.id}
-                href="#/"
+                href={sectionHref(n.id)}
+                aria-current={onHome && sectionIndex === `0${i + 1}` ? "location" : undefined}
                 onClick={(e) => {
                   e.preventDefault();
                   navTo(n.id);
@@ -171,7 +223,7 @@ export default function Hud() {
           {NAV.map((n, i) => (
             <a
               key={n.id}
-              href="#/"
+              href={sectionHref(n.id)}
               tabIndex={menuOpen ? 0 : -1}
               style={{ transitionDelay: menuOpen ? `${120 + i * 70}ms` : "0ms" }}
               onClick={(e) => {

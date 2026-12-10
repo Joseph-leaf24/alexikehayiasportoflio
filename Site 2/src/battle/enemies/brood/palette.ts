@@ -16,11 +16,10 @@ export const VIOLET_DARK = "#5a2f80";
 export const VIOLET_LIGHT = "#b88ae0";
 export const ACID = "#b6ff3a";
 export const DIRT = "#6a5034";
-export const ACID_RGB = 0xb6ff3a;
 
 export { char, pen, type Px } from "../legion/palette";
 
-export const BROOD_EFFECTS: Record<string, EffectDef> = {
+const BROOD_EFFECTS: Record<string, EffectDef> = {
   /** The splat: a burst of green and acid. */
   "brood.splat": {
     count: [8, 12],

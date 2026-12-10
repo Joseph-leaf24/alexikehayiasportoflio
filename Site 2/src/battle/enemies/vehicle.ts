@@ -49,7 +49,7 @@ const STILL = { speed: 0, jump: 0, climb: 0, swim: false, autoJump: false, ladde
 /** A wreck's look: the art set and charred pose it shows, by entity. */
 const LOOKS = resource<ObjectComponent<{ art: number; pose: number }>>("enemies.wreck.look");
 
-export const WRECK: UnitDef = {
+const WRECK: UnitDef = {
   name: "Wreck",
   hw: 10,
   h: 10,

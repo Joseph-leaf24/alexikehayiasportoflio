@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Infinity as Endless, Flame, Minus, Pause, Play, Plus } from "lucide-react";
-import { sceneState } from "@/lib/store";
+import { sceneState, setScenePaused } from "@/lib/store";
 import { hasModifier, isModalOpen, isTypingTarget } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,12 @@ export default function SceneControls() {
     sceneState.chaos = !sceneState.chaos;
     setChaos(sceneState.chaos);
   };
+  // The pause button in the top bar and the warning's pause button change it too
+  useEffect(() => {
+    const on = () => setPaused(sceneState.paused);
+    window.addEventListener("scenepause", on);
+    return () => window.removeEventListener("scenepause", on);
+  }, []);
   useEffect(() => {
     const on = () => setWatching(sceneState.watching);
     window.addEventListener("scenewatch", on);
@@ -40,10 +46,7 @@ export default function SceneControls() {
     window.addEventListener("scenezoom", on);
     return () => window.removeEventListener("scenezoom", on);
   }, []);
-  const toggle = () => {
-    sceneState.paused = !sceneState.paused;
-    setPaused(sceneState.paused);
-  };
+  const toggle = () => setScenePaused(!sceneState.paused);
   const pick = (s: number) => {
     sceneState.speed = s;
     setSpeed(s);

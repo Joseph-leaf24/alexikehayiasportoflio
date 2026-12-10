@@ -52,7 +52,7 @@ interface Line {
   trains: Train[];
 }
 
-export class Metro {
+class Metro {
   readonly lines: Line[] = [];
 }
 

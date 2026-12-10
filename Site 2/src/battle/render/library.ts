@@ -31,9 +31,47 @@ export const EFFECTS: Readonly<Record<string, EffectDef>> = {
     gravity: -26,
     drag: 1.2,
     size: [2, 3],
-    colors: [0x5b5866d0, 0x8a8490a0],
+    // Lit orange from the fire under it at first, then sooty, then a pale grey-violet as it thins
+    colors: [0xd0703ae0, 0x5b5866d0, 0x6a5a70c0, 0x9a90a8a0],
+    ramp: true,
     fade: true,
     jitter: 6,
+  },
+  /** The white-hot heart of a blast: a tight, brief burst. */
+  "blast.core": {
+    count: [5, 7],
+    speed: [10, 50],
+    life: [0.06, 0.14],
+    size: [2, 3],
+    colors: [0xffffffff, 0xfff8d0ff],
+    flags: GLOW,
+    jitter: 2,
+  },
+  /** A ring of sparks racing out from a blast, flat and quick. */
+  "blast.ring": {
+    count: [18, 22],
+    speed: [150, 175],
+    life: [0.12, 0.2],
+    drag: 3,
+    colors: [0xfff4c0ff, 0xffc040ff, 0xff7a20ff],
+    ramp: true,
+    flags: GLOW,
+  },
+  /** Embers drifting up off a blast, flickering out over a couple of seconds. */
+  "blast.embers": {
+    count: [5, 9],
+    speed: [20, 70],
+    angle: UP,
+    spread: 2.2,
+    lift: 30,
+    life: [1, 2.4],
+    gravity: -18,
+    drag: 0.9,
+    colors: [0xffe080ff, 0xff9a30ff, 0xff4a2aff, 0xa02a2a80],
+    ramp: true,
+    fade: true,
+    flags: GLOW,
+    jitter: 5,
   },
   /** A bullet striking rock. */
   "hit.spark": {

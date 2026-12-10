@@ -4,14 +4,14 @@ import { tick, TICK } from "./core/scheduler";
 import { now } from "./core/stats";
 import type { World } from "./core/world";
 
-export interface HeadlessOptions {
+interface HeadlessOptions {
   /** After every tick; return false to stop early. */
   onTick?: (world: World, tick: number) => boolean | void;
   /** Stop once this much wall-clock time has passed (a guard for soak runs). */
   maxWallMs?: number;
 }
 
-export interface HeadlessReport {
+interface HeadlessReport {
   ticks: number;
   simSeconds: number;
   wallMs: number;

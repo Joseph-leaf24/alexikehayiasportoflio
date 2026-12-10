@@ -1,5 +1,5 @@
 /**
- * Art for the biggest enemies, all new, facing right, drawn about their pivot at the bottom:
+ * Art for the biggest enemies, facing right, drawn about their pivot at the bottom:
  *
  * - The Behemoth, a super-heavy tank: eleven road wheels under riveted skirt armour, a long hull with a sloped glacis,
  *   an engine deck with exhaust stacks, a rear turret, and a big main turret with twin long guns, a commander's cupola

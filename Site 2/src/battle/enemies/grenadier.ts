@@ -9,7 +9,7 @@ import { TEAM_REGIME } from "../game/teams";
 import { troopArt } from "../art";
 import { infantryAi } from "./infantry";
 
-export const GRENADE_LAUNCHER: WeaponDef = {
+const GRENADE_LAUNCHER: WeaponDef = {
   name: "Grenade launcher",
   range: 210,
   cadence: 2.6,
@@ -21,7 +21,7 @@ export const GRENADE_LAUNCHER: WeaponDef = {
   muzzleY: -12,
 };
 
-export const GRENADIER: UnitDef = {
+const GRENADIER: UnitDef = {
   name: "Grenadier",
   hw: 3,
   h: 15,

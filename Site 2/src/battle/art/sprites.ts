@@ -103,110 +103,14 @@ import { rng } from "../level/rng";
 import { fbm1, hash, ridged1 } from "../level/noise";
 import { ASSETS, type AssetId } from "./assets";
 import { CATALOG, paintCatalog } from "./catalog";
+import { landmarks } from "./landmarks";
 
 /** The outline colour used everywhere, on the site and in the scene. */
 export const INK = "#0d0b14";
-export const VARIANTS = 4;
-
-/** A representative colour per block kind, for the debris an explosion throws out. */
-export const DEBRIS_COLOR: string[] = (() => {
-  const c = new Array<string>(KINDS).fill("#8a5a2b");
-  const set: [number, string][] = [
-    [GRASS, "#5bbf3a"],
-    [STONE, "#6d7184"],
-    [BEDROCK, "#2f2b3a"],
-    [BRICK, "#a24c36"],
-    [CONCRETE, "#8a90a0"],
-    [CRATE, "#b07a3a"],
-    [SANDBAG, "#c4ae78"],
-    [STEEL, "#5d6880"],
-    [WINDOW, "#3d5a80"],
-    [LEAF, "#3f9a3a"],
-    [TRUNK, "#7a5230"],
-    [CRYSTAL, "#5ff0e0"],
-    [ASH, "#8a8088"],
-    [ROCK, "#3a2f33"],
-    [METAL, "#6c7488"],
-    [HAZARD, "#ffcc33"],
-    [PIPE, "#5a7a6a"],
-    [SAND, "#e0c080"],
-    [SANDSTONE, "#c89a60"],
-    [SNOW, "#eef2f8"],
-    [ICE, "#a8d8f0"],
-    [PINE, "#2a5a40"],
-    [HIVE, "#5a2a6a"],
-    [SLIME, "#7aff5a"],
-    [MUD, "#4a3a24"],
-    [REDROCK, "#b8543a"],
-    [MOSS, "#5a7a4a"],
-    [VINE, "#3f9a3a"],
-    [WATER, "#5ab0e0"],
-    [BAMBOO, "#9ab040"],
-    [LADDER, "#9c6834"],
-    [FENCE, "#9aa1b0"],
-    [TIN, "#8a90a0"],
-    [GLASS, "#8fd3ff"],
-    [MARBLE, "#e8e4dc"],
-    [PLASTER, "#e0d4b8"],
-    [SIDING, "#5a8ab0"],
-    [STUCCO, "#e8a8a0"],
-    [TILES, "#e8eef0"],
-    [DARKBRICK, "#5a3a3a"],
-    [ASPHALT, "#3a3a40"],
-    [PAVEMENT, "#a8a8b0"],
-    [COAL, "#2a2a30"],
-    [IRON, "#c8906a"],
-    [GOLD, "#ffd23f"],
-    [RAIL, "#7a6a5a"],
-    [SEWER, "#4a5a4a"],
-    [PARQUET, "#b07a40"],
-    [CARPET, "#8a3a4a"],
-    [TIMBER, "#e8dcc0"],
-    [ADOBE, "#c08a5a"],
-    [TERRACOTTA, "#c8603a"],
-    [JADE, "#3a8a6a"],
-    [SLATE, "#4a4e5a"],
-    [SHOJI, "#f0e8d8"],
-    [AZULEJO, "#3a6ab0"],
-    [LIMESTONE, "#e0d8c0"],
-    [CLAY, "#b87a5a"],
-    [GRAVEL, "#8a8478"],
-    [GRANITE, "#7a6a70"],
-    [BASALT, "#2e2e36"],
-    [LOAM, "#5a3a22"],
-    [CHALK, "#e8e4d8"],
-    [REDLEAF, "#d8642a"],
-    [PINKLEAF, "#f0a0c8"],
-    [SHALE, "#525a68"],
-    [QUARTZ, "#e8e4ee"],
-    [OBSIDIAN, "#2a2036"],
-    [MAGMA, "#ff6a1a"],
-    [SULFUR, "#e8d040"],
-    [PERMAFROST, "#7a6a5a"],
-    [GLACIER, "#7ab8e8"],
-    [SCREE, "#8a8a8e"],
-    [PEAT, "#3a2a1c"],
-    [LATERITE, "#b85a30"],
-    [SALT, "#f0e8e8"],
-    [CORAL, "#e86a7a"],
-    [COBBLE, "#8a8a90"],
-    [FOSSIL, "#e8dcc0"],
-    [COPPER, "#4ab08a"],
-    [AMETHYST, "#a85ae8"],
-    [MYCELIUM, "#7affd8"],
-    [MOSSROCK, "#6a9a3a"],
-    [DRYGRASS, "#d8b450"],
-    [ROOTS, "#a07a50"],
-    [TUFF, "#8a7e72"],
-    [DIAMOND, "#aaf4ff"],
-    [REINFORCED, "#7a7e88"],
-  ];
-  for (const [k, col] of set) c[k] = col;
-  return c;
-})();
+const VARIANTS = 4;
 
 /** "#rrggbb" → [r, g, b] */
-export const rgb = (hex: string): [number, number, number] => {
+const rgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
@@ -246,7 +150,7 @@ function mixOf(a: string, b: string, t: number) {
  * a troop look 25 against 17, measured in Chrome): mid-battle, when a new land's art is first drawn, that's a stutter.
  * The atlas then gets each finished canvas once.
  */
-export const canvasOptions: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+const canvasOptions: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 /** A canvas with image smoothing off, and its 2D context. */
 export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -1018,25 +922,55 @@ export function makeAtlas() {
 /* ------------------------------------------------------------------ */
 
 /** Ordered 4×4 Bayer matrix, for dithering the sky's colour bands. */
-export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-/** A puffy pixel cloud: a few overlapping blobs, lit from the top left. */
-export function makeCloud(seed: number) {
+/** A cloud's size: least width and height, how much more at random, and the least blobs it's built from. */
+export interface CloudSize {
+  readonly w: number;
+  readonly dw: number;
+  readonly h: number;
+  readonly dh: number;
+  readonly blobs: number;
+}
+/** The drifting clouds of the middle sky; small flat ones far off; tall cumulus heaped up near. */
+export const CLOUD_MID: CloudSize = { w: 34, dw: 44, h: 16, dh: 10, blobs: 4 };
+export const CLOUD_FAR: CloudSize = { w: 16, dw: 18, h: 6, dh: 4, blobs: 3 };
+export const CLOUD_TOWER: CloudSize = { w: 70, dw: 50, h: 34, dh: 18, blobs: 6 };
+
+/**
+ * A puffy pixel cloud: overlapping blobs, tallest in the middle, on a rounded base so the bottom isn't a straight
+ * edge; lit from the top left, with a dithered shade between the lit top and the shadowed underside.
+ */
+export function makeCloud(seed: number, size: CloudSize = CLOUD_MID) {
   const r = rng(seed * 31 + 5);
-  const w = 28 + Math.floor(r() * 40);
-  const h = 12 + Math.floor(r() * 9);
-  const n = 3 + Math.floor(r() * 3);
+  const w = size.w + Math.floor(r() * size.dw);
+  const h = size.h + Math.floor(r() * size.dh);
+  const n = size.blobs + Math.floor(r() * 4);
   const blobs = Array.from({ length: n }, (_, i) => {
-    const rad = h * 0.35 + r() * h * 0.3;
-    return { x: (w * (i + 0.5)) / n + (r() - 0.5) * 4, y: h - rad - 1, r: rad };
+    const t = (i + 0.5) / n;
+    const bump = Math.sin(Math.PI * t);
+    const rad = h * (0.22 + 0.3 * bump) + r() * 2.5;
+    return { x: 3 + t * (w - 6) + (r() - 0.5) * 5, y: h - 4 - rad * (0.55 + 0.35 * r()), r: rad };
   });
+  const cx = w / 2,
+    bx = w / 2 - 2,
+    by = h - 5;
   const inside = (x: number, y: number) =>
-    y <= h - 2 && blobs.some((b) => (x - b.x) ** 2 + (y - b.y) ** 2 <= b.r * b.r);
+    y >= 0 &&
+    y < h &&
+    x >= 0 &&
+    x < w &&
+    (((x - cx) / bx) ** 2 + ((y - by) / 3.5) ** 2 <= 1 ||
+      blobs.some((b) => (x - b.x) ** 2 + (y - b.y) ** 2 <= b.r * b.r));
   const [cv, ctx] = makeCanvas(w, h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       if (!inside(x, y)) continue;
-      ctx.fillStyle = y >= h - 3 ? "#b5bfd1" : y > h * 0.6 ? "#d3d9e5" : !inside(x - 1, y - 1) ? "#ffffff" : "#f1efe8";
+      const lit = !inside(x - 1, y - 1) || !inside(x, y - 2);
+      const under = !inside(x + 1, y + 1) || !inside(x, y + 2);
+      // Shade deepens towards the bottom: dithered so the bands don't show as stripes
+      const k = y / h + (BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.5) * 0.25;
+      ctx.fillStyle = under ? "#b5bfd1" : lit ? "#ffffff" : k > 0.62 ? "#d3d9e5" : "#f1efe8";
       ctx.fillRect(x, y, 1, 1);
     }
   return cv;
@@ -1163,7 +1097,7 @@ function canopyTop(w: number, h: number, color: string, density: number, r: () =
 }
 
 /** The parallax layers of a backdrop, back to front; `top` is a canopy hung across the top of jungle scenes. */
-export interface BackdropArt {
+interface BackdropArt {
   /** The furthest, palest mountains; absent underground */
   peaks?: HTMLCanvasElement;
   far: HTMLCanvasElement;
@@ -1846,6 +1780,9 @@ export function makeBackdrop(kind: Backdrop): BackdropArt {
       rubble(fr, 480, 40, "#050408", 12);
     }
   }
+  // Landmarks along the skylines: what people built (and what the war left) in this land
+  landmarks(kind, m, 560, 110, 1, r);
+  landmarks(kind, n, 512, 100, 1.4, r);
   // Ridgelines catching the light, depth falling away down each slope, a little texture
   if (peaks) backdropDetail(peaks, 0.6);
   backdropDetail(far, 0.8);
@@ -1902,7 +1839,54 @@ const LEGS = [
   ["...LLLLL", "...LLLLL", "...lLLL", "...LL.LL", "..KK...KK", "........KKKk"],
   ["...LLLLL", "..LLLLLLL", ".LLl....LL", ".LL......LL", "KKk.......KK", ""],
 ];
-export const FRAMES = { idle: 0, run: [1, 2, 3, 4], jump: 5 } as const;
+/**
+ * A soldier's poses: idle, four running frames (the far arm swinging against the legs and the gun bobbing on each
+ * stride), jumping, then catching a breath (gun dipped), two climbing frames (arms reaching up by turns), a crouch
+ * (landing hard) and the kick of a shot (gun and arm jolted back).
+ */
+export const FRAMES = {
+  idle: 0,
+  run: [1, 2, 3, 4],
+  jump: 5,
+  breathe: 6,
+  climb: [7, 8],
+  crouch: 9,
+  recoil: 10,
+} as const;
+export const SOLDIER_POSES = 11;
+
+/** Legs for the climbing frames and the crouch. */
+const CLIMB_LEGS = [
+  ["...LLLLL", "...LL.LLL", "...LL..LL", "...KK..LL", "..KKk..KK", "......KKk"],
+  ["...LLLLL", "..LLL.LL", "..LL..LL", "..LL..KK", "..KK.KKk", ".KKk"],
+];
+const CROUCH_LEGS = ["...LLLLL", "..LLLLLLL", "..LLl.LLL", ".KKKk.KKk"];
+/** The torso with the far arm swung back, and forward (its hand on the body). */
+const TORSO_BACK = ["...TnnCT", "..cTuCCTC", ".c.TCuCTC", "c..pTpTTc", "...BBPBB", "...LlLLL"];
+const TORSO_FORE = ["...TnnCT", "..cTuCCTC", "...TCuCTC", "...cTpTTc", "...BBPBB", "...LlLLL"];
+
+/** A gun dipped n rows. */
+const dip = (gun: string[], n: number) => [...Array<string>(n).fill(""), ...gun];
+/** A gun jolted back a column. */
+const kick = (gun: string[]) => gun.map((r) => (r.startsWith(".") ? r.slice(1) : r));
+
+/** Every pose of a soldier with this head and gun, as character maps (`FRAMES` order). */
+function soldierMaps(head: string[], gun: string[]): string[][] {
+  const reach = (rows: string[], x: number) => overlay(rows, x, head.length - 3, ["c", "c", "c"]);
+  return [
+    bodyMap(head, gun, LEGS[0]),
+    bodyMap(head, dip(gun, 1), LEGS[1], TORSO_BACK),
+    bodyMap(head, gun, LEGS[2]),
+    bodyMap(head, dip(gun, 1), LEGS[3], TORSO_FORE),
+    bodyMap(head, gun, LEGS[4]),
+    bodyMap(head, gun, LEGS[5], TORSO_BACK),
+    bodyMap(head, dip(gun, 1), LEGS[0]),
+    reach(bodyMap(head, dip(gun, 2), CLIMB_LEGS[0], TORSO_FORE), 2),
+    reach(bodyMap(head, dip(gun, 2), CLIMB_LEGS[1]), 9),
+    bodyMap(head, gun, CROUCH_LEGS),
+    bodyMap(head, kick(gun), LEGS[0]),
+  ];
+}
 
 const SKIN = ["#f2c29b", "#c68a5a", "#e0a878", "#8d5a3b", "#f0b890", "#b07a50", "#e8b088", "#d09068"];
 
@@ -1965,9 +1949,9 @@ function paintMap(rows: string[], pal: Pal, flip: boolean, shade = false) {
 }
 
 /** A soldier map: head, torso with a gun over it, legs. */
-function bodyMap(head: string[], gun: string[], legs: string[]) {
+function bodyMap(head: string[], gun: string[], legs: string[], body = TORSO) {
   const W = 14;
-  const torso = TORSO.map((row, i) => {
+  const torso = body.map((row, i) => {
     const g = (gun[i] ?? "").padEnd(W, ".");
     return Array.from(row.padEnd(W, "."), (ch, x) => (g[x] !== "." ? g[x] : ch)).join("");
   });
@@ -2010,12 +1994,39 @@ function playerPalette(id: number, color: string): Pal {
   };
 }
 
-/** One player's 16×20 outlined sprite holding `weapon`, which defaults to their own. */
-export function playerSprite(id: number, color: string, frame = 0, flip = false, weapon = id) {
+/** Hair for the suited look, one per player. */
+const HAIR = ["#1a1418", "#3a2418", "#c89a50", "#101010", "#6a3a20", "#2a2a30", "#8a5030", "#d8d0c0"];
+/** The suited look's head: hair slicked back, dark shades. */
+const SUIT_HEAD = ["....dddd", "...dddddd", "...dSSSSS", "...dGGGGG", "....SSSSs", ".....sS"];
+
+/** A player in a black suit and shades, their colour only in the tie. */
+function suitPalette(id: number, color: string): Pal {
+  return {
+    ...playerPalette(id, color),
+    d: HAIR[id],
+    G: "#08080c",
+    C: "#1e1e26",
+    c: "#101016",
+    T: "#16161e",
+    n: "#f2f2ee",
+    u: color,
+    p: "#14141a",
+    B: "#0e0e12",
+    P: "#b8bcc8",
+    L: "#1a1a22",
+    l: "#0e0e14",
+    K: "#08080a",
+    k: "#2a2a30",
+  };
+}
+
+/** One player's 16×20 outlined sprite holding `weapon`, which defaults to their own; `suit` dresses them up. */
+export function playerSprite(id: number, color: string, frame = 0, flip = false, weapon = id, suit = false) {
+  if (suit) return paintMap(soldierMaps(SUIT_HEAD, GUNS[weapon])[frame], suitPalette(id, color), flip, true);
   const pal = playerPalette(id, color);
   // The flamethrower's back tank is red
   if (weapon === 5) pal.Y = "#c8302a";
-  return paintMap(bodyMap(HEADS[id], GUNS[weapon], LEGS[frame]), pal, flip, true);
+  return paintMap(soldierMaps(HEADS[id], GUNS[weapon])[frame], pal, flip, true);
 }
 
 /** Enemy uniforms per theme. */
@@ -2200,11 +2211,11 @@ export function makeTroops(look: Backdrop) {
   const dogPal: Pal = { D: "#8a6a40", d: "#3a2a1c", E: "#e8d8b0", N: "#1a1418", c: "#c8302a" };
   // Each kind is painted the first time it's asked for: a new look's first trooper then costs a set, not all twenty
   return lazily({
-    mook: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(0), legs))),
-    rocket: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(3), legs))),
-    flamer: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(5), legs))),
-    grenadier: () => LEGS.map((legs) => both(bodyMap(HEADS[8], gun(6), legs))),
-    shield: () => LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], PISTOL, legs), 10, 2, SHIELD_PLATE))),
+    mook: () => soldierMaps(HEADS[8], gun(0)).map((m) => both(m)),
+    rocket: () => soldierMaps(HEADS[8], gun(3)).map((m) => both(m)),
+    flamer: () => soldierMaps(HEADS[8], gun(5)).map((m) => both(m)),
+    grenadier: () => soldierMaps(HEADS[8], gun(6)).map((m) => both(m)),
+    shield: () => soldierMaps(HEADS[8], PISTOL).map((m) => both(overlay(m, 10, 2, SHIELD_PLATE))),
     sniper: () => [both(bodyMap(HEADS[9], gun(4), LEGS[0]))],
     heavy: () => [0, 1].map((k) => both(HEAVY(k))),
     mortar: () => both(MORTAR),
@@ -2212,13 +2223,13 @@ export function makeTroops(look: Backdrop) {
     turret: () => both(TURRET, turretPal),
     crawler: () => CRAWLER.map((rows) => both(rows, bug)),
     dog: () => DOG.map((rows) => both(rows, dogPal)),
-    jetpacker: () => LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], gun(0), legs), 0, 6, JETPACK))),
+    jetpacker: () => soldierMaps(HEADS[8], gun(0)).map((m) => both(overlay(m, 0, 6, JETPACK))),
     minigunner: () => [0, 1].map((k) => both(overlay(HEAVY(k), 12, 7, ["WWWWWW", "wwwwww", "WWWWWW", "..ZZ"]))),
-    officer: () => LEGS.map((legs) => both(bodyMap(OFFICER_HEAD, PISTOL, legs))),
-    dynamiter: () => LEGS.map((legs) => both(overlay(bodyMap(HEADS[8], DYNAMITE, legs), 3, 10, ["DDDDD"]))),
-    rusher: () => LEGS.map((legs) => both(bodyMap(BANDANA, MACHETE, legs))),
-    engineer: () => LEGS.map((legs) => both(overlay(bodyMap(HARDHAT, PISTOL, legs), 3, 10, ["ZZZZZ"]))),
-    laser: () => LEGS.map((legs) => both(bodyMap(HEADS[8], LASER_GUN, legs))),
+    officer: () => soldierMaps(OFFICER_HEAD, PISTOL).map((m) => both(m)),
+    dynamiter: () => soldierMaps(HEADS[8], DYNAMITE).map((m) => both(overlay(m, 3, 10, ["DDDDD"]))),
+    rusher: () => soldierMaps(BANDANA, MACHETE).map((m) => both(m)),
+    engineer: () => soldierMaps(HARDHAT, PISTOL).map((m) => both(overlay(m, 3, 10, ["ZZZZZ"]))),
+    laser: () => soldierMaps(HEADS[8], LASER_GUN).map((m) => both(m)),
     exosuit: () => [0, 1].map((k) => both(overlay(HEAVY(k), 2, 4, ["JJJJ", "RRRJ"]), exoPal)),
   });
 }

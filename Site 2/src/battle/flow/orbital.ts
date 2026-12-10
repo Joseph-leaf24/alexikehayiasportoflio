@@ -25,7 +25,7 @@ const RENEW = 0.1;
 const RETRY = 5;
 const BLAST = 44;
 
-export class Orbital {
+class Orbital {
   /** When the next strike looks for a group (`game.now`). */
   next = 0;
   phase: "idle" | "aim" | "fire" = "idle";
@@ -133,10 +133,10 @@ export function installOrbital(game: BattleGame): void {
         if (o.phase === "aim") {
           // Thin and faint, flickering from one renewal to the next
           const a = 0x50 + Math.floor(game.rng.fx.next() * 0x60);
-          beam(game, o.x, top, o.x, o.y, (0xff6a5a00 | a) >>> 0, 1, RENEW);
+          beam(game, o.x, top, o.x, o.y, a >= 0x80 ? 0xff6a5a : 0x9a4038, 1, RENEW);
         } else {
-          beam(game, o.x, top, o.x, o.y, 0x5ff0e0d0, 6, RENEW + 0.02);
-          beam(game, o.x, top, o.x, o.y, 0xe8ffffff, 2, RENEW + 0.02);
+          beam(game, o.x, top, o.x, o.y, 0x5ff0e0, 6, RENEW + 0.02);
+          beam(game, o.x, top, o.x, o.y, 0xe8ffff, 2, RENEW + 0.02);
         }
       }
       if (o.phase === "aim" && o.t >= AIM) {

@@ -25,7 +25,7 @@ const HOLD = 3.6;
 /** Spawned units worth a cut as they arrive, by def id. */
 const STAR = /battleship|carrier|airship|behemoth|train\.loco|colossus|queen|squad\.apc|squad\.gunship|squad\.tank/;
 
-export class Director {
+class Director {
   /** When the last cut started, and the earliest the next may. */
   last = -Infinity;
   next = 0;

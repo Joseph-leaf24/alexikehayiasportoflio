@@ -32,7 +32,7 @@ const SALVO_RELOAD: readonly [number, number] = [6, 9];
 const ROCKET_GRAVITY = 160;
 const lob = { vx: 0, vy: 0 };
 
-export const TRAIN_MG: WeaponDef = {
+const TRAIN_MG: WeaponDef = {
   ...TANK_MG,
   name: "Train MG",
   range: 280,
@@ -238,7 +238,7 @@ function carDef(kind: CarKind): UnitDef {
   };
 }
 
-export const TRAIN_CARS: Readonly<Record<CarKind, UnitDef>> = Object.fromEntries(
+const TRAIN_CARS: Readonly<Record<CarKind, UnitDef>> = Object.fromEntries(
   (Object.keys(SPEC) as CarKind[]).map((k) => [k, carDef(k)])
 ) as Record<CarKind, UnitDef>;
 

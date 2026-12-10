@@ -44,7 +44,7 @@ const ProjectDetails = () => {
     sceneState.override = "cube";
     ui.set({ sectionIndex: flatIndex >= 0 ? pad(flatIndex + 1) : "--", sectionLabel: spec?.title ?? "Project" });
     const prevTitle = document.title;
-    if (project) document.title = `${project.title} — Alexi Kehayias`;
+    document.title = project ? `${project.title} — Alexi Kehayias` : "Project not found — Alexi Kehayias";
     return () => {
       sceneState.override = null;
       document.title = prevTitle;
@@ -101,9 +101,14 @@ const ProjectDetails = () => {
 
       <header className="detail__head">
         <Reveal variant="fade" className="mono-label detail__cat">
-          [ {pad(idx + 1)} ] — {categoryData.title}
+          [ {pad(idx + 1)} / {pad(categoryData.projects.length)} ] — {categoryData.title}
           {spec && spec.title !== categoryData.title ? ` · ${spec.title}` : ""}
         </Reveal>
+        {project.context ? (
+          <Reveal variant="fade" className="detail__context" delay={60}>
+            {project.context}
+          </Reveal>
+        ) : null}
         <Reveal variant="fade" className="detail__domains" delay={80}>
           <ul className="chips chips--accent" aria-label="Domains">
             {domainsFor(category ?? "", idx).map((d) => (
@@ -118,9 +123,9 @@ const ProjectDetails = () => {
           <p className="detail__desc">{project.description}</p>
         </Reveal>
         {project.highlights?.length ? (
-          // Secondary facts: closed by default, opened only by visitors who want them
+          // Secondary facts, open from the start: the description alone is short
           <Reveal delay={260}>
-            <details className="highlights">
+            <details className="highlights" open>
               <summary className="mono-label">
                 Highlights <span className="highlights__count">{pad(project.highlights.length)}</span>
               </summary>
@@ -219,10 +224,15 @@ const ProjectDetails = () => {
             {images.map((src, i) => (
               <Reveal key={src + i} variant="clip" delay={(i % 3) * 90}>
                 <button type="button" className="gallery__item hc" onClick={() => setLightbox(i)} data-cursor="EXPAND">
-                  <PixelImage src={src} alt={`Open image ${i + 1} of ${images.length}`} fit="contain" />
+                  <PixelImage
+                    src={src}
+                    alt={`Open image ${i + 1} of ${images.length}${project.captions?.[i] ? `: ${project.captions[i]}` : ""}`}
+                    fit="contain"
+                  />
                   <Corners />
                   <span className="gallery__idx" aria-hidden="true">
                     IMG/{pad(i + 1)}
+                    {project.captions?.[i] ? ` · ${project.captions[i]}` : ""}
                   </span>
                 </button>
               </Reveal>
@@ -257,6 +267,7 @@ const ProjectDetails = () => {
           images={images}
           index={lightbox}
           title={project.title}
+          captions={project.captions}
           onClose={closeLightbox}
           onIndex={setLightbox}
         />

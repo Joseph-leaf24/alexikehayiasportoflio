@@ -165,7 +165,7 @@ export function headBeam(
   }
 }
 
-export class Lightshow {
+class Lightshow {
   /** Window cells in view, local column and row pairs. */
   readonly windows = new Int32Array(MAX_WINDOWS * 2);
   nWindows = 0;
@@ -304,6 +304,22 @@ function lightshowPass(ls: Lightshow, roofed: () => boolean): RenderPass {
           // A drop's ring now and then
           if (hashOf(tx, Math.floor(v.time * 4)) < 0.3)
             f.particles.push(x + (hashOf(tx, Math.floor(v.time * 8)) - 0.5) * 10, y - 1, 1, 0xdce8ffa0, DUST);
+        }
+      // Drops splashing all over the wet ground: a little crown that leaps up and falls back
+      if (wet > 0.35)
+        for (let x = Math.floor(v.left / 12) * 12; x < v.right; x += lite ? 24 : 12) {
+          const tx = Math.floor(x / 12) + Math.floor((cols * TILE) / 12);
+          const beat = v.time * 5 + hashOf(tx, 5);
+          if (hashOf(tx, Math.floor(beat)) > 0.18 * wet) continue;
+          const y = at(x);
+          if (y > v.bottom || y < v.top) continue;
+          const p = beat - Math.floor(beat);
+          const sx = x + Math.floor(hashOf(tx, 7) * 12);
+          const up = Math.sin(p * Math.PI) * 3;
+          const a = Math.round((1 - p) * 200);
+          f.particles.push(sx - 1 - p * 3, y - 1 - up, 1, (0xdce8ff00 | a) >>> 0, DUST);
+          f.particles.push(sx + 1 + p * 3, y - 1 - up, 1, (0xdce8ff00 | a) >>> 0, DUST);
+          if (p < 0.4) f.particles.push(sx, y - 1 - p * 8, 1, (0xf0f6ff00 | a) >>> 0, DUST);
         }
       const streak = art("fx.streak");
       const lights = f.lights instanceof LightList ? f.lights : null;

@@ -54,7 +54,7 @@ function paintSentry(c: CanvasRenderingContext2D, pose: number): void {
   if (open === 3) px(x0 + 9, ly, 1, 1, pose === POSE_FIRING ? OPTIC_HOT : OUTLINE);
 }
 
-export const LEGION_LASER: ProjectileDef = {
+const LEGION_LASER: ProjectileDef = {
   speed: 420,
   life: 1,
   damage: 1.5,
@@ -64,7 +64,7 @@ export const LEGION_LASER: ProjectileDef = {
   glow: { color: 0xff3b3b, radius: 8, intensity: 0.6 },
 };
 
-export const SENTRY_LASER: WeaponDef = {
+const SENTRY_LASER: WeaponDef = {
   name: "Sentry laser",
   range: RANGE,
   cadence: CADENCE,
@@ -122,7 +122,7 @@ const SENTRY_AI: AiMachine = {
 const ST_UNFOLD = 2;
 const ST_WATCH = 3;
 
-export const SENTRY: UnitDef = {
+const SENTRY: UnitDef = {
   name: "Sentry",
   hw: 5,
   h: 12,

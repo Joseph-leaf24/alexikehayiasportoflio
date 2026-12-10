@@ -17,9 +17,9 @@ export const LEVEL_H = ROWS * TILE;
 
 /** Chunks are 16×16 cells: the unit of dirty tracking (renderer uploads) and of physics sleeping. */
 export const CHUNK = 16;
-export const CHUNK_SHIFT = 4;
+const CHUNK_SHIFT = 4;
 export const CHUNK_ROWS = ROWS / CHUNK;
-export const CHUNK_COLS = RING / CHUNK;
+const CHUNK_COLS = RING / CHUNK;
 export const CHUNKS = CHUNK_ROWS * CHUNK_COLS;
 
 /** Tile variants per material. */

@@ -27,7 +27,7 @@ export interface BossEntry {
 }
 
 /** The bosses a level can bring, by the themes' kind; each boss adds itself. */
-export type BossMap = Partial<Record<BossKind, BossEntry>>;
+type BossMap = Partial<Record<BossKind, BossEntry>>;
 
 const ARRIVE_AT = 60;
 const CHANCE = 0.8;
@@ -36,7 +36,7 @@ const WEAR_AFTER = 45;
 const WEAR_EVERY = 2;
 const WEAR = 0.05;
 
-export class Boss {
+class Boss {
   /** The boss now (0 for none), when it came (`game.level.t`), and its name. */
   id = 0;
   since = 0;
@@ -66,13 +66,13 @@ function release(game: BattleGame): void {
 }
 
 /** Bring this level's boss in now, if its theme has one registered. */
-export function spawnBoss(game: BattleGame, kind: BossKind): number {
+function spawnBoss(game: BattleGame, kind: BossKind): number {
   const e = game.world.res(BOSS).map[kind];
   return e ? spawnBossEntry(game, e) : 0;
 }
 
 /** Bring a boss in now, from its entry. */
-export function spawnBossEntry(game: BattleGame, e: BossEntry): number {
+function spawnBossEntry(game: BattleGame, e: BossEntry): number {
   const b = game.world.res(BOSS);
   const cam = game.camera;
   const x = cam.right + 40;

@@ -92,7 +92,6 @@ export default function Domains({ onExplore }: DomainsProps) {
                   <PlayerPortrait player={SQUAD[i].player} />
                   <span>
                     <b>P{SQUAD[i].player}</b> {SQUAD[i].role}
-                    <small>{SQUAD[i].weapon}</small>
                   </span>
                 </div>
                 <h3 id={`domain-${d.id}`} className="domain__title">

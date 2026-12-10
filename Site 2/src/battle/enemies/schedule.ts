@@ -41,7 +41,7 @@ export interface ScheduleEntry {
 }
 
 /** The schedule now (a faction swaps in its own), and the seconds until each entry's next arrival. */
-export class Schedule {
+class Schedule {
   entries: readonly ScheduleEntry[] = [];
   readonly timers: number[] = [];
 }
@@ -51,7 +51,7 @@ export const SCHEDULE = resource<Schedule>("enemies.schedule");
 const between = (game: BattleGame, r: readonly [number, number]) => r[0] + game.rng.spawn.next() * (r[1] - r[0]);
 
 /** A fresh level: every entry's first arrival at a random point in its range. */
-export function resetSchedule(game: BattleGame): void {
+function resetSchedule(game: BattleGame): void {
   const sc = game.world.res(SCHEDULE);
   sc.timers.length = 0;
   for (const e of sc.entries) sc.timers.push(between(game, e.every));

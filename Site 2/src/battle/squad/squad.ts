@@ -45,6 +45,18 @@ export class Squad {
   /** Entity id of the active transport jet (0 = none); its x position each tick. */
   jetId = 0;
   jetX = 0;
+  /** Each player's drift off its formation slot (px), where it's easing to, and seconds until it picks again. */
+  readonly stance = new Float32Array(SQUAD_SIZE);
+  readonly stanceTo = new Float32Array(SQUAD_SIZE);
+  readonly stanceT = new Float32Array(SQUAD_SIZE);
+  /** How far the formation is spread out: wider in a fight, tighter on the march. */
+  spread = 1;
+  /** Revives (`revive.ts`): the medic coming for each downed player, the patient each medic is going to (player ids, -1 for none), the medic's seconds kneeling and on the job, and who has had their chance. */
+  readonly medicOf = new Int8Array(SQUAD_SIZE).fill(-1);
+  readonly patient = new Int8Array(SQUAD_SIZE).fill(-1);
+  readonly kneelT = new Float32Array(SQUAD_SIZE);
+  readonly jobT = new Float32Array(SQUAD_SIZE);
+  readonly tried = new Uint8Array(SQUAD_SIZE);
   /** Player colours as RGBA, for popups and tags. */
   readonly colors = PLAYER_COLORS.map((c) => ((parseInt(c.slice(1), 16) << 8) | 0xff) >>> 0);
 }
@@ -56,6 +68,28 @@ export function openAir(game: BattleGame, x: number, y: number, h: number): numb
   const t = game.terrain;
   for (let yy = Math.max(h + 1, y); yy < LEVEL_H - TILE; yy += TILE) if (!t.overlapsSolid(x, yy, 3, h)) return yy;
   return y;
+}
+
+/** Bring a downed player back where they lie: half health, a moment's protection, on their feet. */
+export function revive(game: BattleGame, id: number): void {
+  const i = indexOf(id);
+  const { unit, player, motor, intent, weapon } = game.c;
+  const { body, health, vel } = game.core;
+  unit.flags[i] &= ~(UNIT_DEAD | UNIT_HIDDEN);
+  unit.hitT[i] = 0;
+  unit.deadT[i] = 0;
+  health.hp[i] = Math.ceil(health.max[i] / 2);
+  body.flags[i] = (body.flags[i] & ~BODY_UNINDEXED) | BODY_SOLID_TO_SHOTS;
+  motor.mode[i] = MODE_WALK;
+  motor.stuckT[i] = 0;
+  vel.vx[i] = vel.vy[i] = 0;
+  intent.target[i] = 0;
+  intent.fire[i] = 0;
+  weapon.cd[i] = 0.4;
+  player.inv[i] = 1.2;
+  player.queued[i] = 0;
+  player.jet[i] = 0;
+  game.world.events.emit("playerRespawned", { id, player: player.id[i], x: game.core.pos.x[i], y: game.core.pos.y[i] });
 }
 
 /** Bring a player back: full health, spawn protection, under a parachute at (x, y). */

@@ -37,7 +37,7 @@
 
     --font-display: "Press Start 2P", ui-monospace, monospace;
     --font-label: "Silkscreen", ui-monospace, monospace;
-    --font-body: "Pixelify Sans", ui-monospace, monospace;
+    --font-body: "Pixelify Sans Variable", "Pixelify Sans", ui-monospace, monospace;
 
     --gutter: clamp(16px, 4vw, 64px);
   }
@@ -445,12 +445,13 @@ html.no-canvas body {
 }
 
 /* ==================================================================== */
-/* Cursor: a pixel crosshair                                             */
+/* Cursor: pixel brackets that follow the pointer                         */
 /* ==================================================================== */
-@media (hover: hover) and (pointer: fine) {
-  html.has-cursor,
-  html.has-cursor * {
-    cursor: none !important;
+/* The system pointer stays: it never lags, and keeps any larger or high-contrast pointer the visitor uses.
+   The brackets and their labels follow it as a decoration. */
+@media (forced-colors: active) {
+  .cursor {
+    display: none;
   }
 }
 .cursor {
@@ -464,21 +465,11 @@ html.no-canvas body {
 .cursor.is-visible {
   opacity: 1;
 }
-.cursor__dot,
+/* Four brackets around the pointer, drawn with gradients so the corners are crisp */
 .cursor__ring {
   position: absolute;
   left: 0;
   top: 0;
-}
-.cursor__dot {
-  width: 6px;
-  height: 6px;
-  margin: -3px 0 0 -3px;
-  background: var(--gold);
-  box-shadow: 0 0 0 2px var(--ink);
-}
-/* Four brackets around the dot, drawn with gradients so the corners are crisp */
-.cursor__ring {
   width: 30px;
   height: 30px;
   margin: -15px 0 0 -15px;
@@ -752,6 +743,8 @@ html.no-canvas body {
   right: 0;
   top: 0;
   z-index: 60;
+  /* A dark fade behind the bar, so page copy scrolling under it doesn't show between the buttons */
+  background: linear-gradient(to bottom, rgba(13, 11, 20, 0.92) 0%, rgba(13, 11, 20, 0.7) 65%, transparent 100%);
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -789,6 +782,46 @@ html.no-canvas body {
   justify-self: end;
   display: flex;
   align-items: center;
+  gap: 12px;
+}
+.hud-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  justify-content: center;
+  padding: 0 12px;
+  font-family: var(--font-label);
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: rgba(29, 33, 53, 0.98);
+  border: 0;
+  box-shadow: var(--frame), var(--bevel);
+}
+.hud-pause:hover,
+.hud-pause.is-on {
+  color: var(--ink);
+  background: var(--gold);
+}
+.hud-nav a[aria-current] {
+  color: var(--ink);
+  background: var(--gold);
+}
+@media (min-width: 900px) {
+  .hud-pause {
+    height: auto;
+    min-width: 0;
+    padding: 9px 12px 8px;
+  }
+}
+@media (max-width: 639px) {
+  .hud-pause span {
+    display: none;
+  }
 }
 .hud-nav {
   display: none;
@@ -802,7 +835,7 @@ html.no-canvas body {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text);
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel);
   transition:
     background-color 0.12s steps(2),
@@ -816,7 +849,7 @@ html.no-canvas body {
   position: relative;
   width: 48px;
   height: 44px;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   border: 0;
   box-shadow: var(--frame), var(--bevel);
 }
@@ -1086,14 +1119,14 @@ html.no-canvas body {
 }
 .hero__player b {
   font-family: var(--font-display);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 400;
   line-height: 1.2;
   color: var(--pc);
 }
 .hero__player span {
   font-family: var(--font-label);
-  font-size: 8px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -1168,15 +1201,19 @@ html.is-whiteout .run-stats {
 }
 
 /* Photosensitivity warning: pops up at the top as the site loads */
+/* Under the nav bar on wide screens, along the bottom on narrow ones: never over the menu or the nav */
 .flash-warning {
   position: fixed;
-  left: 50%;
-  top: 12px;
+  left: 12px;
+  right: 12px;
+  top: 64px;
   z-index: 350;
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: min(560px, calc(100vw - 24px));
+  width: fit-content;
+  max-width: 560px;
+  margin: 0 auto;
   padding: 8px 8px 8px 12px;
   font-family: var(--font-label);
   font-size: 11px;
@@ -1187,7 +1224,6 @@ html.is-whiteout .run-stats {
   box-shadow:
     0 0 0 2px var(--gold),
     0 6px 0 rgba(0, 0, 0, 0.45);
-  transform: translateX(-50%);
   animation: flash-warning-in 0.35s steps(4) both;
 }
 .flash-warning.is-leaving {
@@ -1218,16 +1254,40 @@ html.is-whiteout .run-stats {
   color: var(--text);
   background: #2e3350;
 }
+.flash-warning .flash-warning__pause {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--gold);
+}
+.flash-warning .flash-warning__pause:hover,
+.flash-warning .flash-warning__pause:focus-visible {
+  color: var(--ink);
+  background: #ffe08a;
+}
+@media (max-width: 899px) {
+  .flash-warning {
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  /* Room under the hero's button for the warning while it's up */
+  .hero__inner {
+    padding-bottom: 104px;
+  }
+}
 @keyframes flash-warning-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -16px);
+    transform: translateY(-16px);
   }
 }
 @keyframes flash-warning-out {
   to {
     opacity: 0;
-    transform: translate(-50%, -16px);
+    transform: translateY(-16px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1345,6 +1405,10 @@ html.is-whiteout .scene-controls {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+.hero__name {
+  max-width: 11ch;
+  font-size: clamp(1.75rem, 6.2vw, 5.25rem);
+}
 .hero__top > .mono-label {
   display: inline-block;
   padding: 7px 10px 6px;
@@ -1364,7 +1428,7 @@ html.is-whiteout .scene-controls {
   gap: 0.75rem 1.5rem;
   justify-self: start;
   padding: 14px 18px;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .hero__focus ul {
@@ -1459,7 +1523,7 @@ html.is-whiteout .scene-controls {
   line-height: 1.25;
   font-weight: 500;
   color: var(--text);
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .manifesto .mw {
@@ -1473,7 +1537,7 @@ html.is-whiteout .scene-controls {
   bottom: -24px;
   width: 24px;
   height: 20px;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   clip-path: polygon(0 0, 100% 0, 0 100%);
   filter: drop-shadow(4px 0 0 var(--ink));
 }
@@ -1493,7 +1557,7 @@ html.is-whiteout .scene-controls {
   flex-direction: column;
   gap: 8px;
   padding: 16px 18px;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .stat__num {
@@ -1617,7 +1681,7 @@ html.is-whiteout .scene-controls {
 }
 .about-grid > div > .reveal:first-child {
   padding: 18px 22px;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .focus-list {
@@ -1636,7 +1700,7 @@ html.is-whiteout .scene-controls {
   align-items: center;
   gap: 16px;
   padding: 14px 18px;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel);
 }
 .focus-row__idx {
@@ -1685,7 +1749,7 @@ html.is-whiteout .scene-controls {
   padding: 16px 20px;
   font-size: 1.05rem;
   color: var(--muted);
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 
@@ -1763,7 +1827,7 @@ html.is-whiteout .scene-controls {
   flex-direction: column;
   gap: 14px;
   padding: 22px 20px 20px;
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .domain::before {
@@ -1833,11 +1897,6 @@ html.is-whiteout .scene-controls {
   margin-right: 4px;
   font-weight: 400;
   color: var(--dc);
-}
-.domain__squad small {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
 }
 .domain__title {
   margin: 0;
@@ -1994,7 +2053,7 @@ html.is-whiteout .scene-controls {
   gap: 12px;
   min-height: 170px;
   padding: 14px;
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow:
     var(--frame),
     inset var(--px) var(--px) 0 0 rgba(0, 0, 0, 0.35),
@@ -2061,7 +2120,7 @@ html.is-whiteout .scene-controls {
   padding: 16px 16px 22px;
   text-align: left;
   color: var(--text);
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   border: 0;
   cursor: pointer;
   box-shadow:
@@ -2112,7 +2171,7 @@ html.is-whiteout .scene-controls {
   align-items: flex-end;
   gap: 6px;
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: 11px;
   color: var(--pc);
 }
 .spec-tab__player .portrait-px {
@@ -2167,7 +2226,7 @@ html.is-whiteout .scene-controls {
   margin: 0;
   padding: 12px 16px;
   color: var(--muted);
-  background: rgba(13, 11, 20, 0.86);
+  background: rgba(13, 11, 20, 0.96);
 }
 .project-grid {
   display: grid;
@@ -2306,7 +2365,7 @@ html.is-whiteout .scene-controls {
   margin: 0;
   padding: 16px 20px;
   font-size: 1.15rem;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .contact-list {
@@ -2324,7 +2383,7 @@ html.is-whiteout .scene-controls {
   align-items: center;
   gap: 8px 20px;
   padding: 22px 24px;
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
   transition:
     background-color 0.12s steps(2),
@@ -2437,6 +2496,14 @@ html.is-whiteout .scene-controls {
   padding-bottom: 0;
 }
 /* The open ground itself: tall and empty, so the battle fills the screen */
+.watch__text {
+  max-width: 46ch;
+  margin: 1.25rem 0 0;
+  padding: 14px 18px;
+  color: var(--text);
+  background: rgba(29, 33, 53, 0.98);
+  box-shadow: var(--frame), var(--bevel), var(--drop);
+}
 .watch__stage {
   position: relative;
   height: 190vh;
@@ -2483,7 +2550,7 @@ html.is-whiteout .cursor {
   font-size: 13px;
   text-transform: uppercase;
   color: var(--text);
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel);
 }
 .back-link:hover {
@@ -2518,7 +2585,7 @@ html.is-whiteout .cursor {
   padding: 18px 22px;
   font-size: 1.1rem;
   line-height: 1.6;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .highlights {
@@ -2629,15 +2696,16 @@ html.is-whiteout .cursor {
   display: grid;
   gap: 24px;
 }
+/* Wide screens read the same lists in the project network above; narrow ones keep these panels, where its labels are small */
 @media (min-width: 900px) {
   .detail__specs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: none;
   }
 }
 .spec-panel {
   position: relative;
   padding: 20px;
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
 }
 .spec-panel h2 {
@@ -2689,7 +2757,7 @@ html.is-whiteout .cursor {
   width: 100%;
   aspect-ratio: 4 / 3;
   padding: 10px;
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   border: 0;
   cursor: zoom-in;
   box-shadow: var(--frame), var(--bevel), var(--drop);
@@ -2706,6 +2774,7 @@ html.is-whiteout .cursor {
   position: absolute;
   right: 16px;
   bottom: 16px;
+  max-width: calc(100% - 32px);
   padding: 4px 6px 3px;
   font-family: var(--font-label);
   font-size: 11px;
@@ -2727,7 +2796,7 @@ html.is-whiteout .cursor {
   flex-direction: column;
   gap: 12px;
   padding: 20px 22px;
-  background: rgba(29, 33, 53, 0.96);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel), var(--drop);
   transition:
     background-color 0.12s steps(2),
@@ -2944,7 +3013,7 @@ html.is-whiteout .cursor {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 80px 16px 24px;
+  padding: 80px 16px 72px;
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.02) 0 4px, transparent 4px 8px),
     rgba(13, 11, 20, 0.96);
   animation: lb-in 0.2s steps(2);
@@ -2979,6 +3048,36 @@ html.is-whiteout .cursor {
   .lightbox {
     padding-inline: 96px;
   }
+}
+.lightbox__foot {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-family: var(--font-label);
+  font-size: 13px;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.lightbox__foot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: var(--gold);
+}
+.detail__context {
+  margin: 0 0 12px;
+  font-family: var(--font-label);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
 }
 .lightbox__img {
   max-width: 100%;
@@ -3101,7 +3200,7 @@ html.is-whiteout .cursor {
   margin: 0;
   padding: 12px 16px;
   font-size: 1.25rem;
-  background: rgba(29, 33, 53, 0.94);
+  background: rgba(29, 33, 53, 0.98);
   box-shadow: var(--frame), var(--bevel);
 }
 .notfound__path {
@@ -3167,5 +3266,95 @@ html[data-tier="low"] .ghost-num {
   /* No scroll animation to light the statement up, so show it at full strength */
   .manifesto .mw {
     opacity: 1;
+  }
+}
+
+/* ==================================================================== */
+/* Phones: a shorter page                                                */
+/* ==================================================================== */
+@media (max-width: 639px) {
+  .section {
+    padding-block: 64px;
+  }
+  /* The four domain cards side by side, swiped through, with the next one peeking in */
+  .domain-grid {
+    grid-auto-flow: column;
+    grid-auto-columns: 86%;
+    gap: 16px;
+    margin-inline: -4px;
+    padding: 4px 4px 12px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+  }
+  .domain-grid > * {
+    scroll-snap-align: start;
+  }
+  .skills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .skill-tile {
+    min-height: 0;
+    gap: 8px;
+    padding: 12px;
+  }
+  .skill-tile__idx {
+    display: none;
+  }
+  .skill-tile__icon {
+    width: 28px;
+    height: 28px;
+  }
+  .spec-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .spec-tab__desc {
+    display: none;
+  }
+  /* Phones: the open ground is shorter, and the big headings keep clear of the screen edge */
+  .watch__stage {
+    height: 110vh;
+  }
+  .display-xl {
+    font-size: 1.7rem;
+  }
+  .ghost-num {
+    display: none;
+  }
+  .lifecycle {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .lifecycle__link {
+    display: none;
+  }
+  .scene-controls {
+    gap: 2px;
+    padding: 3px;
+  }
+  .scene-controls button {
+    min-height: 40px;
+    min-width: 34px;
+    justify-content: center;
+    padding: 3px 4px;
+  }
+  .domain__projects a {
+    display: inline-block;
+    padding-block: 8px;
+  }
+}
+/* Toolbox: rows that come out even (18 tiles: 2, 3 or 6 to a row) */
+@media (min-width: 640px) {
+  .skills-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) {
+  .skills-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }

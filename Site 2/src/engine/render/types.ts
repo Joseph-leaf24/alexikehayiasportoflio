@@ -47,7 +47,6 @@ export interface SpriteBuffer {
 export const SPRITE_FLIP_X = 1,
   SPRITE_EMISSIVE = 2,
   SPRITE_ADDITIVE = 4,
-  SPRITE_OUTLINE = 8,
   SPRITE_SILHOUETTE = 16;
 
 /** Particle flags share the sprite bits they mean the same as. */
@@ -85,6 +84,10 @@ export interface ParallaxLayer {
   y: number;
   tint: number;
   repeatX: boolean;
+  /** Screen x offset from where `factor` puts the pivot, world px at the view's zoom (a sun placed in the sky). */
+  x?: number;
+  /** `SPRITE_ADDITIVE` (a glow) or `SPRITE_SILHOUETTE` (the frame's shape filled with the tint: haze over a layer). */
+  flags?: number;
 }
 
 /** A ring of distortion: centre (world px), current radius and ring width (world px), and peak push in world px. */
@@ -116,18 +119,28 @@ export interface Inset {
 }
 
 /** Colour grade; neutral is exposure 1, contrast 1, saturation 1, tint 0xffffff. */
-export interface Grade {
+interface Grade {
   exposure: number;
   contrast: number;
   saturation: number;
   tint: number /* RGB */;
+  /** Split toning: shadows lean to `shadows`, highlights to `highlights` (RGB hues, brightness kept), by `split` 0..1. */
+  shadows?: number;
+  highlights?: number;
+  split?: number;
+  /** Lifts the colour of the dull pixels more than the vivid ones, 0..1. */
+  vibrance?: number;
 }
 
 /** Everything the renderer needs to draw one frame. */
 export interface RenderFrame {
   time: number;
   /** World-space centre of the view, zoom (1 = native pixel scale), screen shake in world px. */
-  camera: { x: number; y: number; zoom: number; shakeX: number; shakeY: number };
+  /**
+   * `originX`: how far the world has been slid back to keep coordinates small, so screen-fixed patterns (the star
+   * field) can follow the true camera x across a slide.
+   */
+  camera: { x: number; y: number; zoom: number; shakeX: number; shakeY: number; originX?: number };
   sky: { top: number; mid: number; bottom: number; stars: number /* 0..1 */ };
   ambient: number; // RGB ambient light; 0xffffff = full daylight
   parallax: ParallaxLayer[];
@@ -198,7 +211,7 @@ export interface RendererOptions {
   quality?: "high" | "mid" | "low";
   /** Force the Canvas 2D fallback (for testing it, or a machine where WebGL misbehaves). */
   prefer?: "webgl2" | "canvas2d";
-  /** Measure GPU time per frame with a timer query where the browser offers one (for the debug overlay). */
+  /** Measure GPU time per frame with a timer query where the browser offers one (the frame governor reads it). */
   gpuTiming?: boolean;
 }
 
@@ -211,7 +224,7 @@ export interface Renderer {
   readonly height: number;
   render(frame: RenderFrame): void;
   destroy(): void;
-  /** Counters from the last `render`, for the debug overlay. */
+  /** Counters from the last `render`: draw calls, sprites, particles, lights and timings. */
   readonly stats: RenderStats;
 }
 

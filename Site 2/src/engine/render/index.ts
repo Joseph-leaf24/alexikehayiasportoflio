@@ -12,7 +12,6 @@ export { Atlas } from "./atlas";
 export { SpriteList, ParticleList, LightList, TextList } from "./buffers";
 export { clearFrame, TERRAIN_LAYER, PARTICLE_LAYER } from "./frame";
 export { measureText, GLYPHS, INK } from "./font";
-export { DebugOverlay, debugFromUrl, type DebugWorldStats } from "./debug";
 export { makeCanvas } from "./canvas";
 export { mixRgb } from "./view";
 

@@ -16,7 +16,7 @@ import { scratch } from "./state";
 const BASH_CD = 2;
 const BASH_RANGE = 12;
 
-export const SHIELD_PISTOL: WeaponDef = {
+const SHIELD_PISTOL: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Shield pistol",
   // 1.1 s × (0.8–1.3)
@@ -39,7 +39,7 @@ function blocks(game: BattleGame, id: number, dmg: number, source: number): bool
 const near: number[] = [];
 const think = machine(infantryAi({ range: 150, push: 22, want: 50 }));
 
-export const SHIELD: UnitDef = {
+const SHIELD: UnitDef = {
   name: "Shield trooper",
   hw: 4,
   h: 15,

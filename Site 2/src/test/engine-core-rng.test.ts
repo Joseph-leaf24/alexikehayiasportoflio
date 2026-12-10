@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Rng, hash2, hashString, streams } from "@/engine/core";
+import { Rng, RngStreams, hash2, hashString } from "@/engine/core";
 
 const draw = (r: Rng, n: number) => Array.from({ length: n }, () => r.u32());
 
@@ -103,8 +103,8 @@ describe("rng", () => {
 
 describe("streams", () => {
   it("are independent: draws on one never shift another", () => {
-    const a = streams(1234);
-    const b = streams(1234);
+    const a = new RngStreams(1234);
+    const b = new RngStreams(1234);
     draw(a.get("fx"), 1000);
     expect(draw(a.get("ai"), 20)).toEqual(draw(b.get("ai"), 20));
     expect(draw(a.get("ai"), 5)).not.toEqual(draw(a.get("spawn"), 5));
@@ -113,8 +113,8 @@ describe("streams", () => {
   });
 
   it("hash tracks state regardless of creation order; reset rewinds", () => {
-    const a = streams(5),
-      b = streams(5);
+    const a = new RngStreams(5),
+      b = new RngStreams(5);
     a.get("x");
     a.get("y");
     b.get("y");

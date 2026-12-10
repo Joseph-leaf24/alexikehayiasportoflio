@@ -22,7 +22,7 @@ import { advanceX, scanFor } from "./vehicle";
 const REACH = 160;
 const APART = 10;
 
-export const DRONE_GUN: WeaponDef = {
+const DRONE_GUN: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Drone gun",
   range: REACH + 40,
@@ -111,7 +111,7 @@ const DRONE_AI: AiMachine = {
   },
 };
 
-export const DRONE: UnitDef = {
+const DRONE: UnitDef = {
   name: "Drone",
   hw: 6,
   h: 5,

@@ -57,7 +57,7 @@ function paintTurret(c: CanvasRenderingContext2D, pose: number): void {
   if (firing) px(raised ? 5 : 6, raised ? -11 : -8, 1, 1, FLARE);
 }
 
-export const TURRET_GUN: WeaponDef = {
+const TURRET_GUN: WeaponDef = {
   name: "Turret rifle",
   range: RANGE,
   cadence: 0.11,
@@ -92,7 +92,7 @@ function scan(game: BattleGame, i: number): number {
   return best;
 }
 
-export const TURRET: UnitDef = {
+const TURRET: UnitDef = {
   name: "Auto-turret",
   hw: 4,
   h: 10,

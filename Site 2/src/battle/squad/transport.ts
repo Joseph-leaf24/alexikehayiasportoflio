@@ -24,7 +24,7 @@ const DEPART_DELAY = 1.5;
 /** How far ahead of the squad the jet starts dropping (px). */
 const DROP_LEAD = 40;
 
-export const TRANSPORT: UnitDef = {
+const TRANSPORT: UnitDef = {
   name: "Transport jet",
   hw: 12,
   h: 8,
@@ -167,7 +167,7 @@ function depart(game: BattleGame): void {
 /* ---------------------------------------------------------------- system */
 
 /** Spawn and fly the transport jet while squad members are queued (spawn phase). */
-export function transportSystem(game: BattleGame): System {
+function transportSystem(game: BattleGame): System {
   return {
     name: "squad.transport",
     phase: "spawn",

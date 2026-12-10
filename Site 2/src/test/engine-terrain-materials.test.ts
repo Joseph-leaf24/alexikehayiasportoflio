@@ -1,38 +1,29 @@
 import { describe, expect, it } from "vitest";
-import * as old from "@/battle/level/blocks";
-import { DEBRIS_COLOR } from "@/battle/art/sprites";
+import * as level from "@/battle/level/blocks";
 import * as M from "@/engine/terrain/materials";
 
-const { MATERIALS, OLD_KINDS, MATERIAL_COUNT } = M;
+const { MATERIALS, MATERIAL_COUNT } = M;
 
 describe("material table", () => {
   it("keeps the level's 92 block kinds with the same ids", () => {
-    expect(OLD_KINDS).toBe(old.KINDS);
+    expect(M.ACID).toBe(level.KINDS);
     expect(MATERIALS.length).toBe(MATERIAL_COUNT);
     // Every block constant the level exports has the same id here
-    const oldIds = Object.entries(old).filter(
-      ([k, v]) => /^[A-Z]+$/.test(k) && typeof v === "number" && v < old.KINDS && k !== "TILE" && k !== "ROWS"
+    const levelIds = Object.entries(level).filter(
+      ([k, v]) => /^[A-Z]+$/.test(k) && typeof v === "number" && v < level.KINDS && k !== "TILE" && k !== "ROWS"
     );
-    expect(oldIds.length).toBeGreaterThanOrEqual(old.KINDS);
+    expect(levelIds.length).toBeGreaterThanOrEqual(level.KINDS);
     const ours = M as unknown as Record<string, unknown>;
-    for (const [name, id] of oldIds) {
+    for (const [name, id] of levelIds) {
       expect(ours[name], name).toBe(id);
       expect(MATERIALS[id as number].name).toBe(name.toLowerCase());
     }
   });
 
-  it("matches the level's SOLID, TILE_HP and LOOSE tables id for id", () => {
-    for (let k = 0; k < old.KINDS; k++) {
-      expect(M.SOLID[k], `solid ${k}`).toBe(old.SOLID[k]);
-      expect(M.HP[k], `hp ${k}`).toBe(old.TILE_HP[k]);
-      expect(M.LOOSE[k], `loose ${k}`).toBe(old.LOOSE[k]);
-    }
-  });
-
-  it("uses the level's debris colours", () => {
-    for (let k = 1; k < old.KINDS; k++) {
-      if (k === M.LAVA) continue; // the level's table has no lava colour (lava never broke)
-      expect(M.DEBRIS[k], MATERIALS[k].name).toBe(parseInt(DEBRIS_COLOR[k].slice(1), 16));
+  it("matches the level's SOLID and TILE_HP tables id for id", () => {
+    for (let k = 0; k < level.KINDS; k++) {
+      expect(M.SOLID[k], `solid ${k}`).toBe(level.SOLID[k]);
+      expect(M.HP[k], `hp ${k}`).toBe(level.TILE_HP[k]);
     }
   });
 
@@ -48,7 +39,6 @@ describe("material table", () => {
     expect(names.size).toBe(MATERIALS.length);
     MATERIALS.forEach((m, id) => {
       expect(m.id).toBe(id);
-      expect(M.materialByName(m.name)).toBe(m);
       if (m.liquid) {
         expect(m.solid, m.name).toBe(false);
         expect(m.flow, m.name).toBeGreaterThan(0);

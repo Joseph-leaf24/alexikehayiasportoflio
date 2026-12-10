@@ -8,12 +8,12 @@ import type { BattleGame } from "../game/BattleGame";
 import { machine } from "../game/core";
 import { TAG_ARMOURED, type AiMachine, type UnitDef } from "../game/defs";
 import { TEAM_REGIME } from "../game/teams";
-import { troopArt, type TroopKind } from "../art";
+import { troopArt } from "../art";
 import { truckArt, TRUCK_POSES, WHEEL_FRAMES } from "../art/vehicles";
 import { LEVEL } from "../level";
 import { LAYER } from "../render/layers";
 import { wheelPose } from "./jeep";
-import { ROSTER } from "./roster";
+import { ROSTER, type FootKind } from "./roster";
 import type { ScheduleEntry } from "./schedule";
 import { scratch } from "./state";
 import { advanceX, leaveWreck } from "./vehicle";
@@ -22,7 +22,7 @@ const LOAD = 5;
 const UNLOAD_EVERY = 0.35;
 
 /** Who rides in the back: 20% rocket, 12% heavy, 13% grenadier, the rest troopers. */
-function rider(game: BattleGame): TroopKind {
+function rider(game: BattleGame): FootKind {
   const r = game.rng.spawn.next();
   return r < 0.2 ? "rocket" : r < 0.32 ? "heavy" : r < 0.45 ? "grenadier" : "mook";
 }
@@ -84,7 +84,7 @@ const TRUCK_AI: AiMachine = {
 
 const PARKED = Object.keys(TRUCK_AI.states).indexOf("parked") + 1;
 
-export const TRUCK: UnitDef = {
+const TRUCK: UnitDef = {
   name: "Troop truck",
   hw: 20,
   h: 18,

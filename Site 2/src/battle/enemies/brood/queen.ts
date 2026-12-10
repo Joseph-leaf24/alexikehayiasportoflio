@@ -260,7 +260,7 @@ const QUEEN_AI: AiMachine = {
 const ST_SINK = 3;
 const ST_ERUPT = 5;
 
-export const QUEEN: UnitDef = {
+const QUEEN: UnitDef = {
   name: "Brood Queen",
   hw: 35,
   h: 40,
@@ -285,7 +285,7 @@ export const QUEEN: UnitDef = {
   move: { speed: CRAWL, jump: 0, climb: 0, stepUp: 4 },
   tags: TAG_BOSS,
   corpse: 0.05,
-  draw(game, i, x, y, sink) {
+  draw(game, _i, x, y, sink) {
     if (game.sky.night > 0.3) sink.light(x - 12, y - 26, 26, 0xb6ff3a, game.sky.night * 0.4);
   },
   onDeath(game, id) {

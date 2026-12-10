@@ -169,7 +169,7 @@ function loosen(game: BattleGame, i: number): void {
 const ST_CRACK = 2;
 const ST_FIGHT = 3;
 
-export const BURROWER: UnitDef = {
+const BURROWER: UnitDef = {
   name: "Burrower",
   hw: 5,
   h: 10,

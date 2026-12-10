@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { TriangleAlert, X } from "lucide-react";
+import { Pause, TriangleAlert, X } from "lucide-react";
+import { setScenePaused } from "@/lib/store";
 
 /** Seconds the warning stays up unless it's closed sooner. */
 const SHOW_FOR = 12;
@@ -34,8 +35,19 @@ export default function FlashWarning() {
       <TriangleAlert className="flash-warning__icon h-4 w-4" aria-hidden="true" />
       <p>
         <strong>Photosensitivity warning:</strong> the animated battle on this site has flashing lights and explosions.
-        Press P to pause it.
+        Pause it here, with the Pause button at the top, or with P.
       </p>
+      <button
+        type="button"
+        className="flash-warning__pause"
+        onClick={() => {
+          setScenePaused(true);
+          close();
+        }}
+      >
+        <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+        Pause
+      </button>
       <button type="button" onClick={close} aria-label="Close the warning">
         <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>

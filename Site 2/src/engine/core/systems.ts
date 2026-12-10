@@ -19,7 +19,7 @@ export interface CoreSystemOptions {
 const LIFE_EPS = 1e-4;
 
 /** Counts `life.t` down and destroys the entity once it reaches 0. */
-export function lifeSystem(world: World): System {
+function lifeSystem(world: World): System {
   const { life } = world.core;
   const q = world.query(life);
   return {
@@ -41,7 +41,7 @@ export function lifeSystem(world: World): System {
 }
 
 /** Rebuilds `world.spatial` from bodies. */
-export function spatialSystem(phase: Phase = "physics"): System {
+function spatialSystem(phase: Phase = "physics"): System {
   return {
     name: "core.spatial",
     phase,
@@ -53,7 +53,7 @@ export function spatialSystem(phase: Phase = "physics"): System {
 }
 
 /** Integrates velocity for free-moving entities (no body, or a body without BODY_COLLIDES_TERRAIN). */
-export function motionSystem(world: World): System {
+function motionSystem(world: World): System {
   const { pos, vel, body } = world.core;
   const q = world.query(pos, vel);
   return {

@@ -99,10 +99,8 @@ export const ROOTS = 88;
 export const TUFF = 89;
 export const DIAMOND = 90;
 export const REINFORCED = 91;
-/** The count of level generator block kinds. */
-export const OLD_KINDS = 92;
 
-/* New materials. */
+/* Materials of the terrain simulation only. */
 /** Glowing liquid that eats whatever it touches (Brood spitters, acid rain). */
 export const ACID = 92;
 /** Loose building debris: what masonry leaves behind and what collapsed buildings shatter into. */
@@ -115,7 +113,7 @@ export const BEAM = 94;
 export const MATERIAL_COUNT = 95;
 
 /** One material's behaviour. */
-export interface Material {
+interface Material {
   readonly id: number;
   readonly name: string;
   /** Stops bodies and shots. */
@@ -316,10 +314,6 @@ export const MATERIALS: readonly Material[] = TABLE.map(([name, debris, spec], i
     ...spec,
   });
 });
-
-const byName = new Map(MATERIALS.map((m) => [m.name, m]));
-/** A material by its lowercase name ("stone", "acid"). */
-export const materialByName = (name: string): Material | undefined => byName.get(name);
 
 const table = (pick: (m: Material) => number | boolean) => {
   const out = new Uint8Array(256);

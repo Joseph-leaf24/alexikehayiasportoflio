@@ -21,7 +21,7 @@ const RANGE = 210;
 /** Damage that kills the gunner first. */
 const GUNNER_HP = 4;
 
-export const JEEP_GUN: WeaponDef = {
+const JEEP_GUN: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Jeep gun",
   range: RANGE,
@@ -68,7 +68,7 @@ const JEEP_AI: AiMachine = {
   },
 };
 
-export const JEEP: UnitDef = {
+const JEEP: UnitDef = {
   name: "Jeep",
   hw: 14,
   h: 14,

@@ -10,9 +10,9 @@ import { nextPow2 } from "./math";
 /** Index in the low 20 bits, generation above: up to 1,048,576 live entities. */
 export const INDEX_BITS = 20;
 export const INDEX_MASK = (1 << INDEX_BITS) - 1;
-export const MAX_ENTITIES = 1 << INDEX_BITS;
+const MAX_ENTITIES = 1 << INDEX_BITS;
 /** Ten generation bits keep every id below 2^30, a small integer in V8 even with pointer compression. */
-export const GEN_BITS = 10;
+const GEN_BITS = 10;
 /** Generations run 1..GEN_MAX, so no live id is ever 0. */
 export const GEN_MAX = (1 << GEN_BITS) - 1;
 /** "No entity": safe to store in any integer column. */
@@ -22,14 +22,14 @@ export const indexOf = (id: number): number => id & INDEX_MASK;
 export const genOf = (id: number): number => id >>> INDEX_BITS;
 
 /** Bits of `Ecs.state`. */
-export const ENTITY_ALIVE = 1;
+const ENTITY_ALIVE = 1;
 export const ENTITY_DOOMED = 2;
 const ALIVE = ENTITY_ALIVE;
 const DOOMED = ENTITY_DOOMED;
 /** A freed index is reused only once this many are free, so a stale id needs ~a million destroys to alias. */
 const REUSE_AFTER = 1024;
 
-export type FieldType = "f32" | "f64" | "i8" | "u8" | "i16" | "u16" | "i32" | "u32";
+type FieldType = "f32" | "f64" | "i8" | "u8" | "i16" | "u16" | "i32" | "u32";
 interface ArrayTypes {
   f32: Float32Array;
   f64: Float64Array;
@@ -40,12 +40,12 @@ interface ArrayTypes {
   i32: Int32Array;
   u32: Uint32Array;
 }
-export type TypedColumn = ArrayTypes[FieldType];
+type TypedColumn = ArrayTypes[FieldType];
 /** A field type, or a type with the value a fresh component starts with (otherwise 0). */
-export type FieldSpec = FieldType | readonly [FieldType, number];
-export type Schema = { readonly [field: string]: FieldSpec };
+type FieldSpec = FieldType | readonly [FieldType, number];
+type Schema = { readonly [field: string]: FieldSpec };
 type TypeOfField<F> = F extends FieldType ? F : F extends readonly [infer T, number] ? T : never;
-export type Columns<S extends Schema> = { [K in keyof S]: ArrayTypes[TypeOfField<S[K]> & FieldType] };
+type Columns<S extends Schema> = { [K in keyof S]: ArrayTypes[TypeOfField<S[K]> & FieldType] };
 
 const CTORS: { [K in FieldType]: new (n: number) => ArrayTypes[K] } = {
   f32: Float32Array,
@@ -58,10 +58,10 @@ const CTORS: { [K in FieldType]: new (n: number) => ArrayTypes[K] } = {
   u32: Uint32Array,
 };
 
-export type ComponentKind = "num" | "tag" | "obj";
+type ComponentKind = "num" | "tag" | "obj";
 
 /** One component's membership (a sparse set over entity indices) and storage bookkeeping. */
-export class ComponentMeta {
+class ComponentMeta {
   /** Member entity indices, packed in [0, size). */
   dense: Int32Array;
   /** Position in `dense` per entity index, or -1. */
@@ -139,8 +139,8 @@ export interface ComponentBase {
   readonly $: ComponentMeta;
 }
 /** A hot component: `pos.x[index]`. Column arrays are replaced when the world grows, so re-read them per run. */
-export type Component<S extends Schema = Schema> = ComponentBase & Columns<S>;
-export type Tag = ComponentBase;
+type Component<S extends Schema = Schema> = ComponentBase & Columns<S>;
+type Tag = ComponentBase;
 export interface ObjectComponent<T> extends ComponentBase {
   /** The value for a live entity id, or undefined. */
   get(id: number): T | undefined;

@@ -25,7 +25,7 @@ export interface SpawnOptions {
 }
 
 /** Resolve a unit def by id or index; throws for an unknown id, since that is a content bug. */
-export function unitIndex(game: BattleGame, def: string | number): number {
+function unitIndex(game: BattleGame, def: string | number): number {
   if (typeof def === "number") return def;
   const k = game.content.units.index(def);
   if (k === 0) throw new Error(`spawn: unknown unit "${def}"`);

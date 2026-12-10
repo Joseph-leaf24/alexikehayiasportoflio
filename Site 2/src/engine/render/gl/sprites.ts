@@ -8,7 +8,7 @@ import { SPRITE_FS, SPRITE_VS } from "./shaders";
 export const SPRITE_STRIDE = 36;
 const WORDS = SPRITE_STRIDE / 4;
 /** Layers a sprite list can use. */
-export const LAYERS = 16;
+export const LAYERS = 32;
 
 /** The atlas pages as GPU textures, uploaded lazily as frames are added. */
 export class AtlasTextures {

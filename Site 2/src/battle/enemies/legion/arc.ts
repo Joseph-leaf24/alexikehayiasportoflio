@@ -113,7 +113,7 @@ const arc: FireFn = (game, shooter, gx, gy, ax, ay) => {
   if (gyd - ay < 80) zap(game, ax, ay, ax + (game.rng.fx.next() - 0.5) * 16, gyd, 0.12);
 };
 
-export const ARC_GUN: WeaponDef = {
+const ARC_GUN: WeaponDef = {
   name: "Arc coil",
   range: RANGE,
   cadence: EVERY,
@@ -123,7 +123,7 @@ export const ARC_GUN: WeaponDef = {
   muzzleY: -9,
 };
 
-export const ARC_TROOPER: UnitDef = {
+const ARC_TROOPER: UnitDef = {
   name: "Arc trooper",
   hw: 3,
   h: 15,
@@ -146,7 +146,7 @@ export const ARC_TROOPER: UnitDef = {
   blastKills: true,
   deathFx: "hit.spark",
   corpse: 1.2,
-  draw(game, i, x, y, sink) {
+  draw(game, _i, x, y, sink) {
     if (game.sky.night > 0.3) sink.light(x, y - 13, 6, 0xff3b3b, game.sky.night * 0.4);
   },
   onDeath(game, id) {

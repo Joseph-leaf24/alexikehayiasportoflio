@@ -20,7 +20,7 @@ const LASER = 0xff2a2aff;
 const LASER_HOT = 0xff8a7aff;
 const O = infantryOptions({ range: 290, reach: 200, grenades: false });
 
-export const SNIPER_ROUND: ProjectileDef = {
+const SNIPER_ROUND: ProjectileDef = {
   speed: 520,
   life: 0.8,
   damage: 2,
@@ -29,7 +29,7 @@ export const SNIPER_ROUND: ProjectileDef = {
   look: { colors: [0xfff0e0ff, 0xff5a3aff, 0xff5a3aff, 0xb8321aff, 0xb8321aff], spacing: 1, flags: PARTICLE_EMISSIVE },
 };
 
-export const SNIPER_RIFLE: WeaponDef = {
+const SNIPER_RIFLE: WeaponDef = {
   name: "Sniper rifle",
   range: 290,
   cadence: 2.4,
@@ -92,7 +92,7 @@ function face(game: BattleGame, i: number, tgt: number): void {
 
 const AIMING = Object.keys(SNIPER_AI.states).indexOf("aim") + 1;
 
-export const SNIPER: UnitDef = {
+const SNIPER: UnitDef = {
   name: "Sniper",
   hw: 3,
   h: 15,

@@ -58,7 +58,7 @@ export function makeGiant(game: BattleGame, id: number, s = GIANT): void {
 
 const v = { vx: 0, vy: 0 };
 
-export const BEHEMOTH_MG: WeaponDef = { ...TANK_MG, name: "Behemoth MG", range: 260, muzzleX: 6, muzzleY: -62 };
+const BEHEMOTH_MG: WeaponDef = { ...TANK_MG, name: "Behemoth MG", range: 260, muzzleX: 6, muzzleY: -62 };
 
 /** A shell lobbed from (gx, gy) at the target, with a muzzle flash and smoke. */
 function shell(game: BattleGame, id: number, gx: number, gy: number, tgt: number, spread: number): void {
@@ -128,7 +128,7 @@ function behemothPose(game: BattleGame, i: number): number {
   return best * 2 + (Math.floor(game.c.unit.anim[i] * 0.5) & 1);
 }
 
-export const BEHEMOTH: UnitDef = {
+const BEHEMOTH: UnitDef = {
   name: "Behemoth",
   hw: 70,
   h: 52,
@@ -162,7 +162,7 @@ export const BEHEMOTH: UnitDef = {
   },
 };
 
-export const AIRSHIP_MG: WeaponDef = { ...TANK_MG, name: "Airship gun", range: 300, muzzleX: 22, muzzleY: -2 };
+const AIRSHIP_MG: WeaponDef = { ...TANK_MG, name: "Airship gun", range: 300, muzzleX: 22, muzzleY: -2 };
 
 /** Drops a paratrooper at (x, y); the enemies feature supplies it. */
 type Drop = (game: BattleGame, x: number, y: number) => void;
@@ -256,7 +256,7 @@ const fallAi: AiMachine = {
   },
 };
 
-export const AIRSHIP_FALL: UnitDef = {
+const AIRSHIP_FALL: UnitDef = {
   name: "Falling airship",
   hw: 60,
   h: 30,

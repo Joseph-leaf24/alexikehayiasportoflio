@@ -12,7 +12,7 @@ import { TEAM_SQUAD } from "../game/teams";
 import { markBonus } from "../squad/specials";
 
 /** Damage at or above this ignores spawn protection (lava, crushing, a nuke). */
-export const LETHAL = 50;
+const LETHAL = 50;
 /** Seconds of hit flash. */
 const HIT_FLASH = 0.12;
 

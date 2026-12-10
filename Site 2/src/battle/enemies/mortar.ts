@@ -16,7 +16,7 @@ const LOB = 150;
 const SCATTER = 20;
 const WARN = 0.6;
 
-export const MORTAR_SHELL: ProjectileDef = {
+const MORTAR_SHELL: ProjectileDef = {
   art: "ord.mortar",
   speed: LOB,
   life: 4,
@@ -42,7 +42,7 @@ const WHISTLE: EffectDef = {
 
 const v = { vx: 0, vy: 0 };
 
-export const MORTAR_TUBE: WeaponDef = {
+const MORTAR_TUBE: WeaponDef = {
   name: "Mortar",
   range: 330,
   cadence: 3.4,
@@ -62,7 +62,7 @@ export const MORTAR_TUBE: WeaponDef = {
   },
 };
 
-export const MORTAR: UnitDef = {
+const MORTAR: UnitDef = {
   name: "Mortar team",
   hw: 5,
   h: 10,

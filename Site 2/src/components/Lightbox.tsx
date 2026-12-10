@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { setScrollLocked } from "@/lib/smoothScroll";
 import { hasModifier, trapTab } from "@/lib/keys";
 import { pad } from "@/lib/utils";
@@ -9,6 +9,8 @@ interface Props {
   images: string[];
   index: number;
   title: string;
+  /** What each image shows, in the same order */
+  captions?: string[];
   onClose: () => void;
   onIndex: (i: number) => void;
 }
@@ -17,7 +19,7 @@ interface Props {
  * Full-screen gallery viewer, portalled to <body>. A modal dialog: it locks page scroll, traps Tab
  * focus and hands focus back on exit. Esc or the backdrop closes it; ←/→ and the side buttons cycle.
  */
-export default function Lightbox({ images, index, title, onClose, onIndex }: Props) {
+export default function Lightbox({ images, index, title, captions, onClose, onIndex }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const count = images.length;
@@ -76,10 +78,18 @@ export default function Lightbox({ images, index, title, onClose, onIndex }: Pro
       <img
         key={index}
         src={images[index]}
-        alt={`${title} — image ${index + 1} of ${count}`}
+        alt={captions?.[index] ?? `${title} — image ${index + 1} of ${count}`}
         className="lightbox__img"
         onClick={(e) => e.stopPropagation()}
       />
+
+      <div className="lightbox__foot" onClick={(e) => e.stopPropagation()}>
+        <span>{captions?.[index] ?? ""}</span>
+        {/* Small text in a screenshot can be read in the full-size file */}
+        <a href={images[index]} target="_blank" rel="noopener noreferrer">
+          Full size <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+      </div>
 
       {count > 1 ? (
         <>

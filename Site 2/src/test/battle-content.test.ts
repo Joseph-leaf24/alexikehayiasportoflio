@@ -121,9 +121,8 @@ describe("battle content and extension", () => {
     expect(order).toEqual(["a", "b", "c"]);
   });
 
-  it("debug turns system timing on; unattended runs carry on past a throwing system", () => {
+  it("skips system timing; unattended runs carry on past a throwing system", () => {
     expect(stagedGame({}).world.stats.timing).toBe(false);
-    expect(stagedGame({ debug: true }).world.stats.timing).toBe(true);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const bad: Feature = {
       name: "bad",

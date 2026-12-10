@@ -9,7 +9,7 @@ import type { EffectDef } from "../game/defs";
 const UP = -Math.PI / 2;
 const GLOW = PARTICLE_EMISSIVE;
 
-export const EFFECTS: Record<string, EffectDef> = {
+const EFFECTS: Record<string, EffectDef> = {
   "enemies.smoke": {
     count: 1,
     speed: [4, 12],

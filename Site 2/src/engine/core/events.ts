@@ -27,7 +27,7 @@ export class EventBus<M extends object = WorldEvents> {
   maxPerFlush = 100_000;
   /** When set, a throwing listener is reported here and the others still run; otherwise the error propagates. */
   onError: ((err: unknown, type: keyof M) => void) | null = null;
-  /** Counters for the debug overlay. */
+  /** Events emitted so far. */
   emitted = 0;
   delivered = 0;
 

@@ -6,11 +6,15 @@ export interface Project {
   image: string;
   /** Screenshots for the gallery on the project page */
   images?: string[];
+  /** A short caption per gallery image, in the same order */
+  captions?: string[];
+  /** Who it was for, or what it built on, shown under the title on the project page */
+  context?: string;
   /** Key technologies, listed as "Technologies Used"; the middle layer of the project network */
   tags: string[];
   /** AI / data-science concepts; the output layer of the project network */
   concepts: string[];
-  /** Secondary facts and results, shown in a collapsed "Highlights" drop-down */
+  /** Secondary facts and results, shown in the "Highlights" drop-down */
   highlights?: string[];
   /** Tools & languages; the input layer of the project network, where tags stand in when absent */
   tools?: string[];

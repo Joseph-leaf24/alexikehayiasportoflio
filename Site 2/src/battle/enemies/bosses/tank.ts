@@ -27,7 +27,7 @@ import { bossDown, type BossEntry } from "./index";
 const SHELL_GRAVITY = 300;
 const RELOAD = 2.2;
 
-export const SIEGE_SHELL: ProjectileDef = {
+const SIEGE_SHELL: ProjectileDef = {
   art: "ord.shell",
   speed: 220,
   life: 4,
@@ -38,7 +38,7 @@ export const SIEGE_SHELL: ProjectileDef = {
   look: { colors: [0xffe27aff, 0x3a3a34ff], size: 3 },
 };
 
-export const SIEGE_MG: WeaponDef = {
+const SIEGE_MG: WeaponDef = {
   ...REGIME_RIFLE,
   name: "Siege MG",
   range: 260,
@@ -122,7 +122,7 @@ const SIEGE_AI: AiMachine = {
   },
 };
 
-export const SIEGE_TANK: UnitDef = {
+const SIEGE_TANK: UnitDef = {
   name: "Siege tank",
   hw: 28,
   h: 26,

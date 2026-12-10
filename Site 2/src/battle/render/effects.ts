@@ -3,7 +3,7 @@
  * effects never shift the gameplay random sequence. Debris from a terrain carve uses the carve's own colours and
  * sample points, so a brick wall throws brick-red chips and a hill throws dirt.
  */
-import type { CarveResult } from "@/engine";
+import type { CarveResult, Rng } from "@/engine";
 import type { BattleGame } from "../game/BattleGame";
 import type { EffectDef } from "../game/defs";
 import { P_COLLIDE, P_FADE, P_POP, P_RAMP } from "./particles";
@@ -21,12 +21,14 @@ export interface EffectOptions {
   vy?: number;
   /** Replace the def's colours (RGBA). */
   colors?: readonly number[];
+  /** Draw on this stream instead of "fx" (`game.rng.sparkle` for touches that must not shift the battle). */
+  rng?: Rng;
 }
 
 const TAU = Math.PI * 2;
 
 /** Resolve an effect by id or index (0 when unknown, which emits nothing). */
-export function effectIndex(game: BattleGame, def: string | number): number {
+function effectIndex(game: BattleGame, def: string | number): number {
   return typeof def === "number" ? def : game.content.effects.index(def);
 }
 
@@ -37,7 +39,7 @@ export function emitEffect(game: BattleGame, def: string | number, x: number, y:
 }
 
 export function emitDef(game: BattleGame, d: EffectDef, x: number, y: number, o?: EffectOptions): void {
-  const r = game.rng.fx;
+  const r = o?.rng ?? game.rng.fx;
   const p = game.particles;
   const base = typeof d.count === "number" ? d.count : r.int(d.count[0], d.count[1] + 1);
   let count = Math.round(base * (o?.count ?? 1));

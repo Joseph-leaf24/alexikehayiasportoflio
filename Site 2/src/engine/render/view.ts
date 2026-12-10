@@ -46,10 +46,18 @@ export function internalSize(cssWidth: number, cssHeight: number, dpr: number, p
 }
 
 /** Where a parallax layer's pivot sits relative to the view's top-left, in world px at the view's zoom. */
-export function parallaxOrigin(view: View, camX: number, camY: number, factor: number, y: number, out: Float32Array) {
+export function parallaxOrigin(
+  view: View,
+  camX: number,
+  camY: number,
+  factor: number,
+  y: number,
+  out: Float32Array,
+  dx = 0
+) {
   const hw = view.w / (2 * view.zoom);
   const hh = view.h / (2 * view.zoom);
-  out[0] = hw - camX * factor;
+  out[0] = hw - camX * factor + dx;
   out[1] = hh + y - camY * factor;
   return out;
 }

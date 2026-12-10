@@ -161,7 +161,7 @@ function paintColossus(c: CanvasRenderingContext2D, pose: number): void {
   if (kneel === 2) char(c);
 }
 
-export const COLOSSUS_SHELL: ProjectileDef = {
+const COLOSSUS_SHELL: ProjectileDef = {
   art: "ord.shell",
   speed: 200,
   life: 4,
@@ -262,7 +262,7 @@ const COLOSSUS_AI: AiMachine = {
         const s = scratch(game, id);
         if ((s.x -= dt) <= 0) {
           s.x = BURN;
-          beam(game, cx, cy, gx, gy, 0xff3b3bff, 3, BURN + 0.02);
+          beam(game, cx, cy, gx, gy, 0xff3b3b, 3, BURN + 0.02);
           const n = game.world.spatial.segment(cx, cy, gx, gy, 6, hostileTo(TEAM_REGIME), hits);
           for (let h = 0; h < n; h++) if (game.fighting(hits[h])) game.hurt(hits[h], 1, id);
           game.explode(gx, gy, { r: 5, damage: 0, knock: 0 }, id, TEAM_REGIME);
@@ -276,7 +276,7 @@ const COLOSSUS_AI: AiMachine = {
 /** States, in key order + 1. */
 const ST_SWEEP = 3;
 
-export const COLOSSUS: UnitDef = {
+const COLOSSUS: UnitDef = {
   name: "Colossus",
   hw: 30,
   h: 70,

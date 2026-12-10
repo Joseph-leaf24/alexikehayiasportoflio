@@ -62,14 +62,14 @@ const WELL_PULL = 80;
 const WELL_BLAST = 30;
 /** Agents: drones, orbit radius px and speed rad/s, how long, reach, fire interval, bolt speed. */
 export const AGENTS = 3;
-export const AGENT_ORBIT = 18;
+const AGENT_ORBIT = 18;
 export const AGENT_SPIN = 2;
 const AGENT_TIME = 12;
 const AGENT_RANGE = 180;
 const AGENT_EVERY = 0.6;
 const AGENT_SPEED = 220;
 /** Where the drones circle: this far above P8's feet. */
-export const AGENT_Y = 12;
+const AGENT_Y = 12;
 
 /** A special that lasts: which, whose, from and until when (`game.now`), where it acts, and who it acts on. */
 export interface ActiveSpecial {
@@ -88,12 +88,12 @@ export interface ActiveSpecial {
 }
 
 /** An enemy P6 talked round: the team it came from, and when it turns back (`game.now`). */
-export interface Persuaded {
+interface Persuaded {
   team: number;
   until: number;
 }
 
-export class Specials {
+class Specials {
   /** Seconds until each player's next special. */
   readonly cooldown: number[] = new Array<number>(SQUAD_SIZE).fill(0);
   readonly active: ActiveSpecial[] = [];
@@ -106,10 +106,10 @@ export class Specials {
 export const SPECIALS = resource<Specials>("squad.specials");
 
 /** A special: player `player` (entity `id`) fires it at its target. */
-export type SpecialFn = (game: BattleGame, player: number, id: number, target: number) => void;
+type SpecialFn = (game: BattleGame, player: number, id: number, target: number) => void;
 
 /** Each player's special, by player number (the tag is the name). */
-export const SPECIAL_NAMES = [
+const SPECIAL_NAMES = [
   "PIPELINE",
   "INSIGHT",
   "CLUSTERING",
@@ -248,7 +248,7 @@ function snipe(game: BattleGame, a: ActiveSpecial): void {
     if (!game.fighting(e)) continue;
     const j = indexOf(e);
     const ty = pos.y[j] - game.unitDef(e).h / 2;
-    beam(game, x, y, pos.x[j], ty, 0xffffffff, 1, 0.08);
+    beam(game, x, y, pos.x[j], ty, 0xffffff, 1, 0.08);
     game.hurt(e, LOCK_DAMAGE, game.world.alive(a.owner) ? a.owner : 0);
   }
 }
@@ -426,7 +426,7 @@ function expire(game: BattleGame, sp: Specials): void {
 const near: number[] = [];
 
 /** Up to `max` enemies still fighting within `r` px of (x, y), nearest first, that pass `ok`; props never count. */
-export function nearest(
+function nearest(
   game: BattleGame,
   x: number,
   y: number,

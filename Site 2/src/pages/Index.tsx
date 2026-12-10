@@ -44,7 +44,11 @@ const Index = () => {
   // reports it as "POP" and the router state survives a reload. After moving within the site, an
   // explicit target wins, then the saved position on back/forward, then the top.
   useLayoutEffect(() => {
-    if (!nav.inApp) {
+    // A section's own link (#/?section=contact), opened fresh or shared, lands on that section
+    const section = new URLSearchParams(location.search).get("section");
+    if (section && document.getElementById(section)) {
+      scrollToTarget(`#${section}`, { immediate: true, offset: -10 });
+    } else if (!nav.inApp) {
       scrollToTarget(0, { immediate: true });
     } else if (state.scrollTo) {
       scrollToTarget(`#${state.scrollTo}`, { immediate: true, offset: -10 });

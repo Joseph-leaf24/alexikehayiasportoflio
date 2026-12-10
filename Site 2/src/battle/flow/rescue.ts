@@ -32,7 +32,7 @@ const RUN_TIME = 1.5;
 const WALKS = 4;
 const POSE_WAVE = WALKS;
 
-export class Rescue {
+class Rescue {
   /** Cages standing, and hostages freed and following, by entity. */
   readonly cages: number[] = [];
   readonly hostages: number[] = [];
@@ -104,7 +104,7 @@ function paintHostage(c: CanvasRenderingContext2D, pose: number): void {
 
 /* ---------------------------------------------------------------- units */
 
-export const CAGE: UnitDef = {
+const CAGE: UnitDef = {
   name: "Cage",
   hw: 7,
   h: 14,
@@ -161,7 +161,7 @@ function nearestPlayer(game: BattleGame, x: number): number {
   return best;
 }
 
-export const HOSTAGE: UnitDef = {
+const HOSTAGE: UnitDef = {
   name: "Hostage",
   hw: 3,
   h: 15,

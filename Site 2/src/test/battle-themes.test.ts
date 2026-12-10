@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lightOf, ROTATION, THEMES, themeDeck, variant, WEATHER } from "@/battle/level/themes";
+import { ROTATION, THEMES, themeDeck, variant } from "@/battle/level/themes";
 
 /** A small seeded generator, so both deals see the same numbers. */
 const seeded = (seed: number) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -12,8 +12,6 @@ describe("battle themes", () => {
       expect(t.sky).toHaveLength(3);
       for (const c of t.sky) expect(c).toMatch(/^#[0-9a-f]{6}$/);
       expect(Object.values(t.features).some((w) => (w ?? 0) > 0)).toBe(true);
-      expect(WEATHER[t.ambient]).toBeTruthy();
-      expect(lightOf(t)).toBeTruthy();
     }
   });
 

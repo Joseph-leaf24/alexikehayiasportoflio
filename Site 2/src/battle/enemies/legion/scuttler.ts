@@ -14,7 +14,7 @@ import { BASE, LIGHT, machineDown, OPTIC, OUTLINE, pen, SHADOW, TRIM } from "./p
 const WALKS = 4;
 const POSE_LEAP = WALKS;
 
-export const SCUTTLER_LEAP: LeapSpec = {
+const SCUTTLER_LEAP: LeapSpec = {
   sight: 200,
   height: 60,
   leapAt: 80,
@@ -65,7 +65,7 @@ function paintScuttler(c: CanvasRenderingContext2D, pose: number): void {
   leg(-1, true, front ? lift : 0);
 }
 
-export const SCUTTLER: UnitDef = {
+const SCUTTLER: UnitDef = {
   name: "Scuttler",
   hw: 6,
   h: 8,

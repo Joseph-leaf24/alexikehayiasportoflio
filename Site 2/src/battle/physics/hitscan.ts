@@ -10,7 +10,7 @@ import { hostileTo } from "../game/teams";
 import { hurt } from "./damage";
 import { markHole } from "../render/marks";
 
-export interface HitscanOptions {
+interface HitscanOptions {
   damage: number;
   /** Extra bodies it passes through (default 0). */
   pierce?: number;
@@ -23,7 +23,7 @@ export interface HitscanOptions {
 }
 
 /** Where a hitscan stopped and what it did. Reused: read it before the next call. */
-export interface HitscanResult {
+interface HitscanResult {
   x: number;
   y: number;
   /** Bodies hit, and the nearest of them (0 when none): where a prism beam splits. */

@@ -24,7 +24,7 @@ const CRATE_LIFE = 22;
 /** A crate's contents for a jetpack. */
 const JETPACK = -1;
 
-export const CRATE: UnitDef = {
+const CRATE: UnitDef = {
   name: "Supply crate",
   hw: 6,
   h: 9,
