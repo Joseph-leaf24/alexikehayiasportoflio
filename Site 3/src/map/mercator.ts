@@ -1,0 +1,76 @@
+/** Web Mercator in [0, 1] units (x east, y south), and the view maths built on it. */
+
+export const lonToX = (lon: number) => (lon + 180) / 360;
+export const latToY = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2;
+export const xToLon = (x: number) => x * 360 - 180;
+export const yToLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+
+/** Kilometres per Mercator unit at latitude `lat` (the equator is 40 075 km round). */
+export const kmPerUnit = (lat: number) => 40075 * Math.cos((lat * Math.PI) / 180);
+
+export interface View {
+  /** Centre in Mercator units. */
+  cx: number;
+  cy: number;
+  /** Continuous zoom: the world is tilePx · 2^zoom CSS pixels wide. */
+  zoom: number;
+  /** Viewport in CSS pixels. */
+  width: number;
+  height: number;
+}
+
+export interface Bounds {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+export const worldPx = (zoom: number, tilePx: number) => tilePx * 2 ** zoom;
+
+export function screenToWorld(v: View, tilePx: number, sx: number, sy: number) {
+  const w = worldPx(v.zoom, tilePx);
+  return { x: v.cx + (sx - v.width / 2) / w, y: v.cy + (sy - v.height / 2) / w };
+}
+
+export function worldToScreen(v: View, tilePx: number, x: number, y: number) {
+  const w = worldPx(v.zoom, tilePx);
+  return { x: (x - v.cx) * w + v.width / 2, y: (y - v.cy) * w + v.height / 2 };
+}
+
+/** The zoom at which `b` just fits the viewport. */
+export function fitZoom(b: Bounds, width: number, height: number, tilePx: number) {
+  return Math.log2(Math.min(width / ((b.x1 - b.x0) * tilePx), height / ((b.y1 - b.y0) * tilePx)));
+}
+
+/** Zoom to `zoom`, keeping the world point under screen point (sx, sy) where it is. */
+export function zoomAround(v: View, tilePx: number, zoom: number, sx: number, sy: number): View {
+  const p = screenToWorld(v, tilePx, sx, sy);
+  const w = worldPx(zoom, tilePx);
+  return { ...v, zoom, cx: p.x - (sx - v.width / 2) / w, cy: p.y - (sy - v.height / 2) / w };
+}
+
+/** Keep the centre inside the bounds and the zoom inside [minZoom, maxZoom]. */
+export function clampView(v: View, b: Bounds, minZoom: number, maxZoom: number): View {
+  const zoom = Math.min(maxZoom, Math.max(minZoom, v.zoom));
+  return {
+    ...v,
+    zoom,
+    cx: Math.min(b.x1, Math.max(b.x0, v.cx)),
+    cy: Math.min(b.y1, Math.max(b.y0, v.cy)),
+  };
+}
+
+/** Tiles (at integer zoom tz) that cover the view. */
+export function visibleTiles(v: View, tilePx: number, tz: number) {
+  const n = 2 ** tz;
+  const tl = screenToWorld(v, tilePx, 0, 0);
+  const br = screenToWorld(v, tilePx, v.width, v.height);
+  const clampT = (t: number) => Math.min(n - 1, Math.max(0, t));
+  return {
+    x0: clampT(Math.floor(tl.x * n)),
+    x1: clampT(Math.floor(br.x * n)),
+    y0: clampT(Math.floor(tl.y * n)),
+    y1: clampT(Math.floor(br.y * n)),
+  };
+}

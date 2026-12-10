@@ -1,0 +1,315 @@
+/* Pixel-art UI over the map: ink outlines with notched corners, hard shadows, pixel fonts. */
+:root {
+  --ink: #0d0b14;
+  --bg: #14121f;
+  --panel: #1d2135;
+  --panel-2: #272c47;
+  --text: #f4ecd8;
+  --muted: #bdb6cc;
+  --gold: #ffcc33;
+  --fire: #ff7a2a;
+  --px: 3px;
+  --frame: 0 calc(-1 * var(--px)) 0 0 var(--ink), 0 var(--px) 0 0 var(--ink), calc(-1 * var(--px)) 0 0 0 var(--ink),
+    var(--px) 0 0 0 var(--ink);
+  --drop: calc(2 * var(--px)) calc(2 * var(--px)) 0 0 rgba(5, 4, 10, 0.55);
+  --font-label: "Silkscreen", ui-monospace, monospace;
+  --font-body: "Pixelify Sans Variable", "Pixelify Sans", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root,
+.app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  -webkit-font-smoothing: none;
+  overflow: hidden;
+}
+
+.splash {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-family: var(--font-label);
+  color: var(--gold);
+}
+
+.map {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  image-rendering: pixelated;
+  outline: none;
+}
+
+.map-canvas:active {
+  cursor: grabbing;
+}
+
+.map-canvas:focus-visible {
+  box-shadow: inset 0 0 0 var(--px) var(--gold);
+}
+
+.panel {
+  position: absolute;
+  background: var(--panel);
+  box-shadow: var(--frame), var(--drop);
+  padding: 8px 10px;
+}
+
+.title {
+  top: 14px;
+  left: 14px;
+  width: min(340px, calc(100vw - 28px));
+}
+
+.title h1 {
+  margin: 0;
+  font-family: var(--font-label);
+  font-size: 22px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 2px 2px 0 var(--ink);
+  letter-spacing: 1px;
+}
+
+.title p {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.search {
+  position: relative;
+}
+
+.search input {
+  width: 100%;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--ink);
+  border: 0;
+  padding: 6px 8px;
+  box-shadow: inset 0 0 0 2px var(--panel-2);
+  outline: none;
+}
+
+.search input:focus {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  background: var(--ink);
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.results li {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.results li.active {
+  background: var(--panel-2);
+}
+
+.results .name {
+  color: var(--text);
+}
+
+.results li.active .name {
+  color: var(--gold);
+}
+
+.results .detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.zoom {
+  top: 14px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+}
+
+.zoom button {
+  width: 38px;
+  height: 38px;
+  font-family: var(--font-label);
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 0;
+  cursor: pointer;
+  box-shadow:
+    inset -3px -3px 0 0 rgba(0, 0, 0, 0.35),
+    inset 3px 3px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+.zoom button.home {
+  font-size: 13px;
+  color: var(--gold);
+}
+
+.zoom button:hover:not(:disabled),
+.zoom button:focus-visible {
+  background: #343c62;
+  outline: none;
+  color: var(--gold);
+}
+
+.zoom button:active:not(:disabled) {
+  box-shadow: inset 3px 3px 0 0 rgba(0, 0, 0, 0.35);
+}
+
+.zoom button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.theme {
+  top: 14px;
+  right: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px;
+}
+
+.seg {
+  display: flex;
+  gap: 3px;
+}
+
+.seg button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  font-family: var(--font-label);
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 0;
+  cursor: pointer;
+  box-shadow:
+    inset -3px -3px 0 0 rgba(0, 0, 0, 0.35),
+    inset 3px 3px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+.seg button:hover,
+.seg button:focus-visible {
+  color: var(--gold);
+  outline: none;
+}
+
+.seg button[aria-checked="true"] {
+  color: var(--ink);
+  background: var(--gold);
+  box-shadow: inset 3px 3px 0 0 rgba(0, 0, 0, 0.25);
+}
+
+.time {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  font-size: 13px;
+  color: var(--text);
+  text-align: right;
+}
+
+.time input {
+  width: 100%;
+  accent-color: var(--gold);
+}
+
+.status {
+  left: 14px;
+  bottom: 14px;
+  font-size: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.scale {
+  height: 9px;
+  border: 3px solid var(--text);
+  border-top: 0;
+  position: relative;
+  margin-bottom: 18px;
+}
+
+.scale span {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.credits {
+  right: 14px;
+  bottom: 14px;
+  max-width: min(520px, calc(100vw - 28px));
+  font-size: 12px;
+  color: var(--muted);
+  padding: 5px 8px;
+}
+
+.credits a {
+  color: var(--gold);
+}
+
+@media (max-width: 640px) {
+  .status {
+    display: none;
+  }
+  .credits {
+    left: 14px;
+    right: 14px;
+    font-size: 11px;
+  }
+  .title p {
+    display: none;
+  }
+  .theme {
+    top: auto;
+    right: 14px;
+    bottom: 64px;
+  }
+}

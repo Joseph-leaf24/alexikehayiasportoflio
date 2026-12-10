@@ -1,0 +1,715 @@
+/**
+ * The map engine behind <MapView>: view state, mouse / wheel / touch / keyboard input, the tile
+ * cache and the frame loop that draws tiles, markers and labels onto one canvas.
+ */
+import {
+  Collider,
+  byPriority,
+  countryStyle,
+  featureStyle,
+  labelSpots,
+  markerSprite,
+  placeStyle,
+  textSprite,
+  type Box,
+} from "./labels";
+import {
+  clampView,
+  fitZoom,
+  screenToWorld,
+  visibleTiles,
+  worldPx,
+  worldToScreen,
+  xToLon,
+  yToLat,
+  zoomAround,
+  type View,
+} from "./mercator";
+import { LABELS_DARK, LABELS_LIGHT, STYLES, css, night, type LabelTheme, type StyleName } from "./palette";
+import { TOWN_ZOOM, bayer, renderTile } from "./render";
+import type { MapData, PlaceStore } from "./store";
+import { darkness, subsolarPoint, sunAltitude } from "./sun";
+import { LabelKind, PlaceKind, type Place } from "./types";
+
+export const MAX_ZOOM = 14;
+/** CSS pixels per art pixel of labels and markers. */
+export const LABEL_SCALE = 2;
+/** Milliseconds of tile drawing allowed per frame before the rest wait (parents stand in meanwhile). */
+const FRAME_BUDGET = 12;
+const TILE_CACHE = 420;
+
+/** Day, night, or the real sky right now (with a time offset). */
+export type TimeMode = "day" | "night" | "live";
+
+export interface Theme {
+  style: StyleName;
+  time: TimeMode;
+  /** Minutes added to the clock in live mode. */
+  offset: number;
+}
+
+interface TileEntry {
+  canvas: HTMLCanvasElement;
+  day: Uint32Array;
+  night: Uint32Array | null;
+  lod: number;
+  /** PlaceStore version the tile's settlements were drawn from (deep zooms only). */
+  places: number;
+  /** Whether the city-lights raster had arrived when the night pixels were drawn. */
+  lit: boolean;
+  /** What the canvas currently shows: "d", "n" or the live minute. */
+  shown: string;
+  used: number;
+}
+
+interface Fly {
+  start: number;
+  duration: number;
+  at: (t: number) => { cx: number; cy: number; zoom: number };
+}
+
+/** van Wijk & Nuij smooth zoom-and-pan between two views (as in d3-interpolate's zoom). */
+export function flyPath(
+  from: { cx: number; cy: number; w: number },
+  to: { cx: number; cy: number; w: number }
+): { duration: number; at: (t: number) => { cx: number; cy: number; w: number } } {
+  const rho = Math.SQRT2;
+  const rho2 = 2;
+  const rho4 = 4;
+  const dx = to.cx - from.cx;
+  const dy = to.cy - from.cy;
+  const d2 = dx * dx + dy * dy;
+  const d1 = Math.sqrt(d2);
+  const w0 = from.w;
+  const w1 = to.w;
+  if (d1 < 1e-9) {
+    const S = Math.log(w1 / w0) / rho;
+    return {
+      duration: Math.min(2000, Math.max(300, Math.abs(S) * 800)),
+      at: (t) => ({ cx: from.cx + dx * t, cy: from.cy + dy * t, w: w0 * Math.exp(rho * t * S) }),
+    };
+  }
+  const b0 = (w1 * w1 - w0 * w0 + rho4 * d2) / (2 * w0 * rho2 * d1);
+  const b1 = (w1 * w1 - w0 * w0 - rho4 * d2) / (2 * w1 * rho2 * d1);
+  const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0);
+  const r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
+  const S = (r1 - r0) / rho;
+  return {
+    duration: Math.min(2600, Math.max(400, S * 700)),
+    at: (t) => {
+      const s = t * S;
+      const u = (w0 / (rho2 * d1)) * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0));
+      return { cx: from.cx + u * dx, cy: from.cy + u * dy, w: (w0 * Math.cosh(r0)) / Math.cosh(rho * s + r0) };
+    },
+  };
+}
+
+const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+
+export class MapController {
+  view: View;
+  minZoom = 1;
+  highlight: Place | null = null;
+  theme: Theme = { style: "map", time: "day", offset: 0 };
+  /** Called after each frame that changed the view. */
+  onView: (v: View) => void = () => {};
+
+  private ctx: CanvasRenderingContext2D | null;
+  private dpr = 1;
+  private tiles = new Map<string, TileEntry>();
+  private frameNo = 0;
+  private raf = 0;
+  private last = 0;
+  private pixels: ImageData | null = null;
+  private sun = subsolarPoint(new Date());
+  private liveKey = "";
+  private zoomTarget: { zoom: number; sx: number; sy: number } | null = null;
+  private velocity = { x: 0, y: 0 };
+  private fly: Fly | null = null;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { d: number; mx: number; my: number } | null = null;
+  private moves: { x: number; y: number; t: number }[] = [];
+  private detachers: (() => void)[] = [];
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    readonly data: MapData,
+    readonly places: PlaceStore
+  ) {
+    this.ctx = canvas.getContext("2d");
+    const b = data.meta.bounds;
+    this.view = { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, zoom: 3, width: 1, height: 1 };
+    data.onChange = () => this.requestFrame();
+    places.onChange = () => this.requestFrame();
+  }
+
+  get tilePx() {
+    return this.data.meta.tilePx;
+  }
+
+  /** The zoom that shows the whole EU in the current viewport. */
+  homeZoom() {
+    return fitZoom(this.data.meta.bounds, this.view.width, this.view.height, this.tilePx);
+  }
+
+  resize(width: number, height: number, dpr: number) {
+    const first = this.view.width <= 1;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(width * dpr);
+    this.canvas.height = Math.round(height * dpr);
+    this.view = { ...this.view, width, height };
+    this.minZoom = Math.max(1, this.homeZoom() - 0.35);
+    if (first) this.view = { ...this.view, zoom: this.homeZoom() };
+    this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    this.requestFrame();
+  }
+
+  setView(v: Partial<View>) {
+    this.stop();
+    this.view = clampView({ ...this.view, ...v }, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    this.requestFrame();
+  }
+
+  /** Cancel running animations. */
+  stop() {
+    this.fly = null;
+    this.zoomTarget = null;
+    this.velocity = { x: 0, y: 0 };
+  }
+
+  /** Animated zoom by `dz` levels around a screen point (the centre by default). */
+  zoomBy(dz: number, sx = this.view.width / 2, sy = this.view.height / 2) {
+    this.fly = null;
+    const from = this.zoomTarget?.zoom ?? this.view.zoom;
+    this.zoomTarget = { zoom: Math.min(MAX_ZOOM, Math.max(this.minZoom, from + dz)), sx, sy };
+    this.requestFrame();
+  }
+
+  flyTo(cx: number, cy: number, zoom: number) {
+    this.stop();
+    const z = Math.min(MAX_ZOOM, Math.max(this.minZoom, zoom));
+    const span = (zz: number) => this.view.width / worldPx(zz, this.tilePx);
+    const path = flyPath({ cx: this.view.cx, cy: this.view.cy, w: span(this.view.zoom) }, { cx, cy, w: span(z) });
+    this.fly = {
+      start: performance.now(),
+      duration: path.duration,
+      at: (t) => {
+        const p = path.at(t);
+        return { cx: p.cx, cy: p.cy, zoom: Math.log2(this.view.width / (p.w * this.tilePx)) };
+      },
+    };
+    this.requestFrame();
+  }
+
+  /** Fly to a Mercator box with a margin. */
+  flyToBox(x0: number, y0: number, x1: number, y1: number) {
+    const zoom = fitZoom({ x0, y0, x1, y1 }, this.view.width * 0.8, this.view.height * 0.8, this.tilePx);
+    this.flyTo((x0 + x1) / 2, (y0 + y1) / 2, Math.min(zoom, 9));
+  }
+
+  home() {
+    const b = this.data.meta.bounds;
+    this.flyTo((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, this.homeZoom());
+  }
+
+  requestFrame() {
+    if (!this.raf && typeof requestAnimationFrame === "function")
+      this.raf = requestAnimationFrame((t) => {
+        this.raf = 0;
+        this.frame(t);
+      });
+  }
+
+  destroy() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.detachers.forEach((d) => d());
+    this.detachers = [];
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Frame
+  // -------------------------------------------------------------------------------------------
+
+  /** Advance animations to time `t` (ms); true while any is still running. */
+  step(t: number) {
+    const dt = this.last ? Math.min(64, t - this.last) : 16;
+    this.last = t;
+    let moving = false;
+    const before = this.view;
+    if (this.fly) {
+      const k = Math.min(1, (t - this.fly.start) / this.fly.duration);
+      const p = this.fly.at(ease(k));
+      this.view = { ...this.view, ...p };
+      if (k >= 1) this.fly = null;
+      else moving = true;
+    }
+    if (this.zoomTarget) {
+      const { zoom, sx, sy } = this.zoomTarget;
+      const a = 1 - Math.exp(-dt / 70);
+      const next = Math.abs(zoom - this.view.zoom) < 0.002 ? zoom : this.view.zoom + (zoom - this.view.zoom) * a;
+      this.view = zoomAround(this.view, this.tilePx, next, sx, sy);
+      if (next === zoom) this.zoomTarget = null;
+      else moving = true;
+    }
+    if (this.velocity.x || this.velocity.y) {
+      const w = worldPx(this.view.zoom, this.tilePx);
+      this.view = {
+        ...this.view,
+        cx: this.view.cx - (this.velocity.x * dt) / w,
+        cy: this.view.cy - (this.velocity.y * dt) / w,
+      };
+      const decay = Math.exp(-dt / 260);
+      this.velocity = { x: this.velocity.x * decay, y: this.velocity.y * decay };
+      if (Math.hypot(this.velocity.x, this.velocity.y) < 0.01) this.velocity = { x: 0, y: 0 };
+      else moving = true;
+    }
+    this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    if (this.view !== before) this.onView(this.view);
+    return moving;
+  }
+
+  frame(t: number) {
+    this.frameNo++;
+    const moving = this.step(t);
+    const v = this.view;
+    // Fetch the next level of detail a little before it is needed
+    this.data.ensureLod(this.data.lodFor(v.zoom + 0.4)).catch(() => {});
+    const tl = screenToWorld(v, this.tilePx, -64, -64);
+    const br = screenToWorld(v, this.tilePx, v.width + 64, v.height + 64);
+    this.places.request(v.zoom, tl.x, tl.y, br.x, br.y);
+    let pending = false;
+    if (this.ctx) {
+      pending = this.drawTiles(this.ctx);
+      this.drawLabels(this.ctx, tl, br);
+    }
+    if (moving || pending) this.requestFrame();
+  }
+
+  private tileKey(z: number, x: number, y: number) {
+    return `${z}/${x}/${y}`;
+  }
+
+  /** Change style or time of day; a new style redraws every tile. */
+  setTheme(next: Partial<Theme>) {
+    const style = next.style && next.style !== this.theme.style;
+    this.theme = { ...this.theme, ...next };
+    if (style) this.tiles.clear();
+    this.requestFrame();
+  }
+
+  /** The moment the live view shows. */
+  liveDate() {
+    return new Date(Date.now() + this.theme.offset * 60000);
+  }
+
+  /** What tiles should show now: "d", "n", or "l" plus the minute for the live sky. */
+  private showKey() {
+    if (this.theme.time !== "live") return this.theme.time === "day" ? "d" : "n";
+    const minute = Math.floor(this.liveDate().getTime() / 60000);
+    if (this.liveKey !== `l${minute}`) {
+      this.liveKey = `l${minute}`;
+      this.sun = subsolarPoint(new Date(minute * 60000));
+    }
+    return this.liveKey;
+  }
+
+  /** How dark it is at a Mercator point for the current theme (0 day – 1 night). */
+  darkAt(x: number, y: number) {
+    if (this.theme.time === "day") return 0;
+    if (this.theme.time === "night") return 1;
+    return darkness(sunAltitude(this.sun, yToLat(y), xToLon(x)));
+  }
+
+  /** Render (or re-render) a tile's day and night pixels into the cache. */
+  private renderTileEntry(z: number, x: number, y: number, lod: number) {
+    const art = this.data.meta.art;
+    const key = this.tileKey(z, x, y);
+    let entry = this.tiles.get(key);
+    if (!entry) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = art;
+      entry = {
+        canvas,
+        day: new Uint32Array(art * art),
+        night: null,
+        lod: -1,
+        places: -1,
+        lit: false,
+        shown: "",
+        used: this.frameNo,
+      };
+      this.tiles.set(key, entry);
+    }
+    const wantNight = this.theme.time !== "day";
+    if (wantNight && !entry.night) entry.night = new Uint32Array(art * art);
+    let towns: Place[] = [];
+    if (z >= TOWN_ZOOM) {
+      // Places near enough for their built-up area to reach into this tile
+      const n = 2 ** z;
+      const m = 0.0012;
+      towns = this.places.visible(99, x / n - m, y / n - m, (x + 1) / n + m, (y + 1) / n + m);
+    }
+    renderTile(
+      this.data,
+      z,
+      x,
+      y,
+      lod,
+      { style: this.theme.style, places: towns },
+      entry.day,
+      wantNight ? entry.night : null
+    );
+    if (!wantNight) entry.night = null;
+    entry.lod = lod;
+    entry.places = this.places.version;
+    entry.lit = this.data.lights !== null;
+    entry.shown = "";
+    return entry;
+  }
+
+  /** Paint a tile's canvas for the current time: day, night, or the two split by the live terminator. */
+  private compose(entry: TileEntry, z: number, x: number, y: number, show: string) {
+    const ctx = entry.canvas.getContext("2d");
+    if (!ctx) return;
+    const art = this.data.meta.art;
+    if (!this.pixels) this.pixels = ctx.createImageData(art, art);
+    const out = new Uint32Array(this.pixels.data.buffer);
+    if (show === "d" || !entry.night) out.set(entry.day);
+    else if (show === "n") out.set(entry.night);
+    else {
+      const scale = art * 2 ** z;
+      const sun = this.sun;
+      const RAD = Math.PI / 180;
+      const sinD = Math.sin(sun.lat * RAD);
+      const cosD = Math.cos(sun.lat * RAD);
+      const cosH = new Float64Array(art);
+      for (let i = 0; i < art; i++) {
+        const lon = ((x * art + i + 0.5) / scale) * 360 - 180;
+        cosH[i] = Math.cos((lon - sun.lon) * RAD);
+      }
+      for (let j = 0; j < art; j++) {
+        const gy = y * art + j;
+        const lat = yToLat((gy + 0.5) / scale) * RAD;
+        const a = Math.sin(lat) * sinD;
+        const b = Math.cos(lat) * cosD;
+        for (let i = 0; i < art; i++) {
+          const alt = Math.asin(Math.max(-1, Math.min(1, a + b * cosH[i]))) / RAD;
+          const o = j * art + i;
+          // Twilight is a dithered band: more night pixels the lower the sun
+          out[o] = darkness(alt) > bayer(x * art + i, gy) + 1 / 32 ? entry.night[o] : entry.day[o];
+        }
+      }
+    }
+    ctx.putImageData(this.pixels, 0, 0);
+    entry.shown = show;
+  }
+
+  /** Draw every visible tile; true when some were left for the next frame. */
+  private drawTiles(ctx: CanvasRenderingContext2D) {
+    const v = this.view;
+    const dpr = this.dpr;
+    const st = STYLES[this.theme.style];
+    const show = this.showKey();
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = css(show === "n" ? night(st.depth[2]) : st.depth[2]);
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(v.zoom + 1e-6)));
+    const n = 2 ** tz;
+    const range = visibleTiles(v, this.tilePx, tz);
+    const want = this.data.readyLod(this.data.lodFor(tz));
+    const W = worldPx(v.zoom, this.tilePx);
+    const list: { x: number; y: number; d: number }[] = [];
+    for (let x = range.x0; x <= range.x1; x++)
+      for (let y = range.y0; y <= range.y1; y++)
+        list.push({ x, y, d: Math.hypot((x + 0.5) / n - v.cx, (y + 0.5) / n - v.cy) });
+    list.sort((a, b) => a.d - b.d);
+    const t0 = performance.now();
+    const wantNight = show !== "d";
+    let pending = false;
+    const place = (x: number, y: number) => {
+      const sx0 = Math.round(((x / n - v.cx) * W + v.width / 2) * dpr);
+      const sy0 = Math.round(((y / n - v.cy) * W + v.height / 2) * dpr);
+      const sx1 = Math.round((((x + 1) / n - v.cx) * W + v.width / 2) * dpr);
+      const sy1 = Math.round((((y + 1) / n - v.cy) * W + v.height / 2) * dpr);
+      return [sx0, sy0, sx1 - sx0, sy1 - sy0] as const;
+    };
+    const stale = (e: TileEntry) =>
+      e.lod !== want ||
+      (wantNight && !e.night) ||
+      (tz >= TOWN_ZOOM && e.places !== this.places.version) ||
+      (wantNight && !e.lit && this.data.lights !== null);
+    for (const { x, y } of list) {
+      let entry = this.tiles.get(this.tileKey(tz, x, y));
+      const busy = () => performance.now() - t0 >= FRAME_BUDGET;
+      if ((!entry || stale(entry)) && !busy()) entry = this.renderTileEntry(tz, x, y, want);
+      if (entry && entry.lod >= 0 && entry.shown !== show && !busy()) this.compose(entry, tz, x, y, show);
+      const [dx, dy, dw, dh] = place(x, y);
+      if (entry && entry.shown) {
+        entry.used = this.frameNo;
+        ctx.drawImage(entry.canvas, dx, dy, dw, dh);
+        if (stale(entry) || entry.shown !== show) pending = true;
+        continue;
+      }
+      pending = true;
+      // Stand-in: the nearest cached ancestor, cropped to this tile
+      for (let up = 1; up <= 5 && tz - up >= 0; up++) {
+        const k = 2 ** up;
+        const parent = this.tiles.get(this.tileKey(tz - up, Math.floor(x / k), Math.floor(y / k)));
+        if (!parent || !parent.shown) continue;
+        const art = this.data.meta.art;
+        const sub = art / k;
+        parent.used = this.frameNo;
+        ctx.drawImage(parent.canvas, (x % k) * sub, (y % k) * sub, sub, sub, dx, dy, dw, dh);
+        break;
+      }
+    }
+    if (this.tiles.size > TILE_CACHE) {
+      const old = [...this.tiles.entries()].sort((a, b) => a[1].used - b[1].used);
+      for (const [k] of old.slice(0, this.tiles.size - TILE_CACHE)) this.tiles.delete(k);
+    }
+    return pending;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Labels
+  // -------------------------------------------------------------------------------------------
+
+  /** Label colours at a point: dark text on white for the map style by day, light on dark otherwise. */
+  private labelTheme(x: number, y: number): LabelTheme {
+    return this.theme.style === "map" && this.darkAt(x, y) < 0.5 ? LABELS_LIGHT : LABELS_DARK;
+  }
+
+  private drawLabels(ctx: CanvasRenderingContext2D, tl: { x: number; y: number }, br: { x: number; y: number }) {
+    const v = this.view;
+    const L = LABEL_SCALE;
+    const dpr = this.dpr;
+    const snap = (css: number) => Math.round(css * dpr);
+    const collider = new Collider();
+    const draws: (() => void)[] = [];
+    const blit = (img: HTMLCanvasElement, x: number, y: number, w: number, h: number) =>
+      draws.push(() => ctx.drawImage(img, snap(x), snap(y), Math.round(w * L * dpr), Math.round(h * L * dpr)));
+    const onScreen = (b: Box) => b.x1 > 0 && b.y1 > 0 && b.x0 < v.width && b.y0 < v.height;
+
+    /** A marker with its label beside it; `force` places it whatever it overlaps (the searched place). */
+    const tryMarked = (
+      name: string,
+      x: number,
+      y: number,
+      markerKind: Parameters<typeof markerSprite>[0],
+      style: Parameters<typeof textSprite>[1],
+      force = false
+    ) => {
+      const s = worldToScreen(v, this.tilePx, x, y);
+      const marker = markerSprite(markerKind);
+      const text = textSprite(name, style);
+      if (!marker || !text) return;
+      const mw = (marker.w * L) / 2;
+      const mh = (marker.h * L) / 2;
+      // A pin stands on its point; other markers are centred on it
+      const cy = markerKind === "pin" ? s.y - mh : s.y;
+      const mbox: Box = { x0: s.x - mw, y0: cy - mh, x1: s.x + mw, y1: cy + mh };
+      if (!force && !collider.fits(mbox)) return;
+      const spots = labelSpots(s.x, cy, mw, mh, text.w * L, text.h * L, 0);
+      const spot = spots.find((b) => collider.fits(b)) ?? (force ? spots[0] : null);
+      if (!spot) return;
+      collider.add(mbox);
+      collider.add(spot);
+      blit(marker.canvas, mbox.x0, mbox.y0, marker.w, marker.h);
+      blit(text.canvas, spot.x0, spot.y0, text.w, text.h);
+    };
+
+    /** A label centred on its point, with no marker. */
+    const tryCentred = (name: string, x: number, y: number, style: Parameters<typeof textSprite>[1]) => {
+      const text = textSprite(name, style);
+      if (!text) return;
+      const s = worldToScreen(v, this.tilePx, x, y);
+      const w = text.w * L;
+      const h = text.h * L;
+      const box = { x0: s.x - w / 2, y0: s.y - h / 2, x1: s.x + w / 2, y1: s.y + h / 2 };
+      if (onScreen(box) && collider.tryAdd(box)) blit(text.canvas, box.x0, box.y0, text.w, text.h);
+    };
+
+    const named = new Set<string>();
+    const tryPlace = (p: Place) => {
+      named.add(p.name);
+      tryMarked(p.name, p.x, p.y, p.kind, placeStyle(p, this.labelTheme(p.x, p.y)));
+    };
+
+    const countries = (eu: boolean) => {
+      if (v.zoom >= 7.5) return;
+      const list = this.data.meta.countries
+        .filter((c) => c.label && c.eu === eu && (eu || v.zoom >= c.labelRank))
+        .sort((a, b) => a.labelRank - b.labelRank);
+      for (const c of list)
+        tryCentred(c.name, c.label![0], c.label![1], countryStyle(c.eu, this.labelTheme(c.label![0], c.label![1])));
+    };
+
+    const inBox = (x: number, y: number) => x >= tl.x && x <= br.x && y >= tl.y && y <= br.y;
+    /** Names of seas, rivers, regions… of one kind, shown between their zoom and `upTo`. */
+    const features = (kind: LabelKind, upTo = 99) => {
+      if (v.zoom > upTo) return;
+      for (const [name, x, y, k, minZoom] of this.data.labels) {
+        if (k !== kind || minZoom > v.zoom || !inBox(x, y)) continue;
+        // A port named after its town adds nothing beside the town's own label
+        if (k === LabelKind.Port && named.has(name)) continue;
+        const theme = this.labelTheme(x, y);
+        if (k === LabelKind.Airport || k === LabelKind.Port)
+          tryMarked(name, x, y, k === LabelKind.Airport ? "airport" : "port", featureStyle(k, theme));
+        else tryCentred(name, x, y, featureStyle(k, theme));
+      }
+    };
+
+    const visible = this.places.visible(v.zoom, tl.x, tl.y, br.x, br.y).sort(byPriority);
+    const hl = this.highlight;
+    const of = (kind: PlaceKind) => visible.filter((p) => p.kind === kind && p !== hl);
+
+    // Priority: the searched place, EU countries, capitals, seas, other countries, cities, regions,
+    // mountains, lakes, towns, airports, rivers, villages, ports
+    if (hl) tryMarked(hl.name, hl.x, hl.y, "pin", placeStyle(hl, this.labelTheme(hl.x, hl.y), true), true);
+    countries(true);
+    of(PlaceKind.Capital).forEach(tryPlace);
+    features(LabelKind.Sea);
+    countries(false);
+    of(PlaceKind.City).forEach(tryPlace);
+    features(LabelKind.Region, 9.5);
+    features(LabelKind.Mountains, 10);
+    features(LabelKind.Lake);
+    of(PlaceKind.Town).slice(0, 1500).forEach(tryPlace);
+    features(LabelKind.Airport);
+    features(LabelKind.River);
+    of(PlaceKind.Village).slice(0, 2500).forEach(tryPlace);
+    features(LabelKind.Port);
+
+    ctx.imageSmoothingEnabled = false;
+    for (const d of draws) d();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Input
+  // -------------------------------------------------------------------------------------------
+
+  attach() {
+    const el = this.canvas;
+    const on = <K extends keyof HTMLElementEventMap>(
+      type: K,
+      fn: (e: HTMLElementEventMap[K]) => void,
+      opts?: AddEventListenerOptions
+    ) => {
+      el.addEventListener(type, fn, opts);
+      this.detachers.push(() => el.removeEventListener(type, fn, opts));
+    };
+    const local = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+
+    on(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const p = local(e);
+        const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+        // Trackpad pinches arrive as ctrl+wheel with small deltas
+        const rate = e.ctrlKey ? 0.012 : 0.0022;
+        this.zoomBy(-e.deltaY * unit * rate, p.x, p.y);
+      },
+      { passive: false }
+    );
+
+    on("pointerdown", (e) => {
+      el.focus({ preventScroll: true });
+      el.setPointerCapture?.(e.pointerId);
+      this.stop();
+      this.pointers.set(e.pointerId, local(e));
+      this.moves = [];
+      this.pinch = this.pinchState();
+    });
+
+    on("pointermove", (e) => {
+      const prev = this.pointers.get(e.pointerId);
+      if (!prev) return;
+      const p = local(e);
+      this.pointers.set(e.pointerId, p);
+      if (this.pointers.size === 1) {
+        this.panBy(p.x - prev.x, p.y - prev.y);
+        this.moves.push({ x: p.x, y: p.y, t: performance.now() });
+        if (this.moves.length > 6) this.moves.shift();
+      } else if (this.pinch) {
+        const next = this.pinchState()!;
+        const zoom = this.view.zoom + Math.log2(next.d / Math.max(1, this.pinch.d));
+        this.view = zoomAround(this.view, this.tilePx, zoom, this.pinch.mx, this.pinch.my);
+        this.panBy(next.mx - this.pinch.mx, next.my - this.pinch.my);
+        this.pinch = next;
+      }
+    });
+
+    const end = (e: PointerEvent) => {
+      if (!this.pointers.delete(e.pointerId)) return;
+      if (this.pointers.size === 0 && this.moves.length >= 2) {
+        const a = this.moves[0];
+        const b = this.moves[this.moves.length - 1];
+        const dt = b.t - a.t;
+        if (dt > 0 && performance.now() - b.t < 60) {
+          this.velocity = { x: (b.x - a.x) / dt, y: (b.y - a.y) / dt };
+          this.requestFrame();
+        }
+      }
+      this.moves = [];
+      this.pinch = this.pinchState();
+    };
+    on("pointerup", end);
+    on("pointercancel", end);
+
+    on("dblclick", (e) => {
+      const p = local(e);
+      this.zoomBy(e.shiftKey ? -1 : 1, p.x, p.y);
+    });
+
+    on("keydown", (e) => {
+      const step = 120;
+      const keys: Record<string, () => void> = {
+        "+": () => this.zoomBy(1),
+        "=": () => this.zoomBy(1),
+        "-": () => this.zoomBy(-1),
+        _: () => this.zoomBy(-1),
+        ArrowLeft: () => this.nudge(step, 0),
+        ArrowRight: () => this.nudge(-step, 0),
+        ArrowUp: () => this.nudge(0, step),
+        ArrowDown: () => this.nudge(0, -step),
+        Home: () => this.home(),
+        "0": () => this.home(),
+      };
+      const fn = keys[e.key];
+      if (fn) {
+        e.preventDefault();
+        fn();
+      }
+    });
+  }
+
+  private pinchState() {
+    if (this.pointers.size < 2) return null;
+    const [a, b] = [...this.pointers.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+
+  /** Move the map by (dx, dy) CSS pixels. */
+  panBy(dx: number, dy: number) {
+    const w = worldPx(this.view.zoom, this.tilePx);
+    this.view = clampView(
+      { ...this.view, cx: this.view.cx - dx / w, cy: this.view.cy - dy / w },
+      this.data.meta.bounds,
+      this.minZoom,
+      MAX_ZOOM
+    );
+    this.onView(this.view);
+    this.requestFrame();
+  }
+
+  private nudge(dx: number, dy: number) {
+    this.fly = null;
+    this.velocity = { x: dx / 260, y: dy / 260 };
+    this.requestFrame();
+  }
+}

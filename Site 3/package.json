@@ -1,0 +1,46 @@
+{
+  "name": "pixel-eu-map",
+  "private": true,
+  "license": "UNLICENSED",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --open",
+    "build": "vite build",
+    "build:data": "node scripts/build-data.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"*.{ts,js}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"*.{ts,js}\""
+  },
+  "dependencies": {
+    "@fontsource-variable/pixelify-sans": "^5.3.1",
+    "@fontsource/silkscreen": "^5.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.9.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.5.5",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react-swc": "^3.5.0",
+    "eslint": "^9.9.0",
+    "eslint-plugin-react-hooks": "^5.1.0-rc.0",
+    "eslint-plugin-react-refresh": "^0.4.9",
+    "fflate": "^0.8.2",
+    "globals": "^15.9.0",
+    "jsdom": "^29.1.1",
+    "prettier": "3.3.3",
+    "sharp": "^0.34.1",
+    "typescript": "^5.5.3",
+    "typescript-eslint": "^8.73.0",
+    "vite": "^7.1.12",
+    "vitest": "^5.1.1"
+  }
+}

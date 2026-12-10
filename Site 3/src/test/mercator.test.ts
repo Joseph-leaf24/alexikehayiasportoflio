@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import {
+  clampView,
+  fitZoom,
+  latToY,
+  lonToX,
+  screenToWorld,
+  visibleTiles,
+  worldToScreen,
+  xToLon,
+  yToLat,
+  zoomAround,
+  type View,
+} from "../map/mercator";
+
+const view: View = { cx: 0.52, cy: 0.33, zoom: 6, width: 1000, height: 600 };
+
+describe("mercator", () => {
+  it("round-trips longitude and latitude", () => {
+    for (const lon of [-31, 0, 12.5, 45]) expect(xToLon(lonToX(lon))).toBeCloseTo(lon, 9);
+    for (const lat of [27, 50.85, 71]) expect(yToLat(latToY(lat))).toBeCloseTo(lat, 9);
+    expect(latToY(0)).toBeCloseTo(0.5, 12);
+    expect(latToY(60)).toBeLessThan(latToY(30));
+  });
+
+  it("maps screen and world points both ways", () => {
+    const w = screenToWorld(view, 384, 123, 456);
+    const s = worldToScreen(view, 384, w.x, w.y);
+    expect(s.x).toBeCloseTo(123, 6);
+    expect(s.y).toBeCloseTo(456, 6);
+    expect(screenToWorld(view, 384, 500, 300)).toEqual({ x: 0.52, y: 0.33 });
+  });
+
+  it("zooms around the anchor without moving it", () => {
+    const before = screenToWorld(view, 384, 200, 100);
+    const next = zoomAround(view, 384, 9.3, 200, 100);
+    const after = screenToWorld(next, 384, 200, 100);
+    expect(next.zoom).toBe(9.3);
+    expect(after.x).toBeCloseTo(before.x, 12);
+    expect(after.y).toBeCloseTo(before.y, 12);
+  });
+
+  it("clamps the centre and zoom", () => {
+    const b = { x0: 0.4, x1: 0.6, y0: 0.3, y1: 0.4 };
+    expect(clampView({ ...view, cx: 0.9, cy: 0.1, zoom: 30 }, b, 2, 14)).toMatchObject({ cx: 0.6, cy: 0.3, zoom: 14 });
+    expect(clampView({ ...view, zoom: 0 }, b, 2, 14).zoom).toBe(2);
+  });
+
+  it("fits a box and lists the tiles a view covers", () => {
+    const b = { x0: 0.4, x1: 0.6, y0: 0.3, y1: 0.35 };
+    const z = fitZoom(b, 1000, 600, 384);
+    expect(384 * 2 ** z * 0.2).toBeCloseTo(1000, 6);
+    const t = visibleTiles(view, 384, 6);
+    expect(t.x0).toBeLessThanOrEqual(Math.floor(0.52 * 64));
+    expect(t.x1).toBeGreaterThanOrEqual(Math.floor(0.52 * 64));
+    expect(t.x1 - t.x0 + 1).toBeLessThanOrEqual(Math.ceil(1000 / 384) + 1);
+  });
+});

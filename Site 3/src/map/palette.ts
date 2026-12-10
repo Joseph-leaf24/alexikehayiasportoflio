@@ -1,0 +1,288 @@
+/**
+ * The map's own pixel palettes. Colours are packed as 0xAABBGGRR for a little-endian Uint32 view
+ * of ImageData. Two styles share one renderer: "map" (clean and pale, for reading the map) and
+ * "terrain" (hypsometric tints and relief). Night is derived from either.
+ */
+
+export function rgba(hex: string, a = 255) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+}
+
+export function unpack(c: number): [number, number, number] {
+  return [c & 255, (c >> 8) & 255, (c >> 16) & 255];
+}
+
+const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+
+export function pack([r, g, b]: [number, number, number]) {
+  return ((255 << 24) | (byte(b) << 16) | (byte(g) << 8) | byte(r)) >>> 0;
+}
+
+export const css = (c: number) => {
+  const [r, g, b] = unpack(c);
+  return `rgb(${r},${g},${b})`;
+};
+
+/** Grey the colour down: land outside the EU. */
+export function mute(c: number, amount = 0.7) {
+  const [r, g, b] = unpack(c);
+  const l = r * 0.3 + g * 0.55 + b * 0.15;
+  const mix = (v: number, t: number) => Math.round(v + (t - v) * amount);
+  return pack([mix(r, l * 0.98), mix(g, l * 0.98), mix(b, l * 1.04)]);
+}
+
+export function darken(c: number, f: number) {
+  const [r, g, b] = unpack(c);
+  return pack([r * f, g * f, b * f]);
+}
+
+/** Blend colour `c` towards `to` by `t`. */
+export function mix(c: number, to: number, t: number) {
+  const a = unpack(c);
+  const b = unpack(to);
+  return pack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+}
+
+const nightCache = new Map<number, number>();
+/** The same colour after dark: most light gone, what is left shifted to blue. */
+export function night(c: number) {
+  let n = nightCache.get(c);
+  if (n === undefined) {
+    const [r, g, b] = unpack(c);
+    n = pack([r * 0.13 + 7, g * 0.16 + 10, b * 0.24 + 24]);
+    nightCache.set(c, n);
+  }
+  return n;
+}
+
+export type StyleName = "map" | "terrain";
+
+export interface Style {
+  /** Land per terrain class × [shadow, base, light]: EU, outside the EU, and one step darker of each. */
+  land: number[];
+  landMuted: number[];
+  landDark: number[];
+  landMutedDark: number[];
+  /** Sea: the pixel row next to land, then depth bands 0–200 m, 200–1000 m, … beyond 4000 m. */
+  shallow: number;
+  depth: number[];
+  glint: number;
+  lake: number;
+  lakeShore: number;
+  river: number;
+  riverMuted: number;
+  coast: number;
+  border: number;
+  /** Factor region lines darken the land by. */
+  regionDarken: number;
+  urban: number;
+  urbanDark: number;
+  roof: number;
+  roofLight: number;
+  wall: number;
+  door: number;
+  paved: number;
+  ice: number;
+  iceShade: number;
+  treeDark: number;
+  treeLight: number;
+  trunk: number;
+  /** Road fill and casing by class: motorway, trunk, primary, minor, ferry. */
+  road: number[];
+  casing: number[];
+  rail: [number, number];
+  edge: number;
+  edgeDot: number;
+  /** Texture speckles on open land (terrain style only). */
+  speckle: boolean;
+  fields: { fill: number[][]; furrow: number[][] };
+  fieldsMuted: { fill: number[][]; furrow: number[][] };
+}
+
+const ramp = (hex: string[][]) => hex.flat().map((h) => rgba(h));
+
+const fieldSet = (land: number[], tints: string[], amount: number) => {
+  const fill = tints.map((t) => land.map((c) => mix(c, rgba(t), amount)));
+  return { fill, furrow: fill.map((set) => set.map((c) => darken(c, 0.93))) };
+};
+
+type BaseStyle = Omit<Style, "land" | "landMuted" | "landDark" | "landMutedDark" | "fields" | "fieldsMuted">;
+
+function makeStyle(landHex: string[][], rest: BaseStyle, fieldTints: string[], fieldAmount: number, muteBy: number) {
+  const land = ramp(landHex);
+  const landMuted = land.map((c) => mute(c, muteBy));
+  const style: Style = {
+    ...rest,
+    land,
+    landMuted,
+    landDark: land.map((c) => darken(c, 0.86)),
+    landMutedDark: landMuted.map((c) => darken(c, 0.88)),
+    fields: fieldSet(land, fieldTints, fieldAmount),
+    fieldsMuted: fieldSet(landMuted, fieldTints, fieldAmount),
+  };
+  return style;
+}
+
+/** Clean and pale, like a road atlas: the land stays quiet so roads, water and names read first. */
+const MAP = makeStyle(
+  [
+    ["#cfe3b8", "#d9eac4", "#e2f0cf"], // lowland
+    ["#d3e1b6", "#dde8c2", "#e6eecd"], // low hills
+    ["#dadfb7", "#e3e6c3", "#ebecce"], // uplands
+    ["#ddd9b8", "#e6e2c4", "#eeebcf"], // hills
+    ["#d3c6aa", "#dfd4bc", "#e9e0cb"], // mountains
+    ["#c6b69f", "#d4c6b2", "#e1d6c5"], // high mountains
+    ["#e2e8f0", "#f1f4f9", "#ffffff"], // snow and bare peaks
+  ],
+  {
+    shallow: rgba("#b4dbf7"),
+    depth: ["#a3d1f3", "#94c7ee", "#86bde8", "#7ab3e2", "#6faadc", "#65a1d6"].map((h) => rgba(h)),
+    glint: rgba("#c6e4fb"),
+    lake: rgba("#9fcff2"),
+    lakeShore: rgba("#8cc2ea"),
+    river: rgba("#8cc2ea"),
+    riverMuted: rgba("#a9c4da"),
+    coast: rgba("#7aa6cc"),
+    border: rgba("#9b7cb2"),
+    regionDarken: 0.88,
+    urban: rgba("#e9e3dc"),
+    urbanDark: rgba("#f7f4ef"),
+    roof: rgba("#d9a28e"),
+    roofLight: rgba("#e8bdab"),
+    wall: rgba("#f8f3ea"),
+    door: rgba("#a57e69"),
+    paved: rgba("#f2eee8"),
+    ice: rgba("#f5f8fc"),
+    iceShade: rgba("#dfe7f1"),
+    treeDark: rgba("#9cc884"),
+    treeLight: rgba("#b3d79a"),
+    trunk: rgba("#b59d7f"),
+    road: ["#f3a33a", "#f7c65a", "#fde28d", "#ffffff", "#e8f4ff"].map((h) => rgba(h)),
+    casing: ["#c4782a", "#c99a3c", "#c7ae6a", "#c9c1b6", "#6f9fca"].map((h) => rgba(h)),
+    rail: [rgba("#8c8a98"), rgba("#f7f7f7")],
+    edge: rgba("#d8d4cc"),
+    edgeDot: rgba("#cbc6bd"),
+    speckle: false,
+  },
+  ["#f1e3a2", "#e3cfb2", "#c9e6aa"],
+  0.45,
+  0.75
+);
+
+/** Hypsometric tints with relief, trees and texture. */
+const TERRAIN = makeStyle(
+  [
+    ["#3f8c3d", "#52a346", "#68b955"], // lowland
+    ["#57913f", "#6da84b", "#86bd5b"], // low hills
+    ["#7c9644", "#93ab53", "#abc069"], // uplands
+    ["#8d8547", "#a59b58", "#bfb571"], // hills
+    ["#7d6248", "#977c5b", "#b39874"], // mountains
+    ["#5f4b40", "#796255", "#988272"], // high mountains
+    ["#b9c2d4", "#dde3ee", "#f8fbff"], // snow and bare peaks
+  ],
+  {
+    shallow: rgba("#3f80c4"),
+    depth: ["#3470b4", "#2c62a6", "#265698", "#214c8b", "#1d437f", "#193b73"].map((h) => rgba(h)),
+    glint: rgba("#6fa6e0"),
+    lake: rgba("#3a7cc6"),
+    lakeShore: rgba("#5594d6"),
+    river: rgba("#3f86d3"),
+    riverMuted: rgba("#6b8bb0"),
+    coast: rgba("#1d2a24"),
+    border: rgba("#2b1d3a"),
+    regionDarken: 0.78,
+    urban: rgba("#b7a79b"),
+    urbanDark: rgba("#8f7f77"),
+    roof: rgba("#c4553f"),
+    roofLight: rgba("#e57b55"),
+    wall: rgba("#efe2c4"),
+    door: rgba("#4a3122"),
+    paved: rgba("#a59c92"),
+    ice: rgba("#e9eef7"),
+    iceShade: rgba("#c5d0e2"),
+    treeDark: rgba("#2c6a2f"),
+    treeLight: rgba("#3f8a3a"),
+    trunk: rgba("#5a3d26"),
+    road: ["#f0a030", "#f2c050", "#f3dc94", "#e8dcc4", "#d8ecff"].map((h) => rgba(h)),
+    casing: ["#6e3f17", "#71501c", "#6d5c3a", "#5d5248", "#1d3f7a"].map((h) => rgba(h)),
+    rail: [rgba("#2e2833"), rgba("#d8d0c0")],
+    edge: rgba("#14121f"),
+    edgeDot: rgba("#1d2135"),
+    speckle: true,
+  },
+  ["#dcc35c", "#8f6a45", "#a6dc72"],
+  0.5,
+  0.7
+);
+
+export const STYLES: Record<StyleName, Style> = { map: MAP, terrain: TERRAIN };
+export const TERRAIN_CLASSES = 7;
+
+/** Night lights, dim to bright, and lit roads. */
+export const LIGHTS = {
+  dim: rgba("#c97a2c"),
+  mid: rgba("#f2b44a"),
+  bright: rgba("#ffe58a"),
+  core: rgba("#fff8d6"),
+  glow: rgba("#2c2230"),
+  window: rgba("#ffd36a"),
+  lamp: rgba("#f0a84a"),
+  motorway: rgba("#c9802f"),
+  trunk: rgba("#9a6a32"),
+  primary: rgba("#5a4632"),
+  moon: rgba("#33497a"),
+};
+
+/** CSS colours for markers and labels drawn over the map. */
+export const INK = "#0d0b14";
+
+export interface LabelTheme {
+  halo: string;
+  capital: string;
+  city: string;
+  town: string;
+  village: string;
+  country: string;
+  countryMuted: string;
+  highlight: string;
+  water: string;
+  mountains: string;
+  region: string;
+  poi: string;
+}
+
+/** Light text on a dark halo: terrain style and anything at night. */
+export const LABELS_DARK: LabelTheme = {
+  halo: INK,
+  capital: "#ffcc33",
+  city: "#fff6dc",
+  town: "#f4ecd8",
+  village: "#e3dccb",
+  country: "#ffe27a",
+  countryMuted: "#c9c3d6",
+  highlight: "#ff7a2a",
+  water: "#a9d6ff",
+  mountains: "#e6cfa2",
+  region: "#cbbfe0",
+  poi: "#d9e4f0",
+};
+
+/** Dark text on a white halo: the map style by day. */
+export const LABELS_LIGHT: LabelTheme = {
+  halo: "#ffffff",
+  capital: "#1a1426",
+  city: "#2a2533",
+  town: "#3c3644",
+  village: "#55505c",
+  country: "#5a3f86",
+  countryMuted: "#8d8597",
+  highlight: "#d4471b",
+  water: "#3a72a8",
+  mountains: "#7a5c3a",
+  region: "#8a7a9e",
+  poi: "#4b5a6e",
+};
