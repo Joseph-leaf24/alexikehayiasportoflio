@@ -5,11 +5,11 @@ import type { Result } from "./search";
 
 export const DATA_BASE = `${import.meta.env.BASE_URL}data/`;
 
-/** Read "#zoom/lat/lon" from the address bar. */
+/** Read "#zoom/lat/lon" from the address bar (older links may carry a bearing and pitch after it). */
 export function parseHash(hash: string) {
-  const m = /^#(-?[\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)$/.exec(hash);
+  const m = /^#(-?[\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)(?:\/-?[\d.]+\/-?[\d.]+)?$/.exec(hash);
   if (!m) return null;
-  const [zoom, lat, lon] = m.slice(1).map(Number);
+  const [zoom, lat, lon] = m.slice(1, 4).map(Number);
   return Number.isFinite(zoom + lat + lon) ? { zoom, lat, lon } : null;
 }
 

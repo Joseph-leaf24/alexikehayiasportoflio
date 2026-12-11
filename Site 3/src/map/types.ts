@@ -19,6 +19,8 @@ export interface Meta {
   lods: number[];
   /** Pannable area in Web Mercator units. */
   bounds: { x0: number; x1: number; y0: number; y1: number };
+  /** The box the map opens on (all of bounds when absent). */
+  home?: { x0: number; x1: number; y0: number; y1: number };
   terrain: { west: number; north: number; res: number; w: number; h: number };
   countries: Country[];
   /** Place-tile keys ("x-y") per tile zoom. */

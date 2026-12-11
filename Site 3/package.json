@@ -14,11 +14,15 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"*.{ts,js}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"*.{ts,js}\""
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"*.{ts,js}\"",
+    "build:elevation": "node scripts/build-elevation.mjs",
+    "build:colour": "node scripts/build-colour.mjs"
   },
   "dependencies": {
     "@fontsource-variable/pixelify-sans": "^5.3.1",
     "@fontsource/silkscreen": "^5.3.1",
+    "@mapbox/vector-tile": "^3.0.0",
+    "pbf": "^5.2.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

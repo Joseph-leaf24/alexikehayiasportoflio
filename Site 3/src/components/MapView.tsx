@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MAX_ZOOM, MapController, type Theme, type TimeMode } from "../map/controller";
+import type { Elevation } from "../map/dem";
+import type { ColourStore } from "../map/colour";
+import { Life } from "../map/life";
+import type { OsmStore } from "../map/osm";
 import { latToY, lonToX, xToLon, yToLat, type View } from "../map/mercator";
 import { Search, placeZoom, type Result } from "../map/search";
 import type { MapData, PlaceStore } from "../map/store";
@@ -7,15 +11,36 @@ import { DATA_BASE, countryBox, formatHash, parseHash, scaleBar } from "../map/u
 import SearchBox from "./SearchBox";
 
 const THEME_KEY = "pixel-eu-theme";
+const LIFE_KEY = "pixel-eu-life";
+const SKY_KEY = "pixel-eu-sky";
 
+/** Whether the clouds, birds and northern lights show (on unless turned off). */
+function loadSky() {
+  try {
+    return localStorage.getItem(SKY_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** Whether trains, ships and planes move: on unless turned off, or unless motion is unwelcome. */
+function loadLife() {
+  try {
+    const saved = localStorage.getItem(LIFE_KEY);
+    if (saved !== null) return saved === "1";
+  } catch {
+    // Private mode: fall through to the system setting
+  }
+  return !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
 /** The saved style and time of day, or the defaults (map style by day). */
 function loadTheme(): Theme {
-  const fallback: Theme = { style: "map", time: "day", offset: 0 };
+  const fallback: Theme = { style: "terrain", time: "day", offset: 0 };
   try {
     const t = JSON.parse(localStorage.getItem(THEME_KEY) ?? "null") as Partial<Theme> | null;
     if (!t) return fallback;
     return {
-      style: t.style === "terrain" ? "terrain" : "map",
+      style: t.style === "map" ? "map" : "terrain",
       time: t.time === "night" || t.time === "live" ? t.time : "day",
       offset: 0,
     };
@@ -42,10 +67,17 @@ const TIMES: { mode: TimeMode; label: string; icon: string }[] = [
 interface Props {
   data: MapData;
   places: PlaceStore;
+  elevation: Elevation;
+  colour: ColourStore;
+  osm: OsmStore;
 }
 
-export default function MapView({ data, places }: Props) {
+export default function MapView({ data, places, elevation, colour, osm }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const lifeRef = useRef<HTMLCanvasElement>(null);
+  const life = useRef<Life | null>(null);
+  const [alive, setAlive] = useState(loadLife);
+  const [sky, setSky] = useState(loadSky);
   const [ctrl, setCtrl] = useState<MapController | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [theme, setThemeState] = useState<Theme>(loadTheme);
@@ -55,10 +87,17 @@ export default function MapView({ data, places }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const c = new MapController(canvas, data, places);
+    const ctl = c;
+    ctl.osm = osm;
+    ctl.colour = colour;
+    ctl.elevation = elevation;
+    elevation.onChange = () => ctl.requestFrame();
+    osm.onChange = () => ctl.requestFrame();
+    colour.onChange = () => ctl.requestFrame();
     c.setTheme(loadTheme());
     c.attach();
     let pending = 0;
-    c.onView = () => {
+    const publish = () => {
       if (pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
@@ -66,6 +105,7 @@ export default function MapView({ data, places }: Props) {
         history.replaceState(null, "", formatHash(c.view));
       });
     };
+    c.onView = publish;
     const fit = () => {
       const r = canvas.getBoundingClientRect();
       c.resize(Math.max(1, r.width), Math.max(1, r.height), window.devicePixelRatio || 1);
@@ -73,19 +113,47 @@ export default function MapView({ data, places }: Props) {
     };
     fit();
     const start = parseHash(location.hash);
-    if (start) {
-      c.setView({ cx: lonToX(start.lon), cy: latToY(start.lat), zoom: start.zoom });
-      setView(c.view);
-    }
+    if (start) c.setView({ cx: lonToX(start.lon), cy: latToY(start.lat), zoom: start.zoom });
+    setView(c.view);
+    const l = new Life(lifeRef.current!, c);
+    life.current = l;
+    l.skyOn = loadSky();
+    l.setEnabled(loadLife());
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
     setCtrl(c);
+    // Handy when debugging in the console
+    if (import.meta.env.DEV) Object.assign(window, { map: c, life: l });
     return () => {
       ro.disconnect();
       cancelAnimationFrame(pending);
+      l.stop();
+      life.current = null;
       c.destroy();
     };
-  }, [data, places]);
+  }, [data, places, elevation, colour, osm]);
+
+  const toggleLife = () => {
+    const on = !alive;
+    setAlive(on);
+    life.current?.setEnabled(on);
+    try {
+      localStorage.setItem(LIFE_KEY, on ? "1" : "0");
+    } catch {
+      // Private mode: not remembered
+    }
+  };
+
+  const toggleSky = () => {
+    const on = !sky;
+    setSky(on);
+    if (life.current) life.current.skyOn = on;
+    try {
+      localStorage.setItem(SKY_KEY, on ? "1" : "0");
+    } catch {
+      // Private mode: not remembered
+    }
+  };
 
   const setTheme = (next: Partial<Theme>) => {
     const t = { ...theme, ...next };
@@ -130,13 +198,14 @@ export default function MapView({ data, places }: Props) {
         ref={canvasRef}
         className="map-canvas"
         tabIndex={0}
-        aria-label="Pixel map of the European Union. Drag to pan, scroll or pinch to zoom, arrow keys and plus or minus also work."
+        aria-label="Pixel map of Europe. Drag to pan, scroll or pinch to zoom, arrow keys and plus or minus also work."
         role="application"
       />
+      <canvas ref={lifeRef} className="map-life" aria-hidden="true" />
 
       <header className="panel title">
-        <h1>Pixel EU</h1>
-        <p>All 27 member states, down to the village.</p>
+        {/* The heading stays for screen readers; on screen the search box stands alone */}
+        <h1 className="sr-only">Pixel Europe</h1>
         <SearchBox search={search} onPick={onPick} />
       </header>
 
@@ -157,8 +226,16 @@ export default function MapView({ data, places }: Props) {
         >
           −
         </button>
-        <button type="button" onClick={() => ctrl?.home()} aria-label="Show the whole EU" className="home">
-          EU
+        <button
+          type="button"
+          onClick={() => ctrl?.home()}
+          aria-label="Show all of Europe"
+          title="All of Europe (Home)"
+          className="home"
+        >
+          <svg viewBox="0 0 7 7" width="14" height="14" aria-hidden="true" shapeRendering="crispEdges">
+            <path d="M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM1 4h5v3H4V5H3v2H1z" fill="currentColor" />
+          </svg>
         </button>
       </nav>
 
@@ -192,6 +269,26 @@ export default function MapView({ data, places }: Props) {
               {t.label}
             </button>
           ))}
+        </div>
+        <div className="seg" role="group" aria-label="Moving traffic">
+          <button type="button" aria-pressed={alive} onClick={toggleLife} title="Trains, ships, planes and traffic">
+            <svg viewBox="0 0 7 7" width="14" height="14" aria-hidden="true" shapeRendering="crispEdges">
+              <path d="M3 0h1v2h3v1H4v2h1v1H2V5h1V3H0V2h3z" fill="currentColor" />
+            </svg>
+            {alive ? "Life on" : "Life off"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={sky && alive}
+            disabled={!alive}
+            onClick={toggleSky}
+            title="Clouds, birds, glinting water, smoke and the northern lights"
+          >
+            <svg viewBox="0 0 7 7" width="14" height="14" aria-hidden="true" shapeRendering="crispEdges">
+              <path d="M2 1h2v1h1v1h1v2H0V3h1V2h1z" fill="currentColor" />
+            </svg>
+            {sky ? "Sky on" : "Sky off"}
+          </button>
         </div>
         {theme.time === "live" && (
           <label className="time">
@@ -234,7 +331,23 @@ export default function MapView({ data, places }: Props) {
         <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
           CC BY 4.0
         </a>
-        ) · Pixel art drawn in your browser
+        ) · Relief:{" "}
+        <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer">
+          Terrain Tiles
+        </a>{" "}
+        (SRTM, EU-DEM, GMTED, ETOPO1) · Colour: NASA Blue Marble · Streets &amp; buildings:{" "}
+        <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">
+          OpenFreeMap
+        </a>{" "}
+        ©{" "}
+        <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">
+          OpenMapTiles
+        </a>{" "}
+        ©{" "}
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+          OpenStreetMap
+        </a>{" "}
+        contributors · Pixel art drawn in your browser
       </footer>
     </div>
   );

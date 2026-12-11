@@ -2,7 +2,11 @@
  * Builds the compact map data the site loads, from open data:
  *   - Natural Earth 1:10m vectors (public domain): countries, lakes, rivers, region lines, urban areas, glaciers
  *   - Natural Earth 1:50m hypsometric raster (public domain): land tint and relief
- *   - GeoNames cities500 (CC BY 4.0): every settlement of 500+ people in the EU
+ *   - GeoNames cities500 (CC BY 4.0): every settlement of 500+ people in Europe
+ *
+ * The map is the continent of Europe, with Turkey, Russia (west of the Urals), the Caucasus and
+ * Cyprus, and North Africa. Land of Asia inside the box (the Middle East) is left as sea,
+ * and everything drawn on it (rivers, roads, places, labels) is left out.
  *
  * Downloads are cached in .cache/ (git-ignored). Output goes to public/data/:
  *   meta.json            countries, bounds, level-of-detail table, place-tile index, search-shard list
@@ -51,8 +55,10 @@ const SOURCES = {
 };
 
 /** Geometry is clipped to this box (degrees); the view may pan over a slightly smaller one. */
-const CLIP = { west: -35, east: 50, south: 25, north: 73 };
-const VIEW = { west: -32, east: 46, south: 26.5, north: 72 };
+const CLIP = { west: -33, east: 66, south: 25, north: 81 };
+const VIEW = { west: -31.5, east: 64, south: 26.5, north: 80 };
+/** What the map opens on: Europe from Portugal to the Urals, the North African coast to the North Cape. */
+const HOME = { west: -11, east: 52, south: 31, north: 71.5 };
 
 /** Art pixels per tile edge; the client draws one tile per 2^z of the world at zoom z. */
 const ART = 128;
@@ -74,9 +80,13 @@ const EU = new Set(
     " "
   )
 );
-const EU_ISO2 = new Set(
-  "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE AX".split(" ")
-);
+/** Countries that reach into Asia but belong on this map (Natural Earth files them under Asia). */
+const TRANSCONTINENTAL = new Set(["TUR", "CYP", "CYN", "CNM", "ESB", "WSB", "GEO", "ARM", "AZE", "KAZ"]);
+const included = (p) => p.CONTINENT === "Europe" || p.CONTINENT === "Africa" || TRANSCONTINENTAL.has(p.ADM0_A3);
+/** Label points for countries whose own lies outside the box (Russia's is in Siberia). */
+const LABEL_AT = { RUS: [44, 58], KAZ: [55, 48.5], EGY: [30.5, 28.6] };
+/** GeoNames codes of places that Natural Earth counts in a bigger country. */
+const EXTRA_ISO2 = ["AX", "SJ", "FO", "GG", "JE", "IM", "GI", "XK"];
 /** Natural Earth splits these off; on this map they belong to the member state. */
 const MERGE = { ALD: "FIN", CYN: "CYP", CNM: "CYP" };
 /** Mostly outside the map; a sliver of it would only show as a cut-off edge. */
@@ -306,7 +316,9 @@ const touchesClip = (f) => {
 // Build
 // ---------------------------------------------------------------------------------------------
 
-fs.rmSync(OUT, { recursive: true, force: true });
+// Only this script's own folders are cleared: elevation and colour come from their own scripts
+fs.rmSync(path.join(OUT, "places"), { recursive: true, force: true });
+fs.rmSync(path.join(OUT, "search"), { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, "places"), { recursive: true });
 fs.mkdirSync(path.join(OUT, "search"), { recursive: true });
 
@@ -315,7 +327,7 @@ const countries = [];
 const countryIndex = new Map();
 const countryItems = [];
 for (const f of await geojson("countries")) {
-  if (!f.geometry || !touchesClip(f) || DROP.has(f.properties.ADM0_A3)) continue;
+  if (!f.geometry || !touchesClip(f) || DROP.has(f.properties.ADM0_A3) || !included(f.properties)) continue;
   const p = f.properties;
   const a3 = MERGE[p.ADM0_A3] ?? p.ADM0_A3;
   if (!countryIndex.has(a3)) {
@@ -337,13 +349,76 @@ if (missing.length) throw new Error("EU countries missing from Natural Earth: " 
 for (const c of countries) {
   const inView = (l) =>
     l && l[0] > mercX(CLIP.west) && l[0] < mercX(CLIP.east) && l[1] > mercY(CLIP.north) && l[1] < mercY(CLIP.south);
+  if (LABEL_AT[c.a3]) c.label = [round7(mercX(LABEL_AT[c.a3][0])), round7(mercY(LABEL_AT[c.a3][1]))];
   if (!inView(c.label)) c.label = null;
 }
 writeLayerLods("countries", countryItems);
+const ISO2 = new Set([...countries.map((c) => c.iso2).filter((c) => c && c !== "-99"), ...EXTRA_ISO2]);
+
+// Land mask: which cells of a 20-per-degree grid lie in the countries on the map ---------------
+const MASK_RES = 20;
+const mw = (CLIP.east - CLIP.west) * MASK_RES;
+const mh = (CLIP.north - CLIP.south) * MASK_RES;
+const mask = new Uint8Array(mw * mh);
+for (const f of await geojson("countries")) {
+  if (!f.geometry || !touchesClip(f) || !included(f.properties)) continue;
+  const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+  for (const poly of polys) {
+    // Even-odd scanlines over every ring of the polygon (holes included)
+    const rings = poly.map((r) => r.map(([lon, lat]) => [(lon - CLIP.west) * MASK_RES, (CLIP.north - lat) * MASK_RES]));
+    let r0 = Infinity;
+    let r1 = -Infinity;
+    for (const r of rings) for (const [, y] of r) (r0 = Math.min(r0, y)), (r1 = Math.max(r1, y));
+    for (let row = Math.max(0, Math.floor(r0)); row <= Math.min(mh - 1, Math.ceil(r1)); row++) {
+      const y = row + 0.5;
+      const xs = [];
+      for (const r of rings)
+        for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+          const [xi, yi] = r[i];
+          const [xj, yj] = r[j];
+          if (yi > y !== yj > y) xs.push(xi + ((y - yi) * (xj - xi)) / (yj - yi));
+        }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2)
+        for (let col = Math.max(0, Math.round(xs[k])); col < Math.min(mw, Math.round(xs[k + 1])); col++)
+          mask[row * mw + col] = 1;
+    }
+  }
+}
+/** Whether a point is on the map's land, or within `near` cells (1/20°) of it. */
+function onLand(lon, lat, near = 1) {
+  const c = Math.floor((lon - CLIP.west) * MASK_RES);
+  const r = Math.floor((CLIP.north - lat) * MASK_RES);
+  for (let dr = -near; dr <= near; dr++)
+    for (let dc = -near; dc <= near; dc++) {
+      const cc = c + dc;
+      const rr = r + dr;
+      if (cc >= 0 && rr >= 0 && cc < mw && rr < mh && mask[rr * mw + cc]) return true;
+    }
+  return false;
+}
+/** Whether a feature has any vertex on (or right beside) the map's land. */
+const onMapLand = (f) => {
+  let hit = false;
+  const visit = (c) => {
+    if (hit) return;
+    if (typeof c[0] === "number") hit = onLand(c[0], c[1], 2);
+    else c.forEach(visit);
+  };
+  visit(f.geometry.coordinates);
+  return hit;
+};
+const pointOnLand = (f) => f.geometry && onLand(f.geometry.coordinates[0], f.geometry.coordinates[1], 2);
+console.log(
+  "land mask ",
+  `${mw}x${mh}`,
+  mask.reduce((a, b) => a + b, 0),
+  "cells"
+);
 
 // Water -------------------------------------------------------------------------------------
 const lakeItems = [...(await geojson("lakes")), ...(await geojson("lakesEurope"))]
-  .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla !== "Reservoir_dummy")
+  .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla !== "Reservoir_dummy" && onMapLand(f))
   .map((f) => {
     const mz = f.properties.min_zoom ?? 5;
     return {
@@ -355,7 +430,7 @@ const lakeItems = [...(await geojson("lakes")), ...(await geojson("lakesEurope")
 writeLayerLods("lakes", lakeItems);
 
 const riverItems = [...(await geojson("rivers")), ...(await geojson("riversEurope"))]
-  .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla !== "Lake Centerline")
+  .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla !== "Lake Centerline" && onMapLand(f))
   .map((f) => {
     const p = f.properties;
     const mz = p.min_zoom ?? 6;
@@ -368,22 +443,23 @@ const riverItems = [...(await geojson("rivers")), ...(await geojson("riversEurop
   });
 writeLayerLods("rivers", riverItems);
 
-// Region (admin-1) lines inside EU members -------------------------------------------------------
+// Region (admin-1) lines inside the countries on the map ---------------------------------------------
+const onMap = new Set(countries.map((c) => c.a3));
 const regionItems = (await geojson("regions"))
-  .filter((f) => f.geometry && EU.has(f.properties.ADM0_A3) && touchesClip(f))
+  .filter((f) => f.geometry && onMap.has(MERGE[f.properties.ADM0_A3] ?? f.properties.ADM0_A3) && touchesClip(f))
   .map((f) => ({ attr: Math.round((f.properties.MIN_ZOOM ?? 6) * 10), lods: lineLods(f.geometry), show: () => true }));
 writeLayerLods("regions", regionItems, (lod) => lod.minZoom >= 5);
 
 // Urban areas and glaciers ------------------------------------------------------------------
 const urbanItems = (await geojson("urban"))
-  .filter((f) => f.geometry && touchesClip(f))
+  .filter((f) => f.geometry && touchesClip(f) && onMapLand(f))
   .map((f) => ({ attr: 0, lods: polygonLods(f.geometry), show: () => true }));
 writeLayerLods("urban", urbanItems, (lod) => lod.minZoom >= 7);
 
 // Greenland's ice (everything west of Iceland) goes with Greenland
 const maxLon = (c) => (typeof c[0] === "number" ? c[0] : Math.max(...c.map(maxLon)));
 const glacierItems = (await geojson("glaciers"))
-  .filter((f) => f.geometry && touchesClip(f) && maxLon(f.geometry.coordinates) > -25)
+  .filter((f) => f.geometry && touchesClip(f) && maxLon(f.geometry.coordinates) > -25 && onMapLand(f))
   .map((f) => ({ attr: 0, lods: polygonLods(f.geometry), show: () => true }));
 writeLayerLods("glaciers", glacierItems);
 
@@ -403,6 +479,11 @@ for (const [key, level] of DEPTHS)
   for (const f of await geojson(key))
     if (f.geometry && touchesClip(f))
       depthItems.push({ attr: level, lods: polygonLods(f.geometry, 7), show: () => true });
+// Land of other continents is open sea on this map (attr 6: drawn as deep water, and nothing that
+// OpenStreetMap has there is drawn on it). Simplified like the countries, so the borders meet.
+for (const f of await geojson("countries"))
+  if (f.geometry && touchesClip(f) && !included(f.properties))
+    depthItems.push({ attr: 6, lods: polygonLods(f.geometry), show: () => true });
 writeLayerLods("depth", depthItems);
 
 // Roads, railways, ferries ------------------------------------------------------------------
@@ -414,7 +495,7 @@ const roadClass = (p) => {
   return 3;
 };
 const roadItems = (await geojson("roads"))
-  .filter((f) => f.geometry && touchesClip(f) && f.properties.type !== "Track")
+  .filter((f) => f.geometry && touchesClip(f) && f.properties.type !== "Track" && onMapLand(f))
   .map((f) => {
     const cls = roadClass(f.properties);
     // Natural Earth's min_zoom is for 256 px tiles; ours are wider, and motorways should show early
@@ -425,7 +506,7 @@ const roadItems = (await geojson("roads"))
 writeLayerLods("roads", roadItems);
 
 const railItems = (await geojson("rails"))
-  .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla === "Railroad")
+  .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla === "Railroad" && onMapLand(f))
   .map((f) => {
     const cat = f.properties.category ?? 3;
     const mz = cat <= 1 ? 5.5 : cat === 2 ? 7 : 8;
@@ -480,19 +561,22 @@ for (const f of await geojson("geoRegions")) {
   const p = f.properties;
   if (!f.geometry || !touchesClip(f) || !/Range|Plateau|Plain|Peninsula|Island group|Geoarea/.test(p.FEATURECLA ?? ""))
     continue;
-  if (p.REGION !== "Europe") continue;
-  addLabel(p.NAME, interiorPoint(f.geometry), 1, Math.max(4, (p.MIN_LABEL ?? 6) - 0.5));
+  const at = interiorPoint(f.geometry);
+  if (!at) continue;
+  const [lon, lat] = [at[0] * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * at[1]))) * 180) / Math.PI];
+  if (p.REGION !== "Europe" && !onLand(lon, lat, 0)) continue;
+  addLabel(p.NAME, at, 1, Math.max(4, (p.MIN_LABEL ?? 6) - 0.5));
 }
 for (const f of [...(await geojson("lakes")), ...(await geojson("lakesEurope"))]) {
   const p = f.properties;
-  if (!f.geometry || !touchesClip(f) || !p.name) continue;
+  if (!f.geometry || !touchesClip(f) || !p.name || !onMapLand(f)) continue;
   addLabel(p.name, interiorPoint(f.geometry), 2, Math.max(5, (p.min_label ?? 8) - 0.5));
 }
 // Rivers: one label at the middle of each long run, more along the longest rivers
 const riverSeen = new Map();
 for (const f of [...(await geojson("rivers")), ...(await geojson("riversEurope"))]) {
   const p = f.properties;
-  if (!f.geometry || !touchesClip(f) || !p.name || p.featurecla === "Lake Centerline") continue;
+  if (!f.geometry || !touchesClip(f) || !p.name || p.featurecla === "Lake Centerline" || !onMapLand(f)) continue;
   const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.coordinates;
   for (const run of lines.flatMap(clipLine).map(project)) {
     let len = 0;
@@ -516,7 +600,7 @@ for (const f of [...(await geojson("rivers")), ...(await geojson("riversEurope")
 }
 for (const f of await geojson("regionPoints")) {
   const p = f.properties;
-  if (!EU_ISO2.has(p.iso_a2) || !p.name) continue;
+  if (!ISO2.has(p.iso_a2) || !p.name || !pointOnLand(f)) continue;
   const [lon, lat] = f.geometry.coordinates;
   addLabel(
     p.name,
@@ -527,14 +611,14 @@ for (const f of await geojson("regionPoints")) {
 }
 for (const f of await geojson("airports")) {
   const p = f.properties;
-  if (!f.geometry || !touchesClip(f) || !p.name) continue;
+  if (!f.geometry || !touchesClip(f) || !p.name || !pointOnLand(f)) continue;
   const [lon, lat] = f.geometry.coordinates;
   const mz = p.type?.includes("major") ? 7 : p.type?.includes("mid") ? 8.5 : 9.5;
   addLabel(p.iata_code ? `${p.name} (${p.iata_code})` : p.name, [round7(mercX(lon)), round7(mercY(lat))], 5, mz);
 }
 for (const f of await geojson("ports")) {
   const p = f.properties;
-  if (!f.geometry || !touchesClip(f) || !p.name) continue;
+  if (!f.geometry || !touchesClip(f) || !p.name || !pointOnLand(f)) continue;
   const [lon, lat] = f.geometry.coordinates;
   addLabel(p.name, [round7(mercX(lon)), round7(mercY(lat))], 6, Math.max(9, (p.scalerank ?? 8) + 1.5));
 }
@@ -600,7 +684,7 @@ const placeZip = unzipSync(fs.readFileSync(await cached(SOURCES.places)), {
 const places = [];
 for (const line of strFromU8(placeZip["cities500.txt"]).split("\n")) {
   const c = line.split("\t");
-  if (c.length < 15 || !EU_ISO2.has(c[8]) || c[6] !== "P" || SKIP_CODES.has(c[7])) continue;
+  if (c.length < 15 || !ISO2.has(c[8]) || c[6] !== "P" || SKIP_CODES.has(c[7])) continue;
   const lat = +c[4];
   const lon = +c[5];
   if (lon < VIEW.west || lon > VIEW.east || lat < VIEW.south || lat > VIEW.north) continue;
@@ -737,6 +821,7 @@ const meta = {
   tilePx: TILE_PX,
   lods: LODS.map((l) => l.minZoom),
   bounds: { x0: mercX(VIEW.west), x1: mercX(VIEW.east), y0: mercY(VIEW.north), y1: mercY(VIEW.south) },
+  home: { x0: mercX(HOME.west), x1: mercX(HOME.east), y0: mercY(HOME.north), y1: mercY(HOME.south) },
   terrain: { west: CLIP.west, north: CLIP.north, res: RES, w: tw, h: th },
   countries,
   placeTiles,

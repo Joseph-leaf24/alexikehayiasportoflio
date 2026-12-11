@@ -12,6 +12,8 @@ import {
   placeStyle,
   textSprite,
   type Box,
+  type LabelStyle,
+  type MarkerKind,
 } from "./labels";
 import {
   clampView,
@@ -26,12 +28,19 @@ import {
   type View,
 } from "./mercator";
 import { LABELS_DARK, LABELS_LIGHT, STYLES, css, night, type LabelTheme, type StyleName } from "./palette";
-import { TOWN_ZOOM, bayer, renderTile } from "./render";
+import { OSM_LABEL } from "./osmCodes";
+import { FEAT, TOWN_ZOOM, bayer, renderTile } from "./render";
+import { DETAIL_FROM, type ColourStore } from "./colour";
+import type { Elevation } from "./dem";
+import type { OsmLabel, OsmStore, OsmTile } from "./osm";
 import type { MapData, PlaceStore } from "./store";
 import { darkness, subsolarPoint, sunAltitude } from "./sun";
 import { LabelKind, PlaceKind, type Place } from "./types";
 
-export const MAX_ZOOM = 14;
+export const MAX_ZOOM = 22;
+
+/** Markers for the kinds of place in the streamed tiles (OSM_LABEL order). */
+const POI_MARKERS: MarkerKind[] = ["food", "shop", "culture", "worship", "health", "school", "transit", "hotel", "poi"];
 /** CSS pixels per art pixel of labels and markers. */
 export const LABEL_SCALE = 2;
 /** Milliseconds of tile drawing allowed per frame before the rest wait (parents stand in meanwhile). */
@@ -48,10 +57,19 @@ export interface Theme {
   offset: number;
 }
 
-interface TileEntry {
+export interface TileEntry {
   canvas: HTMLCanvasElement;
   day: Uint32Array;
   night: Uint32Array | null;
+  /** What stands on each pixel (FEAT codes): the moving traffic reads water and roads from it. */
+  feat: Uint16Array | null;
+  /** Elevation zoom the hill shading was drawn from (-1 for none). */
+  dem: number;
+  /** Whether OpenStreetMap detail was drawn in, and which true-colour raster (0 none, 1 overview, 2 8K). */
+  osm: boolean;
+  colour: number;
+  /** Bumped each time the tile is drawn again. */
+  rev: number;
   lod: number;
   /** PlaceStore version the tile's settlements were drawn from (deep zooms only). */
   places: number;
@@ -114,30 +132,35 @@ export class MapController {
   /** Called after each frame that changed the view. */
   onView: (v: View) => void = () => {};
 
-  private ctx: CanvasRenderingContext2D | null;
-  private dpr = 1;
-  private tiles = new Map<string, TileEntry>();
-  private frameNo = 0;
+  protected ctx: CanvasRenderingContext2D | null;
+  protected dpr = 1;
+  protected tiles = new Map<string, TileEntry>();
+  protected frameNo = 0;
   private raf = 0;
   private last = 0;
   private pixels: ImageData | null = null;
-  private sun = subsolarPoint(new Date());
+  protected sun = subsolarPoint(new Date());
   private liveKey = "";
-  private zoomTarget: { zoom: number; sx: number; sy: number } | null = null;
-  private velocity = { x: 0, y: 0 };
-  private fly: Fly | null = null;
-  private pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { d: number; mx: number; my: number } | null = null;
+  protected zoomTarget: { zoom: number; sx: number; sy: number } | null = null;
+  protected velocity = { x: 0, y: 0 };
+  protected fly: Fly | null = null;
+  protected pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { d: number; mx: number; my: number; a: number } | null = null;
   private moves: { x: number; y: number; t: number }[] = [];
-  private detachers: (() => void)[] = [];
+  protected detachers: (() => void)[] = [];
+  /** OpenStreetMap detail streamed by zoom, the 8K true-colour land and the heights (set by the view). */
+  osm: OsmStore | null = null;
+  colour: ColourStore | null = null;
+  elevation: Elevation | null = null;
+  private reliefBuf: Float32Array | null = null;
 
   constructor(
-    private canvas: HTMLCanvasElement,
+    protected canvas: HTMLCanvasElement,
     readonly data: MapData,
     readonly places: PlaceStore
   ) {
     this.ctx = canvas.getContext("2d");
-    const b = data.meta.bounds;
+    const b = data.meta.home ?? data.meta.bounds;
     this.view = { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, zoom: 3, width: 1, height: 1 };
     data.onChange = () => this.requestFrame();
     places.onChange = () => this.requestFrame();
@@ -147,9 +170,9 @@ export class MapController {
     return this.data.meta.tilePx;
   }
 
-  /** The zoom that shows the whole EU in the current viewport. */
+  /** The zoom that shows all of Europe in the current viewport. */
   homeZoom() {
-    return fitZoom(this.data.meta.bounds, this.view.width, this.view.height, this.tilePx);
+    return fitZoom(this.data.meta.home ?? this.data.meta.bounds, this.view.width, this.view.height, this.tilePx);
   }
 
   resize(width: number, height: number, dpr: number) {
@@ -158,7 +181,9 @@ export class MapController {
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
     this.view = { ...this.view, width, height };
-    this.minZoom = Math.max(1, this.homeZoom() - 0.35);
+    // Out far enough to see the whole box, Arctic islands and all
+    const all = fitZoom(this.data.meta.bounds, width, height, this.tilePx);
+    this.minZoom = Math.max(1, Math.min(this.homeZoom() - 0.35, all - 0.1));
     if (first) this.view = { ...this.view, zoom: this.homeZoom() };
     this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
     this.requestFrame();
@@ -208,7 +233,7 @@ export class MapController {
   }
 
   home() {
-    const b = this.data.meta.bounds;
+    const b = this.data.meta.home ?? this.data.meta.bounds;
     this.flyTo((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, this.homeZoom());
   }
 
@@ -248,17 +273,12 @@ export class MapController {
       const { zoom, sx, sy } = this.zoomTarget;
       const a = 1 - Math.exp(-dt / 70);
       const next = Math.abs(zoom - this.view.zoom) < 0.002 ? zoom : this.view.zoom + (zoom - this.view.zoom) * a;
-      this.view = zoomAround(this.view, this.tilePx, next, sx, sy);
+      this.view = this.zoomAt(next, sx, sy);
       if (next === zoom) this.zoomTarget = null;
       else moving = true;
     }
     if (this.velocity.x || this.velocity.y) {
-      const w = worldPx(this.view.zoom, this.tilePx);
-      this.view = {
-        ...this.view,
-        cx: this.view.cx - (this.velocity.x * dt) / w,
-        cy: this.view.cy - (this.velocity.y * dt) / w,
-      };
+      this.view = this.movePx(this.velocity.x * dt, this.velocity.y * dt);
       const decay = Math.exp(-dt / 260);
       this.velocity = { x: this.velocity.x * decay, y: this.velocity.y * decay };
       if (Math.hypot(this.velocity.x, this.velocity.y) < 0.01) this.velocity = { x: 0, y: 0 };
@@ -267,6 +287,27 @@ export class MapController {
     this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
     if (this.view !== before) this.onView(this.view);
     return moving;
+  }
+
+  /** The view zoomed to `zoom` with the ground under screen point (sx, sy) kept in place. */
+  protected zoomAt(zoom: number, sx: number, sy: number): View {
+    return zoomAround(this.view, this.tilePx, zoom, sx, sy);
+  }
+
+  /** The view after dragging the map by (dx, dy) CSS pixels, from screen point (sx, sy). */
+  protected movePx(dx: number, dy: number, _sx = this.view.width / 2, _sy = this.view.height / 2): View {
+    const w = worldPx(this.view.zoom, this.tilePx);
+    return { ...this.view, cx: this.view.cx - dx / w, cy: this.view.cy - dy / w };
+  }
+
+  /** The zoom the map is shown at around a Mercator point (in 3D, lower towards the horizon). */
+  protected labelZoomAt(_x: number, _y: number) {
+    return this.view.zoom;
+  }
+
+  /** Screen position (CSS pixels) of a Mercator point, or null when it is not in view. */
+  protected project(x: number, y: number): { x: number; y: number } | null {
+    return worldToScreen(this.view, this.tilePx, x, y);
   }
 
   frame(t: number) {
@@ -286,7 +327,7 @@ export class MapController {
     if (moving || pending) this.requestFrame();
   }
 
-  private tileKey(z: number, x: number, y: number) {
+  protected tileKey(z: number, x: number, y: number) {
     return `${z}/${x}/${y}`;
   }
 
@@ -304,7 +345,7 @@ export class MapController {
   }
 
   /** What tiles should show now: "d", "n", or "l" plus the minute for the live sky. */
-  private showKey() {
+  protected showKey() {
     if (this.theme.time !== "live") return this.theme.time === "day" ? "d" : "n";
     const minute = Math.floor(this.liveDate().getTime() / 60000);
     if (this.liveKey !== `l${minute}`) {
@@ -321,8 +362,26 @@ export class MapController {
     return darkness(sunAltitude(this.sun, yToLat(y), xToLon(x)));
   }
 
+  /** Whether the drawn map shows water at a Mercator point (null where no tile is drawn yet). */
+  waterAt(x: number, y: number): boolean | null {
+    const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(this.view.zoom + 1e-6)));
+    const art = this.data.meta.art;
+    for (let up = 0; up <= 4 && tz - up >= 0; up++) {
+      const n = 2 ** (tz - up);
+      const tx = Math.floor(x * n);
+      const ty = Math.floor(y * n);
+      const e = this.tiles.get(this.tileKey(tz - up, tx, ty));
+      if (!e?.feat || e.lod < 0) continue;
+      const i = Math.min(art - 1, Math.floor((x * n - tx) * art));
+      const j = Math.min(art - 1, Math.floor((y * n - ty) * art));
+      const k = e.feat[j * art + i] & 15;
+      return k === FEAT.Sea || k === FEAT.Lake;
+    }
+    return null;
+  }
+
   /** Render (or re-render) a tile's day and night pixels into the cache. */
-  private renderTileEntry(z: number, x: number, y: number, lod: number) {
+  protected renderTileEntry(z: number, x: number, y: number, lod: number) {
     const art = this.data.meta.art;
     const key = this.tileKey(z, x, y);
     let entry = this.tiles.get(key);
@@ -333,6 +392,11 @@ export class MapController {
         canvas,
         day: new Uint32Array(art * art),
         night: null,
+        feat: null,
+        dem: -1,
+        osm: false,
+        colour: 0,
+        rev: 0,
         lod: -1,
         places: -1,
         lit: false,
@@ -343,6 +407,17 @@ export class MapController {
     }
     const wantNight = this.theme.time !== "day";
     if (wantNight && !entry.night) entry.night = new Uint32Array(art * art);
+    if (!entry.feat) entry.feat = new Uint16Array(art * art);
+    const elev = this.elevation;
+    let relief: Float32Array | null = null;
+    if (elev?.info) {
+      relief = this.reliefBuf ??= new Float32Array((art + 2) ** 2);
+      elev.cellHeights(z, x, y, art, relief);
+    }
+    const osm = this.osm?.get(z, x, y) ?? null;
+    const colourLevel = this.colourLevel(z, x, y, false);
+    const sampler = colourLevel ? this.colour!.sampler(colourLevel === 2) : null;
+    const colour = sampler ? { at: sampler, px: 0 } : null;
     let towns: Place[] = [];
     if (z >= TOWN_ZOOM) {
       // Places near enough for their built-up area to reach into this tile
@@ -356,20 +431,48 @@ export class MapController {
       x,
       y,
       lod,
-      { style: this.theme.style, places: towns },
+      { style: this.theme.style, places: towns, osm, colour, relief },
       entry.day,
-      wantNight ? entry.night : null
+      wantNight ? entry.night : null,
+      entry.feat
     );
     if (!wantNight) entry.night = null;
     entry.lod = lod;
     entry.places = this.places.version;
     entry.lit = this.data.lights !== null;
+    entry.osm = osm !== null;
+    entry.rev++;
+    entry.colour = colourLevel;
+    entry.dem = relief ? elev!.loadedZoom(z, x, y) : -1;
     entry.shown = "";
     return entry;
   }
 
+  /** Which true-colour raster a tile should use (terrain style only); `ask` fetches missing 8K chunks. */
+  protected colourLevel(z: number, x: number, y: number, ask: boolean) {
+    const c = this.colour;
+    if (!c?.info || !c.overview || this.theme.style !== "terrain") return 0;
+    if (z < DETAIL_FROM) return 1;
+    const n = 2 ** z;
+    return c.ready(x / n, y / n, (x + 1) / n, (y + 1) / n, ask) ? 2 : 1;
+  }
+
+  /** Whether a cached tile needs drawing again: new data, a new time of day, OSM or colour arrived. */
+  protected tileStale(e: TileEntry, z: number, x: number, y: number, wantNight: boolean) {
+    const want = this.data.readyLod(this.data.lodFor(z));
+    return (
+      e.lod !== want ||
+      (wantNight && !e.night) ||
+      (z >= TOWN_ZOOM && e.places !== this.places.version) ||
+      (wantNight && !e.lit && this.data.lights !== null) ||
+      (!e.osm && this.osm?.get(z, x, y) != null) ||
+      e.colour !== this.colourLevel(z, x, y, true) ||
+      (e.dem >= 0 && e.dem !== this.elevation!.loadedZoom(z, x, y))
+    );
+  }
+
   /** Paint a tile's canvas for the current time: day, night, or the two split by the live terminator. */
-  private compose(entry: TileEntry, z: number, x: number, y: number, show: string) {
+  protected compose(entry: TileEntry, z: number, x: number, y: number, show: string) {
     const ctx = entry.canvas.getContext("2d");
     if (!ctx) return;
     const art = this.data.meta.art;
@@ -434,14 +537,17 @@ export class MapController {
       const sy1 = Math.round((((y + 1) / n - v.cy) * W + v.height / 2) * dpr);
       return [sx0, sy0, sx1 - sx0, sy1 - sy0] as const;
     };
-    const stale = (e: TileEntry) =>
-      e.lod !== want ||
-      (wantNight && !e.night) ||
-      (tz >= TOWN_ZOOM && e.places !== this.places.version) ||
-      (wantNight && !e.lit && this.data.lights !== null);
+    this.osm?.resetQueue();
+    this.elevation?.resetQueue();
+    // The queues serve the newest request first: ask for the centre last
+    for (let i = list.length - 1; i >= 0; i--) {
+      this.osm?.request(tz, list[i].x, list[i].y);
+      this.elevation?.request(tz, list[i].x, list[i].y);
+    }
     for (const { x, y } of list) {
       let entry = this.tiles.get(this.tileKey(tz, x, y));
       const busy = () => performance.now() - t0 >= FRAME_BUDGET;
+      const stale = (e: TileEntry) => this.tileStale(e, tz, x, y, wantNight);
       if ((!entry || stale(entry)) && !busy()) entry = this.renderTileEntry(tz, x, y, want);
       if (entry && entry.lod >= 0 && entry.shown !== show && !busy()) this.compose(entry, tz, x, y, show);
       const [dx, dy, dw, dh] = place(x, y);
@@ -476,11 +582,11 @@ export class MapController {
   // -------------------------------------------------------------------------------------------
 
   /** Label colours at a point: dark text on white for the map style by day, light on dark otherwise. */
-  private labelTheme(x: number, y: number): LabelTheme {
+  protected labelTheme(x: number, y: number): LabelTheme {
     return this.theme.style === "map" && this.darkAt(x, y) < 0.5 ? LABELS_LIGHT : LABELS_DARK;
   }
 
-  private drawLabels(ctx: CanvasRenderingContext2D, tl: { x: number; y: number }, br: { x: number; y: number }) {
+  protected drawLabels(ctx: CanvasRenderingContext2D, tl: { x: number; y: number }, br: { x: number; y: number }) {
     const v = this.view;
     const L = LABEL_SCALE;
     const dpr = this.dpr;
@@ -500,7 +606,8 @@ export class MapController {
       style: Parameters<typeof textSprite>[1],
       force = false
     ) => {
-      const s = worldToScreen(v, this.tilePx, x, y);
+      const s = this.project(x, y);
+      if (!s) return;
       const marker = markerSprite(markerKind);
       const text = textSprite(name, style);
       if (!marker || !text) return;
@@ -523,7 +630,8 @@ export class MapController {
     const tryCentred = (name: string, x: number, y: number, style: Parameters<typeof textSprite>[1]) => {
       const text = textSprite(name, style);
       if (!text) return;
-      const s = worldToScreen(v, this.tilePx, x, y);
+      const s = this.project(x, y);
+      if (!s) return;
       const w = text.w * L;
       const h = text.h * L;
       const box = { x0: s.x - w / 2, y0: s.y - h / 2, x1: s.x + w / 2, y1: s.y + h / 2 };
@@ -532,17 +640,19 @@ export class MapController {
 
     const named = new Set<string>();
     const tryPlace = (p: Place) => {
+      if (p.minZoom > this.labelZoomAt(p.x, p.y)) return;
       named.add(p.name);
       tryMarked(p.name, p.x, p.y, p.kind, placeStyle(p, this.labelTheme(p.x, p.y)));
     };
 
-    const countries = (eu: boolean) => {
+    /** Country names, the biggest first; small ones wait for their zoom. */
+    const countries = (big: boolean) => {
       if (v.zoom >= 7.5) return;
       const list = this.data.meta.countries
-        .filter((c) => c.label && c.eu === eu && (eu || v.zoom >= c.labelRank))
+        .filter((c) => c.label && c.labelRank < 4 === big && v.zoom + 1.5 >= c.labelRank)
         .sort((a, b) => a.labelRank - b.labelRank);
       for (const c of list)
-        tryCentred(c.name, c.label![0], c.label![1], countryStyle(c.eu, this.labelTheme(c.label![0], c.label![1])));
+        tryCentred(c.name, c.label![0], c.label![1], countryStyle(true, this.labelTheme(c.label![0], c.label![1])));
     };
 
     const inBox = (x: number, y: number) => x >= tl.x && x <= br.x && y >= tl.y && y <= br.y;
@@ -550,7 +660,7 @@ export class MapController {
     const features = (kind: LabelKind, upTo = 99) => {
       if (v.zoom > upTo) return;
       for (const [name, x, y, k, minZoom] of this.data.labels) {
-        if (k !== kind || minZoom > v.zoom || !inBox(x, y)) continue;
+        if (k !== kind || minZoom > v.zoom || !inBox(x, y) || minZoom > this.labelZoomAt(x, y)) continue;
         // A port named after its town adds nothing beside the town's own label
         if (k === LabelKind.Port && named.has(name)) continue;
         const theme = this.labelTheme(x, y);
@@ -564,7 +674,7 @@ export class MapController {
     const hl = this.highlight;
     const of = (kind: PlaceKind) => visible.filter((p) => p.kind === kind && p !== hl);
 
-    // Priority: the searched place, EU countries, capitals, seas, other countries, cities, regions,
+    // Priority: the searched place, big countries, capitals, seas, small countries, cities, regions,
     // mountains, lakes, towns, airports, rivers, villages, ports
     if (hl) tryMarked(hl.name, hl.x, hl.y, "pin", placeStyle(hl, this.labelTheme(hl.x, hl.y), true), true);
     countries(true);
@@ -580,25 +690,107 @@ export class MapController {
     features(LabelKind.River);
     of(PlaceKind.Village).slice(0, 2500).forEach(tryPlace);
     features(LabelKind.Port);
+    this.osmLabels(tryMarked, tryCentred, inBox);
 
     ctx.imageSmoothingEnabled = false;
     for (const d of draws) d();
+  }
+
+  /** The OpenStreetMap tiles that have arrived for the view. */
+  osmTilesInView(): OsmTile[] {
+    if (!this.osm) return [];
+    const v = this.view;
+    const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(v.zoom + 1e-6)));
+    const r = visibleTiles(v, this.tilePx, tz);
+    const seen = new Set<OsmTile>();
+    for (let x = r.x0; x <= r.x1; x++)
+      for (let y = r.y0; y <= r.y1; y++) {
+        const t = this.osm.get(tz, x, y);
+        if (t) seen.add(t);
+      }
+    return [...seen];
+  }
+
+  /**
+   * Names from the streamed tiles: peaks with their heights from zoom 10, and close up the shops,
+   * cafés, churches, schools, stations and hotels, and the streets (each name once).
+   */
+  protected osmLabels(
+    marked: (name: string, x: number, y: number, kind: MarkerKind, style: LabelStyle) => void,
+    centred: (name: string, x: number, y: number, style: LabelStyle) => void,
+    inBox: (x: number, y: number) => boolean
+  ) {
+    const z = this.view.zoom;
+    if (z < 10 || !this.osm) return;
+    const peaks: OsmLabel[] = [];
+    const pois: OsmLabel[] = [];
+    const streets: OsmLabel[] = [];
+    for (const t of this.osmTilesInView())
+      for (const l of t.labels) {
+        if (!inBox(l.x, l.y)) continue;
+        if (l.kind === OSM_LABEL.Peak) peaks.push(l);
+        else if (l.kind === OSM_LABEL.Street) streets.push(l);
+        else pois.push(l);
+      }
+    const style = (color: keyof LabelTheme, l: OsmLabel) => {
+      const th = this.labelTheme(l.x, l.y);
+      return { color: th[color], halo: th.halo };
+    };
+    // Only the high peaks further out (rank is minus the height): 2000 m at zoom 10, every peak at 14
+    const minEle = z >= 14 ? -Infinity : 2000 / 2 ** (z - 10);
+    peaks.sort((a, b) => a.rank - b.rank);
+    let shown = 0;
+    for (const l of peaks) {
+      if (-l.rank < minEle || shown >= 12 + (z - 10) * 8) break;
+      marked(l.name, l.x, l.y, "peak", style("mountains", l));
+      shown++;
+    }
+    if (z < 16) return;
+    // More of them the closer you look: the main ones at 16, all of them from 18
+    const maxRank = z >= 18 ? Infinity : (z - 15) * 30;
+    pois.sort((a, b) => a.rank - b.rank);
+    for (const l of pois)
+      if (l.rank <= maxRank) marked(l.name, l.x, l.y, POI_MARKERS[l.kind] ?? "poi", style("poi", l));
+    const named = new Set<string>();
+    streets.sort((a, b) => a.rank - b.rank);
+    for (const l of streets) {
+      if (named.has(l.name)) continue;
+      named.add(l.name);
+      centred(l.name, l.x, l.y, style("village", l));
+    }
   }
 
   // -------------------------------------------------------------------------------------------
   // Input
   // -------------------------------------------------------------------------------------------
 
+  /** Listen to an input event on the canvas until destroy(). */
+  protected on<K extends keyof HTMLElementEventMap>(
+    type: K,
+    fn: (e: HTMLElementEventMap[K]) => void,
+    opts?: AddEventListenerOptions
+  ) {
+    this.canvas.addEventListener(type, fn, opts);
+    this.detachers.push(() => this.canvas.removeEventListener(type, fn, opts));
+  }
+
+  /** One pointer dragged from `prev` to `p` (CSS pixels): pan. The 3D view also turns and tilts. */
+  protected onDrag(p: { x: number; y: number }, prev: { x: number; y: number }, _e: PointerEvent) {
+    this.panBy(p.x - prev.x, p.y - prev.y, prev.x, prev.y);
+    return true;
+  }
+
+  /** Two fingers turned by `da` radians (only the 3D view rotates). */
+  protected onTwist(_da: number) {}
+
+  /** Keys beyond the shared ones, for subclasses. */
+  protected extraKeys(_e: KeyboardEvent): Record<string, () => void> {
+    return {};
+  }
+
   attach() {
     const el = this.canvas;
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      fn: (e: HTMLElementEventMap[K]) => void,
-      opts?: AddEventListenerOptions
-    ) => {
-      el.addEventListener(type, fn, opts);
-      this.detachers.push(() => el.removeEventListener(type, fn, opts));
-    };
+    const on = this.on.bind(this);
     const local = (e: { clientX: number; clientY: number }) => {
       const r = el.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -632,14 +824,20 @@ export class MapController {
       const p = local(e);
       this.pointers.set(e.pointerId, p);
       if (this.pointers.size === 1) {
-        this.panBy(p.x - prev.x, p.y - prev.y);
-        this.moves.push({ x: p.x, y: p.y, t: performance.now() });
-        if (this.moves.length > 6) this.moves.shift();
+        // Only a plain pan keeps momentum
+        if (this.onDrag(p, prev, e)) {
+          this.moves.push({ x: p.x, y: p.y, t: performance.now() });
+          if (this.moves.length > 6) this.moves.shift();
+        } else this.moves = [];
       } else if (this.pinch) {
         const next = this.pinchState()!;
         const zoom = this.view.zoom + Math.log2(next.d / Math.max(1, this.pinch.d));
-        this.view = zoomAround(this.view, this.tilePx, zoom, this.pinch.mx, this.pinch.my);
-        this.panBy(next.mx - this.pinch.mx, next.my - this.pinch.my);
+        this.view = this.zoomAt(zoom, this.pinch.mx, this.pinch.my);
+        let da = next.a - this.pinch.a;
+        if (da > Math.PI) da -= 2 * Math.PI;
+        if (da < -Math.PI) da += 2 * Math.PI;
+        this.onTwist(da);
+        this.panBy(next.mx - this.pinch.mx, next.my - this.pinch.my, this.pinch.mx, this.pinch.my);
         this.pinch = next;
       }
     });
@@ -679,6 +877,7 @@ export class MapController {
         ArrowDown: () => this.nudge(0, -step),
         Home: () => this.home(),
         "0": () => this.home(),
+        ...this.extraKeys(e),
       };
       const fn = keys[e.key];
       if (fn) {
@@ -691,23 +890,22 @@ export class MapController {
   private pinchState() {
     if (this.pointers.size < 2) return null;
     const [a, b] = [...this.pointers.values()];
-    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    return {
+      d: Math.hypot(a.x - b.x, a.y - b.y),
+      mx: (a.x + b.x) / 2,
+      my: (a.y + b.y) / 2,
+      a: Math.atan2(b.y - a.y, b.x - a.x),
+    };
   }
 
-  /** Move the map by (dx, dy) CSS pixels. */
-  panBy(dx: number, dy: number) {
-    const w = worldPx(this.view.zoom, this.tilePx);
-    this.view = clampView(
-      { ...this.view, cx: this.view.cx - dx / w, cy: this.view.cy - dy / w },
-      this.data.meta.bounds,
-      this.minZoom,
-      MAX_ZOOM
-    );
+  /** Move the map by (dx, dy) CSS pixels, dragged from screen point (sx, sy). */
+  panBy(dx: number, dy: number, sx?: number, sy?: number) {
+    this.view = clampView(this.movePx(dx, dy, sx, sy), this.data.meta.bounds, this.minZoom, MAX_ZOOM);
     this.onView(this.view);
     this.requestFrame();
   }
 
-  private nudge(dx: number, dy: number) {
+  protected nudge(dx: number, dy: number) {
     this.fly = null;
     this.velocity = { x: dx / 260, y: dy / 260 };
     this.requestFrame();

@@ -47,6 +47,12 @@ export function mix(c: number, to: number, t: number) {
   return pack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
 }
 
+const SUNLIT = 0xffdcf4ff;
+/** Light the colour by `f` (1 unchanged): shadows darken it, sunlit slopes warm it towards white. */
+export function shade(c: number, f: number) {
+  return f < 1 ? darken(c, f) : f > 1 ? mix(c, SUNLIT, Math.min(0.6, (f - 1) * 0.9)) : c;
+}
+
 const nightCache = new Map<number, number>();
 /** The same colour after dark: most light gone, what is left shifted to blue. */
 export function night(c: number) {
@@ -54,6 +60,8 @@ export function night(c: number) {
   if (n === undefined) {
     const [r, g, b] = unpack(c);
     n = pack([r * 0.13 + 7, g * 0.16 + 10, b * 0.24 + 24]);
+    // True colour makes many shades: keep the cache from growing without end
+    if (nightCache.size > 1 << 18) nightCache.clear();
     nightCache.set(c, n);
   }
   return n;
@@ -91,9 +99,17 @@ export interface Style {
   treeDark: number;
   treeLight: number;
   trunk: number;
-  /** Road fill and casing by class: motorway, trunk, primary, minor, ferry. */
+  /**
+   * Road fill and casing by class: motorway, trunk, primary, minor, ferry, then the OpenStreetMap
+   * classes secondary, tertiary, service, track and path.
+   */
   road: number[];
   casing: number[];
+  /** Ground colour of each OpenStreetMap land use (LAND codes in osmCodes.ts). */
+  landUse: number[];
+  /** Flat roofs (offices, factories, flats) and the tint of a swimming pool. */
+  roofFlat: [number, number];
+  pool: number;
   rail: [number, number];
   edge: number;
   edgeDot: number;
@@ -161,8 +177,59 @@ const MAP = makeStyle(
     treeDark: rgba("#9cc884"),
     treeLight: rgba("#b3d79a"),
     trunk: rgba("#b59d7f"),
-    road: ["#f3a33a", "#f7c65a", "#fde28d", "#ffffff", "#e8f4ff"].map((h) => rgba(h)),
-    casing: ["#c4782a", "#c99a3c", "#c7ae6a", "#c9c1b6", "#6f9fca"].map((h) => rgba(h)),
+    road: [
+      "#f3a33a",
+      "#f7c65a",
+      "#fde28d",
+      "#ffffff",
+      "#e8f4ff",
+      "#fff0b3",
+      "#ffffff",
+      "#ffffff",
+      "#c9a77a",
+      "#e58a6e",
+    ].map((h) => rgba(h)),
+    casing: [
+      "#c4782a",
+      "#c99a3c",
+      "#c7ae6a",
+      "#c9c1b6",
+      "#6f9fca",
+      "#d3bf80",
+      "#cfc6b8",
+      "#d9d2c8",
+      "#a88a62",
+      "#e5ddd2",
+    ].map((h) => rgba(h)),
+    landUse: [
+      "#f0ece3", // none
+      "#bcd9a0", // wood
+      "#efe6c4", // farmland
+      "#d6ebbd", // grass
+      "#c7e6ad", // park
+      "#cfe3d4", // wetland
+      "#f3e6bb", // sand
+      "#ddd6cc", // rock
+      "#f5f8fc", // ice
+      "#ebe5de", // residential
+      "#e8dde6", // industrial
+      "#f2dfdc", // commercial
+      "#c9dfbf", // cemetery
+      "#d8d0c6", // quarry
+      "#e2ddd8", // railway
+      "#b9e3b0", // sport
+      "#f4ead6", // civic
+      "#e0e3cf", // military
+      "#e2e0e6", // apron
+      "#d0ccd8", // taxiway
+      "#c4c0cc", // runway
+      "#d3e6b5", // orchard
+      "#e3dcc0", // vineyard
+      "#e4eef3", // greenhouse
+      "#dbe8c4", // allotment
+    ].map((h) => rgba(h)),
+    roofFlat: [rgba("#d8d2cc"), rgba("#c9c2bd")],
+    pool: rgba("#bfe8ff"),
     rail: [rgba("#8c8a98"), rgba("#f7f7f7")],
     edge: rgba("#d8d4cc"),
     edgeDot: rgba("#cbc6bd"),
@@ -207,8 +274,59 @@ const TERRAIN = makeStyle(
     treeDark: rgba("#2c6a2f"),
     treeLight: rgba("#3f8a3a"),
     trunk: rgba("#5a3d26"),
-    road: ["#f0a030", "#f2c050", "#f3dc94", "#e8dcc4", "#d8ecff"].map((h) => rgba(h)),
-    casing: ["#6e3f17", "#71501c", "#6d5c3a", "#5d5248", "#1d3f7a"].map((h) => rgba(h)),
+    road: [
+      "#f0a030",
+      "#f2c050",
+      "#f3dc94",
+      "#e8dcc4",
+      "#d8ecff",
+      "#efe2a8",
+      "#e2d8c4",
+      "#d2c8b6",
+      "#a8845a",
+      "#c9ad84",
+    ].map((h) => rgba(h)),
+    casing: [
+      "#6e3f17",
+      "#71501c",
+      "#6d5c3a",
+      "#5d5248",
+      "#1d3f7a",
+      "#6a5a34",
+      "#5a5046",
+      "#5a5046",
+      "#4a3a26",
+      "#4a3a26",
+    ].map((h) => rgba(h)),
+    landUse: [
+      "#5b8a3e", // none
+      "#2f5e2c", // wood
+      "#9aa55a", // farmland
+      "#78a84e", // grass
+      "#5f9e45", // park
+      "#5d7f5a", // wetland
+      "#d9c48e", // sand
+      "#8a8178", // rock
+      "#e9eef7", // ice
+      "#b4a798", // residential
+      "#9b9098", // industrial
+      "#b09a96", // commercial
+      "#5d7d4c", // cemetery
+      "#9a8c7c", // quarry
+      "#8c8278", // railway
+      "#4f9a3c", // sport
+      "#c4b494", // civic
+      "#7c7c58", // military
+      "#8e8a92", // apron
+      "#77737e", // taxiway
+      "#5c5964", // runway
+      "#6f9a45", // orchard
+      "#9c8a5c", // vineyard
+      "#c9dbe4", // greenhouse
+      "#7fa456", // allotment
+    ].map((h) => rgba(h)),
+    roofFlat: [rgba("#9a948e"), rgba("#837c78")],
+    pool: rgba("#5fc4ee"),
     rail: [rgba("#2e2833"), rgba("#d8d0c0")],
     edge: rgba("#14121f"),
     edgeDot: rgba("#1d2135"),

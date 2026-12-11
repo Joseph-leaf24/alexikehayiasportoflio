@@ -1,0 +1,220 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { PbfWriter } from "pbf";
+import { parseLayer } from "../map/geometry";
+import { OsmStore, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
+import { OSM_LABEL, OSM_LAYERS, OSM_ROAD, ROAD_BRIDGE } from "../map/osmCodes";
+import { decodeTile, packLayer, splitPolygons } from "../map/osmWorker";
+import { osmRoadWidth } from "../map/render";
+
+const zigzag = (n: number) => (n << 1) ^ (n >> 31);
+
+/** Geometry commands for a path of absolute tile points (closed for polygons). */
+function geometry(points: [number, number][], closed: boolean) {
+  const out: number[] = [];
+  let px = 0;
+  let py = 0;
+  points.forEach(([x, y], i) => {
+    if (i === 0) out.push(1 | (1 << 3));
+    else if (i === 1) out.push(2 | ((points.length - 1) << 3));
+    out.push(zigzag(x - px), zigzag(y - py));
+    px = x;
+    py = y;
+  });
+  if (closed) out.push(7 | (1 << 3));
+  return out;
+}
+
+interface TestFeature {
+  type: 1 | 2 | 3;
+  props: Record<string, string | number>;
+  points: [number, number][];
+}
+
+/** A minimal Mapbox Vector Tile with the given layers. */
+function vectorTile(layers: Record<string, TestFeature[]>) {
+  const pbf = new PbfWriter();
+  for (const [name, feats] of Object.entries(layers)) {
+    const keys: string[] = [];
+    const values: (string | number)[] = [];
+    const index = <T>(list: T[], v: T) => {
+      const i = list.indexOf(v);
+      return i >= 0 ? i : list.push(v) - 1;
+    };
+    const tagged = feats.map((f) => ({
+      ...f,
+      tags: Object.entries(f.props).flatMap(([k, v]) => [index(keys, k), index(values, v)]),
+    }));
+    pbf.writeMessage(
+      3,
+      () => {
+        pbf.writeVarintField(15, 2);
+        pbf.writeStringField(1, name);
+        for (const f of tagged)
+          pbf.writeMessage(
+            2,
+            (t: typeof f) => {
+              pbf.writePackedVarint(2, t.tags);
+              pbf.writeVarintField(3, t.type);
+              pbf.writePackedVarint(4, geometry(t.points, t.type === 3));
+            },
+            f
+          );
+        for (const k of keys) pbf.writeStringField(3, k);
+        for (const v of values)
+          pbf.writeMessage(
+            4,
+            (val: string | number) => {
+              if (typeof val === "string") pbf.writeStringField(1, val);
+              else pbf.writeVarintField(5, val);
+            },
+            v
+          );
+        pbf.writeVarintField(5, 4096);
+      },
+      null
+    );
+  }
+  const bytes = pbf.finish();
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+describe("OpenStreetMap tiles", () => {
+  it("packs features into the layer format the renderer reads", () => {
+    const layer = parseLayer(
+      packLayer([
+        { attr: 7, rank: 0, rings: [[0.1, 0.2, 0.3, 0.2, 0.3, 0.4]] },
+        {
+          attr: 9,
+          rank: 0,
+          rings: [
+            [0.5, 0.5, 0.6, 0.6],
+            [0.7, 0.7, 0.8, 0.8],
+          ],
+        },
+      ])
+    );
+    expect([...layer.attrs]).toEqual([7, 9]);
+    expect([...layer.featRings]).toEqual([1, 2]);
+    expect([...layer.ringPoints]).toEqual([3, 2, 2]);
+    expect(layer.featBox[0]).toBeCloseTo(0.1, 6);
+    expect(layer.featBox[3]).toBeCloseTo(0.4, 6);
+  });
+
+  it("decodes buildings with heights and bridges in tile units, skipping tunnels", () => {
+    const data = vectorTile({
+      building: [
+        {
+          type: 3,
+          props: { render_height: 20 },
+          points: [
+            [0, 0],
+            [100, 0],
+            [100, 100],
+            [0, 100],
+          ],
+        },
+      ],
+      transportation: [
+        {
+          type: 2,
+          props: { class: "motorway", brunnel: "bridge" },
+          points: [
+            [0, 0],
+            [4096, 4096],
+          ],
+        },
+        {
+          type: 2,
+          props: { class: "primary", brunnel: "tunnel" },
+          points: [
+            [0, 0],
+            [10, 10],
+          ],
+        },
+      ],
+    });
+    const { layers } = decodeTile(data);
+    // Coordinates come tile-local; the store places tile (1, 1, 0) at x 0.5, half the world wide
+    const origin = { ox: 0.5, oy: 0, k: 0.5 };
+    const bld = parseLayer(layers.building, origin);
+    expect([...bld.attrs]).toEqual([200]);
+    expect(bld.featBox[0]).toBeCloseTo(0.5, 6);
+    expect(bld.featBox[2]).toBeCloseTo(0.5 + 100 / (4096 * 2), 6);
+    const road = parseLayer(layers.road, origin);
+    expect([...road.attrs]).toEqual([OSM_ROAD.Motorway | ROAD_BRIDGE]);
+    expect(road.featBox[3]).toBeCloseTo(0.5, 6);
+  });
+
+  it("reads the names of places, peaks and streets", () => {
+    const data = vectorTile({
+      poi: [
+        { type: 1, props: { class: "cafe", name: "Het Hoekje", rank: 3 }, points: [[2048, 1024]] },
+        { type: 1, props: { class: "parking", name: "P1", rank: 1 }, points: [[10, 10]] },
+      ],
+      mountain_peak: [{ type: 1, props: { class: "peak", name: "Zugspitze", ele: 2962 }, points: [[100, 100]] }],
+      transportation_name: [
+        {
+          type: 2,
+          props: { class: "primary", name: "Coolsingel" },
+          points: [
+            [0, 0],
+            [4000, 0],
+          ],
+        },
+      ],
+    });
+    const { labels } = decodeTile(data);
+    const byName = Object.fromEntries(labels.map((l) => [l.name, l]));
+    expect(byName["P1"]).toBeUndefined();
+    expect(byName["Het Hoekje"]).toMatchObject({ kind: OSM_LABEL.Food, rank: 3, x: 0.5, y: 0.25 });
+    expect(byName["Zugspitze 2962 m"].kind).toBe(OSM_LABEL.Peak);
+    expect(byName["Coolsingel"].kind).toBe(OSM_LABEL.Street);
+    expect(byName["Coolsingel"].x).toBeCloseTo(2000 / 4096, 6);
+    // The store places them in Mercator units
+    const store = new OsmStore(() => null);
+    store.accept(OSM_MAX, 8, 4, decodeTile(new ArrayBuffer(0)).layers, labels);
+    const cafe = store.get(OSM_MAX, 8, 4)?.labels.find((l) => l.name === "Het Hoekje");
+    expect(cafe?.x).toBeCloseTo(8.5 / 2 ** OSM_MAX, 12);
+    expect(cafe?.y).toBeCloseTo(4.25 / 2 ** OSM_MAX, 12);
+  });
+
+  it("splits buildings the tiles merged back into one per building, courtyards kept", () => {
+    const outer = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
+    const hole = [2, 2, 2, 8, 8, 8, 8, 2];
+    const polys = splitPolygons([outer(0), hole, outer(20), outer(40)]);
+    expect(polys.length).toBe(3);
+    expect(polys[0]).toEqual([outer(0), hole]);
+    expect(polys[2]).toEqual([outer(40)]);
+  });
+
+  it("gives an empty tile for no data (open sea)", () => {
+    const { layers, labels } = decodeTile(new ArrayBuffer(0));
+    expect(labels).toEqual([]);
+    for (const name of OSM_LAYERS) expect(parseLayer(layers[name]).attrs.length).toBe(0);
+  });
+
+  it("maps deep zooms onto the deepest OSM tile and nothing below OSM_FROM", () => {
+    expect(osmTileFor(OSM_FROM - 1, 0, 0)).toBeNull();
+    expect(osmTileFor(OSM_MAX, 5, 6)).toEqual({ z: OSM_MAX, x: 5, y: 6 });
+    expect(osmTileFor(OSM_MAX + 2, 21, 9)).toEqual({ z: OSM_MAX, x: 5, y: 2 });
+  });
+
+  it("serves an accepted tile to every map tile inside it", () => {
+    const store = new OsmStore(() => null);
+    let changed = 0;
+    store.onChange = () => changed++;
+    const empty = decodeTile(new ArrayBuffer(0)).layers;
+    store.accept(OSM_MAX, 5, 6, empty);
+    expect(changed).toBe(1);
+    expect(store.get(OSM_MAX + 1, 11, 13)?.z).toBe(OSM_MAX);
+    expect(store.get(OSM_MAX, 6, 6)).toBeNull();
+  });
+
+  it("widens roads with zoom and keeps motorways widest", () => {
+    for (const cls of [OSM_ROAD.Motorway, OSM_ROAD.Primary, OSM_ROAD.Minor])
+      expect(osmRoadWidth(cls, 16)).toBeGreaterThanOrEqual(osmRoadWidth(cls, 10));
+    expect(osmRoadWidth(OSM_ROAD.Motorway, 15)).toBeGreaterThanOrEqual(osmRoadWidth(OSM_ROAD.Minor, 15));
+    expect(osmRoadWidth(OSM_ROAD.Motorway, 15, true)).toBeLessThanOrEqual(osmRoadWidth(OSM_ROAD.Motorway, 15));
+  });
+});

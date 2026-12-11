@@ -156,6 +156,18 @@ const MARKERS: Record<string, string[]> = {
   pin: [".kkkkk.", "khhhhhk", "khhwhhk", "khhhhhk", ".khhhk.", "..khk..", "...k..."],
   airport: ["...k...", "..kbk..", "kkkbkkk", "kbbbbbk", "kkkbkkk", "..kbk..", ".kkbkk.", ".kbbbk.", ".kkkkk."],
   port: [".kkk.", "kbwbk", ".kbk.", "kkbkk", "kbbbk", "k.b.k", "kbbbk", ".kkk."],
+  /** Mountain peaks: a snow-capped triangle. */
+  peak: ["...k...", "..kwk..", ".kwwgk.", ".kgggk.", "kgggggk", "kkkkkkk"],
+  // Points of interest, by kind: a little sign in a coloured tile
+  food: ["kkkkk", "kowok", "kowok", "koook", "kkkkk"],
+  shop: ["kkkkk", "kmwmk", "kwwwk", "kwwwk", "kkkkk"],
+  culture: ["kkkkk", "kpwpk", "kwwwk", "kpwpk", "kkkkk"],
+  worship: ["kkkkk", "kswsk", "kwwwk", "kswsk", "kkkkk"],
+  health: ["kkkkk", "krwrk", "kwwwk", "krwrk", "kkkkk"],
+  school: ["kkkkk", "kcwck", "kwwwk", "kcwck", "kkkkk"],
+  transit: ["kkkkk", "kbwbk", "kwbwk", "kbwbk", "kkkkk"],
+  hotel: ["kkkkk", "kgggk", "kwwgk", "kwwwk", "kkkkk"],
+  poi: [".kkk.", "kwwwk", "kwwwk", ".kkk."],
 };
 const MARKER_COLORS: Record<string, string> = {
   k: INK,
@@ -164,11 +176,33 @@ const MARKER_COLORS: Record<string, string> = {
   w: "#f4ecd8",
   h: "#ff7a2a",
   b: "#7fb8ff",
+  g: "#6fae4f",
+  o: "#e8913a",
+  m: "#d94f8a",
+  p: "#9a6ae0",
+  s: "#8a8f9c",
+  c: "#3fa9b8",
 };
 
+export type MarkerKind =
+  | PlaceKind
+  | "pin"
+  | "airport"
+  | "port"
+  | "peak"
+  | "food"
+  | "shop"
+  | "culture"
+  | "worship"
+  | "health"
+  | "school"
+  | "transit"
+  | "hotel"
+  | "poi";
+
 const markerCache = new Map<string, Sprite | null>();
-/** A place marker by kind, or a named one: "pin", "airport", "port". */
-export function markerSprite(kind: PlaceKind | "pin" | "airport" | "port"): Sprite | null {
+/** A place marker by kind, or a named one: "pin", "airport", "port", "peak", a kind of place. */
+export function markerSprite(kind: MarkerKind): Sprite | null {
   const key = String(kind);
   const hit = markerCache.get(key);
   if (hit !== undefined) return hit;

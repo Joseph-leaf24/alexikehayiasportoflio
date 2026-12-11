@@ -35,9 +35,9 @@ describe("map data", () => {
     expect(data.readyLod(0)).toBe(0);
   });
 
-  it("draws sea, coast and land from the palette only", async () => {
+  it("draws sea, coast and land from the palette only in the map style", async () => {
     const data = await MapData.load("", fakeFetch(files));
-    for (const name of ["map", "terrain"] as const) {
+    for (const name of ["map"] as const) {
       const st = STYLES[name];
       const out = new Uint32Array(16 * 16);
       renderTile(data, 2, 2, 1, 0, { style: name }, out);
@@ -49,6 +49,24 @@ describe("map data", () => {
       renderTile(data, 2, 0, 1, 0, { style: name }, out);
       const sea = [...st.depth, st.shallow, st.glint, st.edge, st.edgeDot];
       expect([...new Set(out)].every((c) => sea.includes(c))).toBe(true);
+    }
+  });
+
+  it("gives the terrain style shallows, a shore and open sea", async () => {
+    const data = await MapData.load("", fakeFetch(files));
+    const st = STYLES.terrain;
+    const out = new Uint32Array(16 * 16);
+    renderTile(data, 2, 2, 1, 0, { style: "terrain" }, out);
+    const colours = new Set(out);
+    expect(st.land.some((c) => colours.has(c))).toBe(true);
+    // A tile far from the country is all open sea: the deep bands, lightened by wave crests
+    renderTile(data, 2, 0, 1, 0, { style: "terrain" }, out);
+    const lum = (c: number) => unpack(c).reduce((a, v) => a + v, 0);
+    const deepest = Math.min(...st.depth.map(lum));
+    for (const c of new Set(out)) {
+      const [r, , b] = unpack(c);
+      expect(b).toBeGreaterThan(r);
+      expect(lum(c)).toBeGreaterThanOrEqual(deepest);
     }
   });
 

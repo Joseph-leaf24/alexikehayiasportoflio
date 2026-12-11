@@ -1,0 +1,1043 @@
+/**
+ * Life on the map: trains run along the real railways, cars along the streets of the city in view,
+ * barges up the rivers, ferries on their routes, ships across the open sea and planes between the
+ * airports, each drawn as a few pixels on a canvas over the tiles. The tracks come from the map's
+ * own data (OpenStreetMap close up, Natural Earth further out), so everything moves where it would.
+ */
+import type { Layer } from "./geometry";
+import { Atmosphere, type Frame as SkyFrame } from "./atmosphere";
+import { kmPerUnit, latToY, visibleTiles, worldPx, yToLat, type View } from "./mercator";
+import type { OsmStore, OsmTile } from "./osm";
+import { OSM_ROAD, RAIL, WATERWAY } from "./osmCodes";
+import type { MapData } from "./store";
+import { LabelKind } from "./types";
+
+/** What the moving things need from the map. */
+export interface LifeHost {
+  readonly view: View;
+  readonly tilePx: number;
+  readonly data: MapData;
+  readonly osm: OsmStore | null;
+  /** 0 by day – 1 at night, at a Mercator point. */
+  darkAt(x: number, y: number): number;
+  /** Whether the map shows open water at a point (null when that part is not drawn yet). */
+  waterAt(x: number, y: number): boolean | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------------------------
+
+export interface Pose {
+  x: number;
+  y: number;
+  /** Unit direction of travel. */
+  dx: number;
+  dy: number;
+}
+
+/** A polyline in Mercator units with its length measured, to move along. */
+export class Path {
+  readonly cum: Float64Array;
+  readonly length: number;
+
+  constructor(readonly pts: Float64Array) {
+    const n = pts.length / 2;
+    this.cum = new Float64Array(n);
+    for (let i = 1; i < n; i++)
+      this.cum[i] = this.cum[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+    this.length = this.cum[n - 1] ?? 0;
+  }
+
+  /** Where distance `s` along the path is, heading forwards (dir 1) or backwards (-1). */
+  at(s: number, dir: 1 | -1, out: Pose = { x: 0, y: 0, dx: 1, dy: 0 }): Pose {
+    const { cum, pts } = this;
+    const n = cum.length;
+    const t = Math.max(0, Math.min(this.length, s));
+    let lo = 0;
+    let hi = n - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= t) lo = mid;
+      else hi = mid;
+    }
+    const seg = cum[hi] - cum[lo] || 1;
+    const k = (t - cum[lo]) / seg;
+    const ax = pts[lo * 2];
+    const ay = pts[lo * 2 + 1];
+    const bx = pts[hi * 2];
+    const by = pts[hi * 2 + 1];
+    out.x = ax + (bx - ax) * k;
+    out.y = ay + (by - ay) * k;
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    out.dx = ((bx - ax) / len) * dir;
+    out.dy = ((by - ay) / len) * dir;
+    return out;
+  }
+}
+
+/**
+ * Segments of many paths in a grid, to find where a track carries on: across a tile edge (where
+ * the vector tiles cut it) or at a junction.
+ */
+export class Network {
+  private cells = new Map<number, number[]>();
+  private refs: { path: Path; i: number }[] = [];
+
+  constructor(
+    readonly paths: Path[],
+    private cell: number
+  ) {
+    for (const path of paths) {
+      const p = path.pts;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const r = this.refs.push({ path, i: i / 2 }) - 1;
+        const c0 = Math.floor(Math.min(p[i], p[i + 2]) / cell);
+        const c1 = Math.floor(Math.max(p[i], p[i + 2]) / cell);
+        const r0 = Math.floor(Math.min(p[i + 1], p[i + 3]) / cell);
+        const r1 = Math.floor(Math.max(p[i + 1], p[i + 3]) / cell);
+        if ((c1 - c0 + 1) * (r1 - r0 + 1) > 64) continue;
+        for (let cy = r0; cy <= r1; cy++)
+          for (let cx = c0; cx <= c1; cx++) {
+            const k = cy * 1048576 + cx;
+            const list = this.cells.get(k);
+            if (list) list.push(r);
+            else this.cells.set(k, [r]);
+          }
+      }
+    }
+  }
+
+  /**
+   * A path that passes within `tol` of (x, y), other than `not`, and the distance along it and the
+   * direction that best keep heading (hx, hy); null when the track ends here.
+   */
+  continueFrom(x: number, y: number, hx: number, hy: number, tol: number, not: Path) {
+    const cx = Math.floor(x / this.cell);
+    const cy = Math.floor(y / this.cell);
+    let best: { path: Path; s: number; dir: 1 | -1 } | null = null;
+    let bestScore = -Infinity;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        for (const r of this.cells.get((cy + dy) * 1048576 + cx + dx) ?? []) {
+          const { path, i } = this.refs[r];
+          if (path === not) continue;
+          const p = path.pts;
+          const ax = p[i * 2];
+          const ay = p[i * 2 + 1];
+          const bx = p[i * 2 + 2];
+          const by = p[i * 2 + 3];
+          const vx = bx - ax;
+          const vy = by - ay;
+          const l2 = vx * vx + vy * vy || 1;
+          const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2));
+          const d = Math.hypot(ax + vx * t - x, ay + vy * t - y);
+          if (d > tol) continue;
+          const l = Math.sqrt(l2);
+          const along = (vx * hx + vy * hy) / l;
+          const dir: 1 | -1 = along >= 0 ? 1 : -1;
+          const s = path.cum[i] + t * l;
+          // Room left to run in that direction counts too: no turning into a stub
+          const room = dir === 1 ? path.length - s : s;
+          if (room < tol * 2) continue;
+          const score = Math.abs(along) - d / tol;
+          if (score > bestScore) {
+            bestScore = score;
+            best = { path, s, dir };
+          }
+        }
+    return best;
+  }
+}
+
+/** The 8 directions sprites are drawn in: the nearest to (dx, dy), as whole-pixel steps. */
+export function dir8(dx: number, dy: number): [number, number] {
+  const a = Math.round((Math.atan2(dy, dx) / Math.PI) * 4);
+  const DIRS: [number, number][] = [
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+  ];
+  return DIRS[(a + 8) % 8];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Movers
+// ---------------------------------------------------------------------------------------------
+
+type Kind = "train" | "tram" | "car" | "barge" | "ferry" | "ship" | "plane" | "walker" | "sail";
+
+interface Mover {
+  kind: Kind;
+  /** Along a path… */
+  path: Path | null;
+  s: number;
+  dir: 1 | -1;
+  /** …or free (ships, planes): position and heading. */
+  x: number;
+  y: number;
+  hx: number;
+  hy: number;
+  /** Planes fly to here. */
+  tx: number;
+  ty: number;
+  /** Its own pace: a factor on its kind's speed. */
+  speed: number;
+  /** Livery and length (cars of a train, size of a ship). */
+  look: number;
+  size: number;
+  /** Trail of recent positions (planes' contrails, ships' wakes). */
+  trail: number[];
+  age: number;
+}
+
+/** Screen pixels a second at least, so things visibly move however far out you are. */
+const SPEED: Record<Kind, number> = {
+  plane: 34,
+  train: 24,
+  tram: 9,
+  car: 13,
+  ferry: 7,
+  barge: 4,
+  ship: 5,
+  walker: 2,
+  sail: 3,
+};
+/** Real speeds (metres a second), which take over close up. */
+const REAL: Record<Kind, number> = {
+  plane: 230,
+  train: 33,
+  tram: 9,
+  car: 11,
+  ferry: 9,
+  barge: 3,
+  ship: 7,
+  walker: 1.4,
+  sail: 3,
+};
+/** Real sizes (metres): length and width. */
+const SIZE: Record<Kind, [number, number]> = {
+  plane: [45, 40],
+  train: [26, 3],
+  tram: [10, 2.6],
+  car: [4.5, 1.9],
+  ferry: [150, 26],
+  barge: [85, 10],
+  ship: [180, 28],
+  walker: [0.6, 0.6],
+  sail: [10, 3.4],
+};
+/** Screen pixels a second for a kind, `mPerCss` metres to the CSS pixel. */
+export const speedFor = (kind: Kind, mPerCss: number) => Math.min(320, Math.max(SPEED[kind], REAL[kind] / mPerCss));
+
+const LIVERIES = {
+  train: [
+    ["#c8281e", "#e6e1d6"],
+    ["#1f4fa0", "#d9dde4"],
+    ["#f0c419", "#5a5f6a"],
+    ["#e6e1d6", "#c8281e"],
+    ["#2f7d4f", "#d8d3c4"],
+  ],
+  car: ["#e6e1d6", "#2a2c33", "#c8281e", "#1f4fa0", "#8a8f96", "#f0c419", "#5c7a52", "#b8bcc4"],
+  hull: ["#7a2620", "#22283a", "#2f4f7a", "#3a3d44"],
+  cargo: ["#c8502e", "#2f7d9a", "#d9a82a", "#5c8a3e", "#a33a5a"],
+};
+
+/** CSS pixels per sprite pixel: the size of the map's own art pixels (384 px tiles of 128). */
+const SPRITE_PX = 3;
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+
+/** How many of each kind fit the view: by screen area, and only from the zoom they make sense. */
+function wanted(kind: Kind, zoom: number, area: number) {
+  const per = area / 250000;
+  switch (kind) {
+    case "plane":
+      return Math.round(per * 3 + 2);
+    case "ship":
+      // Past zoom 16 a container ship would fill the screen: only barges and ferries come that close
+      return zoom >= 3 && zoom < 16 ? Math.round(per * (zoom < 6 ? 7 : zoom < 10 ? 5 : 2)) : 0;
+    case "ferry":
+      return zoom >= 5 ? Math.round(per * 3) : 0;
+    case "train":
+      return zoom >= 5 ? Math.round(per * (zoom < 8 ? 10 : zoom < 12 ? 8 : 5)) : 0;
+    case "tram":
+      return zoom >= 13 ? Math.round(per * 6) : 0;
+    case "barge":
+      return zoom >= 9 ? Math.round(per * 4) : 0;
+    case "car":
+      return zoom >= 12 ? Math.round(per * (zoom < 14 ? 40 : zoom < 17 ? 70 : zoom < 19 ? 40 : 22)) : 0;
+    case "walker":
+      return zoom >= 17 ? Math.round(per * 45) : 0;
+    case "sail":
+      return zoom >= 9 ? Math.round(per * (zoom < 13 ? 8 : 5)) : 0;
+  }
+}
+
+const KINDS: Kind[] = ["plane", "ship", "ferry", "train", "tram", "barge", "car", "walker", "sail"];
+const PEOPLE = ["#c8281e", "#1f4fa0", "#f0c419", "#2a2c33", "#e6e1d6", "#5c7a52", "#d94f8a", "#e8913a"];
+
+export class Life {
+  enabled = true;
+  /** Whether the sky (clouds, birds, glints, smoke, aurora) is drawn. */
+  skyOn = true;
+  private movers: Mover[] = [];
+  private nets: Partial<Record<Kind, Network>> = {};
+  private census = 0;
+  private censusKey = "";
+  private raf = 0;
+  private last = 0;
+  private ctx: CanvasRenderingContext2D | null;
+  private pose: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
+  /** Clouds, glints, birds, smoke and the northern lights. */
+  readonly sky: Atmosphere;
+  private skyFrame: SkyFrame = { W: 1, dpr: 1, ox: 0, oy: 0, width: 1, height: 1, t: 0 };
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private host: LifeHost
+  ) {
+    this.ctx = canvas.getContext("2d");
+    this.sky = new Atmosphere({
+      get view() {
+        return host.view;
+      },
+      darkAt: (x, y) => host.darkAt(x, y),
+      waterAt: (x, y) => host.waterAt(x, y),
+      osmTiles: () => this.osmInView(host.view),
+    });
+  }
+
+  start() {
+    if (this.raf || typeof requestAnimationFrame !== "function") return;
+    const loop = (t: number) => {
+      this.raf = requestAnimationFrame(loop);
+      // 30 frames a second is plenty for pixels on the move, and kinder to the battery
+      if (t - this.last < 30) return;
+      const dt = this.last ? Math.min(100, t - this.last) : 16;
+      this.last = t;
+      this.frame(t, dt);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  stop() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.last = 0;
+  }
+
+  setEnabled(on: boolean) {
+    this.enabled = on;
+    if (on) this.start();
+    else {
+      this.stop();
+      this.movers = [];
+      this.ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+  }
+
+  /** Move everything by `dt` milliseconds and draw it. */
+  frame(t: number, dt: number) {
+    const v = this.host.view;
+    const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+    const w = Math.round(v.width * dpr);
+    const h = Math.round(v.height * dpr);
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    const W = worldPx(v.zoom, this.host.tilePx);
+    // Who should be here: a new census when the view has moved on, or every few seconds
+    const key = `${Math.round(v.zoom * 4)}/${Math.round((v.cx * W) / 200)}/${Math.round((v.cy * W) / 200)}`;
+    if (key !== this.censusKey || t - this.census > 2500) {
+      this.censusKey = key;
+      this.census = t;
+      this.takeCensus(v, W);
+    }
+    // Metres to the CSS pixel at the centre of the view: real sizes and speeds close up
+    const mPerCss = (kmPerUnit(yToLat(v.cy)) * 1000) / W;
+    this.move(dt, W, mPerCss);
+    this.skyFrame = { W, dpr, ox: v.width / 2 - v.cx * W, oy: v.height / 2 - v.cy * W, width: w, height: h, t };
+    this.sky.update(this.skyFrame, dt);
+    this.draw(v, W, dpr, mPerCss);
+  }
+
+  /** Gather the tracks in view, drop what has left it, and bring in what is missing. */
+  private takeCensus(v: View, W: number) {
+    const m = 0.15;
+    const x0 = v.cx - (v.width / 2 / W) * (1 + m);
+    const x1 = v.cx + (v.width / 2 / W) * (1 + m);
+    const y0 = v.cy - (v.height / 2 / W) * (1 + m);
+    const y1 = v.cy + (v.height / 2 / W) * (1 + m);
+    const inView = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const tracks = this.gatherTracks(v, x0, y0, x1, y1);
+    const tol = 6 / W;
+    for (const k of Object.keys(tracks) as Kind[]) this.nets[k] = new Network(tracks[k]!, tol * 4);
+
+    this.movers = this.movers.filter((mv) => {
+      const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y };
+      if (mv.kind === "plane") return mv.age < 120000 && (inView(at.x, at.y) || inView(mv.tx, mv.ty));
+      // Gone when out of view, or when its kind no longer belongs at this zoom
+      return inView(at.x, at.y) && wanted(mv.kind, v.zoom, v.width * v.height) > 0;
+    });
+
+    const area = v.width * v.height;
+    for (const kind of KINDS) {
+      let have = this.movers.filter((mv) => mv.kind === kind).length;
+      const want = wanted(kind, v.zoom, area);
+      // Boats near the coast are hard to place at random: they get more tries
+      const tries0 = want * (kind === "sail" ? 12 : 3);
+      for (let tries = 0; have < want && tries < tries0; tries++) {
+        const mv = this.spawn(kind, v, W, x0, y0, x1, y1, tracks[kind]);
+        if (mv) {
+          this.movers.push(mv);
+          have++;
+        }
+      }
+    }
+  }
+
+  /** Railways, streets, rivers and ferry routes in view, as paths. */
+  private gatherTracks(v: View, x0: number, y0: number, x1: number, y1: number) {
+    const out: Partial<Record<Kind, Path[]>> = { train: [], tram: [], car: [], barge: [], ferry: [], walker: [] };
+    const hits = (l: Layer, f: number) =>
+      l.featBox[f * 4] <= x1 && l.featBox[f * 4 + 2] >= x0 && l.featBox[f * 4 + 1] <= y1 && l.featBox[f * 4 + 3] >= y0;
+    const take = (l: Layer, f: number, into: Path[]) => {
+      for (let r = l.featRing[f]; r < l.featRing[f] + l.featRings[f]; r++) {
+        const n = l.ringPoints[r];
+        if (n < 2) continue;
+        const o = l.ringOffset[r];
+        const pts = new Float64Array(n * 2);
+        for (let i = 0; i < n * 2; i += 2) {
+          pts[i] = l.ox + l.coords[o + i] * l.k;
+          pts[i + 1] = l.oy + l.coords[o + i + 1] * l.k;
+        }
+        const path = new Path(pts);
+        if (path.length > 0) into.push(path);
+      }
+    };
+    const z = v.zoom;
+    const osmTiles = this.osmInView(v);
+    if (osmTiles.length && z >= 7) {
+      for (const t of osmTiles) {
+        const { rail, road, waterway } = t;
+        for (let f = 0; f < rail.attrs.length; f++) {
+          const a = rail.attrs[f];
+          if (!hits(rail, f)) continue;
+          if (a === RAIL.Main || (a === RAIL.Light && z >= 11)) take(rail, f, out.train!);
+          else if (a === RAIL.Tram && z >= 13) take(rail, f, out.tram!);
+        }
+        for (let f = 0; f < road.attrs.length; f++) {
+          const cls = road.attrs[f] & 255;
+          if (!hits(road, f)) continue;
+          if (cls === OSM_ROAD.Ferry) take(road, f, out.ferry!);
+          else if (z >= 12) {
+            const busy =
+              cls === OSM_ROAD.Motorway ||
+              cls === OSM_ROAD.Trunk ||
+              cls === OSM_ROAD.Primary ||
+              cls === OSM_ROAD.Secondary ||
+              (cls === OSM_ROAD.Tertiary && z >= 13) ||
+              (cls === OSM_ROAD.Minor && z >= 14);
+            if (busy) take(road, f, out.car!);
+            if (z >= 17 && (cls === OSM_ROAD.Path || cls === OSM_ROAD.Minor || cls === OSM_ROAD.Tertiary))
+              take(road, f, out.walker!);
+          }
+        }
+        if (z >= 9)
+          for (let f = 0; f < waterway.attrs.length; f++)
+            if ((waterway.attrs[f] === WATERWAY.River || waterway.attrs[f] === WATERWAY.Canal) && hits(waterway, f))
+              take(waterway, f, out.barge!);
+      }
+    }
+    if (!out.train!.length || !out.ferry!.length) {
+      // Further out (or before the streets arrive): Natural Earth's railways and ferry routes
+      const d = this.host.data;
+      const lod = d.readyLod(d.lodFor(z));
+      const rails = d.layer("rails", lod);
+      if (rails && !out.train!.length)
+        for (let f = 0; f < rails.attrs.length; f++)
+          if (rails.attrs[f] / 10 <= z + 1 && hits(rails, f)) take(rails, f, out.train!);
+      const roads = d.layer("roads", lod);
+      if (roads && !out.ferry!.length)
+        for (let f = 0; f < roads.attrs.length; f++)
+          if ((roads.attrs[f] & 255) === OSM_ROAD.Ferry && hits(roads, f)) take(roads, f, out.ferry!);
+    }
+    return out;
+  }
+
+  /** The OpenStreetMap tiles that have arrived for the view. */
+  private osmInView(v: View) {
+    const osm = this.host.osm;
+    if (!osm) return [];
+    const tz = Math.max(0, Math.min(22, Math.floor(v.zoom + 1e-6)));
+    const r = visibleTiles(v, this.host.tilePx, tz);
+    const seen = new Set<OsmTile>();
+    for (let x = r.x0; x <= r.x1; x++)
+      for (let y = r.y0; y <= r.y1; y++) {
+        const t = osm.get(tz, x, y);
+        if (t) seen.add(t);
+      }
+    return [...seen];
+  }
+
+  private spawn(
+    kind: Kind,
+    v: View,
+    W: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    tracks: Path[] | undefined
+  ): Mover | null {
+    const base: Mover = {
+      kind,
+      path: null,
+      s: 0,
+      dir: 1,
+      x: 0,
+      y: 0,
+      hx: 1,
+      hy: 0,
+      tx: 0,
+      ty: 0,
+      speed: rand(0.8, 1.2),
+      look: Math.floor(Math.random() * 1000),
+      size: 1,
+      trail: [],
+      age: 0,
+    };
+    if (kind === "plane") {
+      // Between two airports, at least one of them near the view, or across it
+      const ports = this.host.data.labels.filter((l) => l[3] === LabelKind.Airport && l[4] <= 8.5);
+      if (ports.length < 2) return null;
+      const a = pick(ports);
+      const b = pick(ports);
+      if (a === b) return null;
+      const near = (x: number, y: number) =>
+        x > x0 - (x1 - x0) && x < x1 + (x1 - x0) && y > y0 - (y1 - y0) && y < y1 + (y1 - y0);
+      if (!near(a[1], a[2]) && !near(b[1], b[2])) return null;
+      const d = Math.hypot(b[1] - a[1], b[2] - a[2]);
+      if (d < (4 / W) * 60) return null;
+      // Start part-way, so the sky is busy from the first frame
+      const k = Math.random() * 0.7;
+      Object.assign(base, {
+        x: a[1] + (b[1] - a[1]) * k,
+        y: a[2] + (b[2] - a[2]) * k,
+        hx: (b[1] - a[1]) / d,
+        hy: (b[2] - a[2]) / d,
+        tx: b[1],
+        ty: b[2],
+      });
+      return base;
+    }
+    if (kind === "sail") {
+      // Sailing boats stay near the coast: water here, land within a stone's throw on screen
+      const x = rand(x0, x1);
+      const y = rand(y0, y1);
+      if (this.host.waterAt(x, y) !== true) return null;
+      const near = [
+        [110, 0],
+        [-110, 0],
+        [0, 110],
+        [0, -110],
+        [55, 55],
+        [-55, -55],
+        [55, -55],
+        [-55, 55],
+      ].some(([ox, oy]) => this.host.waterAt(x + ox / W, y + oy / W) === false);
+      const clear = [
+        [8, 0],
+        [-8, 0],
+        [0, 8],
+        [0, -8],
+      ].every(([ox, oy]) => this.host.waterAt(x + ox / W, y + oy / W) !== false);
+      if (!near || !clear) return null;
+      // Sailing across the wind, from the west-south-west
+      const a = (Math.random() < 0.5 ? -1 : 1) * rand(0.9, 1.9) + 0.35;
+      Object.assign(base, { x, y, hx: Math.cos(a), hy: Math.sin(a) });
+      return base;
+    }
+    if (kind === "ship") {
+      const x = rand(x0, x1);
+      const y = rand(y0, y1);
+      if (this.host.waterAt(x, y) !== true) return null;
+      // Ships keep off the shore: the next few pixels around must be water too
+      for (const [ox, oy] of [
+        [10, 0],
+        [-10, 0],
+        [0, 10],
+        [0, -10],
+      ])
+        if (this.host.waterAt(x + ox / W, y + oy / W) === false) return null;
+      const a = rand(0, Math.PI * 2);
+      Object.assign(base, { x, y, hx: Math.cos(a), hy: Math.sin(a), size: Math.random() < 0.3 ? 2 : 1 });
+      return base;
+    }
+    if (!tracks?.length) return null;
+    const path = pick(tracks);
+    const minLen = (kind === "train" ? 30 : 10) / W;
+    if (path.length < minLen) return null;
+    const s = rand(0, path.length);
+    const at = path.at(s, 1, this.pose);
+    if (at.x < x0 || at.x > x1 || at.y < y0 || at.y > y1) return null;
+    base.path = path;
+    base.s = s;
+    base.dir = Math.random() < 0.5 ? 1 : -1;
+    base.size = kind === "train" ? (v.zoom < 9 ? 4 : 6) + Math.floor(Math.random() * 4) : kind === "tram" ? 3 : 1;
+    return base;
+  }
+
+  private move(dt: number, W: number, mPerCss: number) {
+    const host = this.host;
+    for (const mv of this.movers) {
+      mv.age += dt;
+      const step = (speedFor(mv.kind, mPerCss) * mv.speed * dt) / 1000 / W;
+      if (mv.path) {
+        mv.s += step * mv.dir;
+        const end = mv.dir === 1 ? mv.s >= mv.path.length : mv.s <= 0;
+        if (end) {
+          const at = mv.path.at(mv.s, mv.dir, this.pose);
+          const next = this.nets[mv.kind]?.continueFrom(at.x, at.y, at.dx, at.dy, 6 / W, mv.path);
+          if (next) {
+            mv.path = next.path;
+            mv.s = next.s;
+            mv.dir = next.dir;
+          } else {
+            // The end of the line: back the way it came
+            mv.dir = mv.dir === 1 ? -1 : 1;
+            mv.s = Math.max(0, Math.min(mv.path.length, mv.s));
+          }
+        }
+        continue;
+      }
+      if (mv.kind === "plane") {
+        const dx = mv.tx - mv.x;
+        const dy = mv.ty - mv.y;
+        const d = Math.hypot(dx, dy);
+        if (d < step * 2) mv.age = Infinity;
+        mv.trail.push(mv.x, mv.y);
+        if (mv.trail.length > 40) mv.trail.splice(0, 2);
+        mv.x += mv.hx * step;
+        mv.y += mv.hy * step;
+        continue;
+      }
+      // Ships: keep going while there is water ahead, turn away from land, wander a little
+      const look = 12 / W;
+      if (host.waterAt(mv.x + mv.hx * look, mv.y + mv.hy * look) === false) {
+        const a0 = Math.atan2(mv.hy, mv.hx);
+        let turned = false;
+        for (const da of [0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2, Math.PI]) {
+          const a = a0 + da;
+          if (host.waterAt(mv.x + Math.cos(a) * look, mv.y + Math.sin(a) * look) !== false) {
+            mv.hx = Math.cos(a);
+            mv.hy = Math.sin(a);
+            turned = true;
+            break;
+          }
+        }
+        if (!turned) continue;
+      } else if (Math.random() < dt / 4000) {
+        const a = Math.atan2(mv.hy, mv.hx) + rand(-0.25, 0.25);
+        mv.hx = Math.cos(a);
+        mv.hy = Math.sin(a);
+      }
+      mv.trail.push(mv.x, mv.y);
+      if (mv.trail.length > 16) mv.trail.splice(0, 2);
+      mv.x += mv.hx * step;
+      mv.y += mv.hy * step;
+    }
+    this.movers = this.movers.filter((mv) => mv.age !== Infinity);
+  }
+
+  private draw(v: View, W: number, dpr: number, mPerCss: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    // One sprite pixel: one art pixel of the map at a whole zoom
+    const u = Math.max(1, Math.round(SPRITE_PX * dpr));
+    const ox = v.width / 2 - v.cx * W;
+    const oy = v.height / 2 - v.cy * W;
+    const sx = (x: number) => Math.round(((x * W + ox) * dpr) / u) * u;
+    const sy = (y: number) => Math.round(((y * W + oy) * dpr) / u) * u;
+    const px = (x: number, y: number, c: string) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x, y, u, u);
+    };
+    const host = this.host;
+    // Low things first: boats, then trains and traffic, then planes over everything
+    const order: Kind[] = ["sail", "barge", "ferry", "ship", "walker", "car", "tram", "train", "plane"];
+    /** Device pixels for a length in metres. */
+    const dev = (m: number) => (m / mPerCss) * dpr;
+    const sky = this.skyOn ? this.sky : null;
+    sky?.drawWater(ctx, this.skyFrame);
+    for (const kind of order) {
+      // Smoke, birds and clouds over the ground traffic; planes fly above the clouds
+      if (kind === "plane" && sky) {
+        sky.drawLow(ctx, this.skyFrame);
+        sky.drawHigh(ctx, this.skyFrame);
+      }
+      for (const mv of this.movers) {
+        if (mv.kind !== kind) continue;
+        const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y, dx: mv.hx, dy: mv.hy };
+        // Cars keep to the right of their road, people to the pavements
+        const side = kind === "car" ? 1.8 : kind === "walker" ? (mv.look & 1 ? 1 : -1) * (mv.look & 2 ? 4.6 : 1) : 0;
+        const fxs = (at.x * W + ox) * dpr - at.dy * dev(side);
+        const fys = (at.y * W + oy) * dpr + at.dx * dev(side);
+        const X = Math.round(fxs / u) * u;
+        const Y = Math.round(fys / u) * u;
+        const reach = Math.max(40 * u, dev(SIZE[kind][0]) * (kind === "train" ? mv.size : 1));
+        if (X < -reach || Y < -reach || X > this.canvas.width + reach || Y > this.canvas.height + reach) continue;
+        const dark = host.darkAt(at.x, at.y) > 0.5;
+        // Close up, drawn to its real size and turned to its exact heading
+        const L = dev(SIZE[kind][0]);
+        if (L >= (kind === "walker" ? 3 * dpr : kind === "plane" ? 9 * u : 3 * u)) {
+          this.drawLife(ctx, mv, at, fxs, fys, dev, dark, W, mPerCss);
+          continue;
+        }
+        const [fx, fy] = dir8(at.dx, at.dy);
+        // Pixel (a ahead, b to the right) of the sprite's anchor
+        const P = (a: number, b: number, c: string) => px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c);
+        if (kind === "train" || kind === "tram") this.drawTrain(mv, at, W, u, dark, sx, sy, px);
+        else if (kind === "walker") P(0, 0, PEOPLE[mv.look % PEOPLE.length]);
+        else if (kind === "car") {
+          const c = LIVERIES.car[mv.look % LIVERIES.car.length];
+          if (dark) P(0, 0, mv.dir === 1 ? "#ffe9a0" : "#ff4a33");
+          else {
+            P(0, 0, c);
+            if (v.zoom >= 13) P(-1, 0, c);
+          }
+        } else if (kind === "barge") {
+          P(1, 0, "#3a3d44");
+          P(0, 0, LIVERIES.cargo[mv.look % 5]);
+          P(-1, 0, "#3a3d44");
+          if (dark) P(-1, 0, "#ffd36a");
+        } else if (kind === "ferry") {
+          this.wake(mv, sx, sy, u, ctx);
+          P(2, 0, "#e6e1d6");
+          P(1, 0, "#f4f1ea");
+          P(0, 0, "#f4f1ea");
+          P(-1, 0, "#e6e1d6");
+          P(0, -1, "#1f4fa0");
+          P(0, 1, "#1f4fa0");
+          if (dark) {
+            P(1, 0, "#ffd36a");
+            P(-1, 0, "#ffd36a");
+          }
+        } else if (kind === "ship") {
+          this.wake(mv, sx, sy, u, ctx);
+          const hull = LIVERIES.hull[mv.look % 4];
+          const L = mv.size === 2 ? 4 : 2;
+          P(L + 1, 0, hull);
+          for (let a = -L; a <= L; a++) {
+            P(a, -1, hull);
+            P(a, 1, hull);
+            P(a, 0, a === -L ? "#f4f1ea" : mv.size === 2 ? LIVERIES.cargo[(mv.look + a + 9) % 5] : "#8a8f96");
+          }
+          if (dark) {
+            P(-L, 0, "#ffd36a");
+            P(L + 1, 0, "#fff8d6");
+          }
+        } else if (kind === "sail") {
+          this.wake(mv, sx, sy, u, ctx);
+          P(1, 0, "#e6e1d6");
+          P(0, 0, "#8a5a3a");
+          P(-1, 0, "#e6e1d6");
+          // The sail, leaning away from the wind
+          P(0, mv.look & 1 ? 1 : -1, "#ffffff");
+          if (dark) P(0, 0, "#ffd36a");
+        } else if (kind === "plane") this.drawPlane(mv, dark, sx, sy, u, P, ctx, fx, fy, X, Y);
+      }
+    }
+    sky?.drawAurora(ctx, this.skyFrame, latToY);
+  }
+
+  /** A vehicle, boat, plane or person at its real size, turned to its heading. */
+  private drawLife(
+    ctx: CanvasRenderingContext2D,
+    mv: Mover,
+    at: Pose,
+    X: number,
+    Y: number,
+    dev: (m: number) => number,
+    dark: boolean,
+    W: number,
+    mPerCss: number
+  ) {
+    const [lm, wm] = SIZE[mv.kind];
+    const box = (x0: number, y0: number, x1: number, y1: number, c: string) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(dev(x0), dev(y0), dev(x1 - x0), dev(y1 - y0));
+    };
+    const turned = (x: number, y: number, dx: number, dy: number, fn: () => void) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.atan2(dy, dx));
+      fn();
+      ctx.restore();
+    };
+    const kind = mv.kind;
+    if (kind === "train" || kind === "tram") {
+      // Carriages one behind the other along the track, with a gap at each coupling
+      const path = mv.path!;
+      const perM = 1 / (W * mPerCss);
+      const [front, body] = kind === "tram" ? ["#c8281e", "#e6e1d6"] : LIVERIES.train[mv.look % LIVERIES.train.length];
+      const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
+      // Device pixels per Mercator unit
+      const k2d = W * dev(mPerCss);
+      for (let k = 0; k < mv.size; k++) {
+        const s = mv.s - mv.dir * (k * (lm + 0.8) + lm / 2) * perM;
+        if (s < 0 || s > path.length) break;
+        path.at(s, mv.dir, p);
+        const cx = X + (p.x - at.x) * k2d;
+        const cy = Y + (p.y - at.y) * k2d;
+        turned(cx, cy, p.dx, p.dy, () => {
+          box(-lm / 2 + 0.4, -wm / 2 + 0.4, lm / 2 + 0.4, wm / 2 + 0.4, "rgba(10,12,20,0.3)");
+          box(-lm / 2, -wm / 2, lm / 2, wm / 2, k === 0 ? front : body);
+          box(-lm / 2 + 0.6, -wm / 2 + 0.5, lm / 2 - 0.6, wm / 2 - 0.5, k === 0 ? front : "#b9bcc2");
+          // A stripe of windows each side, lit at night
+          const win = dark ? "#ffd36a" : "#2b3440";
+          box(-lm / 2 + 1, -wm / 2, lm / 2 - 1, -wm / 2 + 0.35, win);
+          box(-lm / 2 + 1, wm / 2 - 0.35, lm / 2 - 1, wm / 2, win);
+          if (k === 0) {
+            box(lm / 2 - 1.2, -wm / 2 + 0.3, lm / 2 - 0.4, wm / 2 - 0.3, "#2b3440");
+            if (dark) box(lm / 2, -0.4, lm / 2 + 6, 0.4, "rgba(255,240,190,0.35)");
+          }
+        });
+      }
+      return;
+    }
+    turned(X, Y, at.dx, at.dy, () => {
+      if (kind === "car") {
+        const c = LIVERIES.car[mv.look % LIVERIES.car.length];
+        box(-lm / 2 + 0.3, -wm / 2 + 0.3, lm / 2 + 0.3, wm / 2 + 0.3, "rgba(10,12,20,0.35)");
+        box(-lm / 2, -wm / 2, lm / 2, wm / 2, c);
+        box(lm * 0.08, -wm / 2 + 0.15, lm * 0.28, wm / 2 - 0.15, "#22303d");
+        box(-lm * 0.42, -wm / 2 + 0.2, -lm * 0.3, wm / 2 - 0.2, "#22303d");
+        if (dark) {
+          box(lm / 2 - 0.25, -wm / 2 + 0.15, lm / 2, -wm / 2 + 0.5, "#fff3c0");
+          box(lm / 2 - 0.25, wm / 2 - 0.5, lm / 2, wm / 2 - 0.15, "#fff3c0");
+          ctx.fillStyle = "rgba(255,236,170,0.16)";
+          ctx.beginPath();
+          ctx.moveTo(dev(lm / 2), dev(-wm / 2));
+          ctx.lineTo(dev(lm / 2 + 14), dev(-wm * 1.6));
+          ctx.lineTo(dev(lm / 2 + 14), dev(wm * 1.6));
+          ctx.lineTo(dev(lm / 2), dev(wm / 2));
+          ctx.fill();
+          box(-lm / 2, -wm / 2 + 0.15, -lm / 2 + 0.25, -wm / 2 + 0.5, "#ff3a2a");
+          box(-lm / 2, wm / 2 - 0.5, -lm / 2 + 0.25, wm / 2 - 0.15, "#ff3a2a");
+        }
+      } else if (kind === "walker") {
+        const r = Math.max(dev(0.3), 1);
+        ctx.fillStyle = PEOPLE[mv.look % PEOPLE.length];
+        ctx.fillRect(-r * 1.2, -r * 1.4, r * 2.4, r * 2.8);
+        ctx.fillStyle = mv.look & 4 ? "#3b2a20" : "#e8c39e";
+        ctx.fillRect(-r * 0.7, -r * 0.7, r * 1.4, r * 1.4);
+      } else if (kind === "sail") {
+        // A yacht from above: a white hull, the boom and a sail filled by the wind
+        const tack = mv.look & 1 ? 1 : -1;
+        ctx.fillStyle = "rgba(238,247,242,0.35)";
+        ctx.fillRect(dev(-lm * 1.6), dev(-0.3), dev(lm * 1.1), dev(0.6));
+        ctx.fillStyle = "#f4f1ea";
+        ctx.beginPath();
+        ctx.moveTo(dev(lm / 2), 0);
+        ctx.lineTo(dev(lm * 0.1), dev(-wm / 2));
+        ctx.lineTo(dev(-lm / 2), dev(-wm * 0.4));
+        ctx.lineTo(dev(-lm / 2), dev(wm * 0.4));
+        ctx.lineTo(dev(lm * 0.1), dev(wm / 2));
+        ctx.fill();
+        box(-lm * 0.3, -wm * 0.25, lm * 0.05, wm * 0.25, "#b88a5a");
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.beginPath();
+        ctx.moveTo(dev(lm * 0.12), 0);
+        ctx.quadraticCurveTo(dev(-lm * 0.1), dev(tack * wm * 1.3), dev(-lm * 0.42), dev(tack * wm * 0.9));
+        ctx.lineTo(dev(-lm * 0.42), dev(tack * wm * 0.1));
+        ctx.fill();
+        if (dark) box(-lm * 0.05, -0.15, lm * 0.05, 0.15, "#ffd36a");
+      } else if (kind === "ship" || kind === "ferry" || kind === "barge") {
+        const big = kind === "ship" && mv.size === 2 ? 1.6 : 1;
+        const L = lm * big;
+        const B = wm * big;
+        const hull = kind === "ferry" ? "#f4f1ea" : kind === "barge" ? "#2e3238" : LIVERIES.hull[mv.look % 4];
+        // A short, faint wake (canals are narrow: it must not spill over the banks)
+        ctx.fillStyle = "rgba(238,247,242,0.2)";
+        ctx.beginPath();
+        ctx.moveTo(dev(-L / 2), dev(-B / 2));
+        ctx.lineTo(dev(-L * 0.95), dev(-B * 0.95));
+        ctx.lineTo(dev(-L * 0.95), dev(B * 0.95));
+        ctx.lineTo(dev(-L / 2), dev(B / 2));
+        ctx.fill();
+        ctx.fillStyle = hull;
+        ctx.beginPath();
+        ctx.moveTo(dev(-L / 2), dev(-B / 2));
+        ctx.lineTo(dev(L * 0.36), dev(-B / 2));
+        ctx.lineTo(dev(L / 2), dev(0));
+        ctx.lineTo(dev(L * 0.36), dev(B / 2));
+        ctx.lineTo(dev(-L / 2), dev(B / 2));
+        ctx.fill();
+        if (kind === "ship") {
+          // Containers in rows, the bridge near the stern
+          for (let k = 0; k < 8; k++)
+            box(
+              -L * 0.28 + (k * L * 0.6) / 8,
+              -B * 0.38,
+              -L * 0.28 + ((k + 0.9) * L * 0.6) / 8,
+              B * 0.38,
+              LIVERIES.cargo[(mv.look + k) % 5]
+            );
+          box(-L * 0.44, -B * 0.42, -L * 0.33, B * 0.42, "#f4f1ea");
+        } else if (kind === "ferry") {
+          box(-L * 0.4, -B * 0.4, L * 0.25, B * 0.4, "#e6e1d6");
+          box(-L * 0.4, -B * 0.4, L * 0.25, -B * 0.32, "#1f4fa0");
+          box(-L * 0.4, B * 0.32, L * 0.25, B * 0.4, "#1f4fa0");
+          box(-L * 0.05, -B * 0.12, L * 0.05, B * 0.12, "#c8281e");
+        } else {
+          box(-L * 0.3, -B * 0.36, L * 0.3, B * 0.36, LIVERIES.cargo[mv.look % 5]);
+          box(-L * 0.46, -B * 0.3, -L * 0.36, B * 0.3, "#e6e1d6");
+        }
+        if (dark) {
+          box(L * 0.45, -0.6, L / 2, 0.6, "#fff8d6");
+          box(-L * 0.44, -B * 0.42, -L * 0.33, B * 0.42, "rgba(255,211,106,0.8)");
+        }
+      } else if (kind === "plane") {
+        // Seen from above: fuselage, swept wings, tailplane; capped so it never fills the screen
+        const k = Math.min(1, (260 * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1)) / dev(lm));
+        const L = lm * k;
+        const S = wm * k;
+        ctx.fillStyle = "rgba(10,12,20,0.22)";
+        ctx.fillRect(dev(-L / 2) + 18, dev(-L * 0.05) + 18, dev(L), dev(L * 0.1));
+        ctx.fillStyle = "#f7f5ef";
+        ctx.beginPath();
+        ctx.moveTo(dev(L * 0.06), dev(-L * 0.05));
+        ctx.lineTo(dev(-L * 0.12), dev(-S / 2));
+        ctx.lineTo(dev(-L * 0.22), dev(-S / 2));
+        ctx.lineTo(dev(-L * 0.12), dev(-L * 0.05));
+        ctx.lineTo(dev(-L * 0.12), dev(L * 0.05));
+        ctx.lineTo(dev(-L * 0.22), dev(S / 2));
+        ctx.lineTo(dev(-L * 0.12), dev(S / 2));
+        ctx.lineTo(dev(L * 0.06), dev(L * 0.05));
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(dev(-L * 0.38), dev(-L * 0.04));
+        ctx.lineTo(dev(-L * 0.47), dev(-S * 0.18));
+        ctx.lineTo(dev(-L * 0.5), dev(-S * 0.18));
+        ctx.lineTo(dev(-L * 0.5), dev(S * 0.18));
+        ctx.lineTo(dev(-L * 0.47), dev(S * 0.18));
+        ctx.lineTo(dev(-L * 0.38), dev(L * 0.04));
+        ctx.fill();
+        box(-L / 2, -L * 0.05, L / 2, L * 0.05, "#e9e6de");
+        box(L * 0.42, -L * 0.035, L * 0.47, L * 0.035, "#2b3440");
+        if (dark || (mv.age / 500) % 2 < 1) {
+          box(-L * 0.2, -S / 2, -L * 0.17, -S / 2 + 0.6, "#ff3a2a");
+          box(-L * 0.2, S / 2 - 0.6, -L * 0.17, S / 2, "#3aff6a");
+        }
+      }
+    });
+  }
+
+  private drawTrain(
+    mv: Mover,
+    head: Pose,
+    W: number,
+    u: number,
+    dark: boolean,
+    sx: (x: number) => number,
+    sy: (y: number) => number,
+    px: (x: number, y: number, c: string) => void
+  ) {
+    const path = mv.path!;
+    const [front, body] = mv.kind === "tram" ? ["#c8281e", "#e6e1d6"] : LIVERIES.train[mv.look % LIVERIES.train.length];
+    const gap = SPRITE_PX / W; // one carriage per sprite pixel
+    const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
+    let lastX = NaN;
+    let lastY = NaN;
+    for (let k = 0; k < mv.size; k++) {
+      const s = mv.s - mv.dir * k * gap;
+      if (s < 0 || s > path.length) break;
+      path.at(s, mv.dir, p);
+      const X = sx(p.x);
+      const Y = sy(p.y);
+      if (X === lastX && Y === lastY) continue;
+      lastX = X;
+      lastY = Y;
+      // Lit windows by night, the locomotive's lamp ahead
+      const c = k === 0 ? front : dark ? (k % 2 ? "#ffd36a" : "#5a4632") : k % 3 === 2 ? front : body;
+      px(X, Y, c);
+    }
+    if (dark) {
+      const [fx, fy] = dir8(head.dx, head.dy);
+      px(sx(head.x) + fx * u, sy(head.y) + fy * u, "#fff8d6");
+    }
+  }
+
+  private wake(
+    mv: Mover,
+    sx: (x: number) => number,
+    sy: (y: number) => number,
+    u: number,
+    ctx: CanvasRenderingContext2D
+  ) {
+    const t = mv.trail;
+    for (let i = 0; i + 1 < t.length; i += 4) {
+      const a = (i / t.length) * 0.45;
+      ctx.fillStyle = `rgba(238,247,242,${a.toFixed(2)})`;
+      ctx.fillRect(sx(t[i]), sy(t[i + 1]), u, u);
+    }
+  }
+
+  private drawPlane(
+    mv: Mover,
+    dark: boolean,
+    sx: (x: number) => number,
+    sy: (y: number) => number,
+    u: number,
+    P: (a: number, b: number, c: string) => void,
+    ctx: CanvasRenderingContext2D,
+    fx: number,
+    fy: number,
+    X: number,
+    Y: number
+  ) {
+    // Contrail, fading behind
+    const t = mv.trail;
+    for (let i = 0; i + 1 < t.length; i += 2) {
+      const a = (i / t.length) * (dark ? 0.12 : 0.35);
+      ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
+      ctx.fillRect(sx(t[i]), sy(t[i + 1]), u, u);
+    }
+    // Shadow on the ground, down and to the right
+    const shape: [number, number][] = [
+      [2, 0],
+      [1, 0],
+      [0, 0],
+      [-1, 0],
+      [-2, 0],
+      [0, -1],
+      [0, -2],
+      [0, 1],
+      [0, 2],
+      [-2, -1],
+      [-2, 1],
+    ];
+    if (!dark) {
+      ctx.fillStyle = "rgba(10,12,20,0.28)";
+      for (const [a, b] of shape)
+        ctx.fillRect(X + (fx * a - fy * b) * u + 5 * u, Y + (fy * a + fx * b) * u + 6 * u, u, u);
+    }
+    for (const [a, b] of shape) P(a, b, a === 2 ? "#cfd4dc" : "#f7f5ef");
+    if (dark || (mv.age / 500) % 2 < 1) {
+      // Navigation lights: red to port (left), green to starboard, blinking white at the tail
+      P(0, -2, "#ff3a2a");
+      P(0, 2, "#3aff6a");
+    }
+    if (dark && (mv.age / 400) % 2 < 1) P(-2, 0, "#ffffff");
+  }
+}
