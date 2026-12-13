@@ -94,6 +94,8 @@ describe("hill shading", () => {
     expect(reliefExaggeration(14)).toBe(1);
     expect(shadeStep(1, 0)).toBe(1);
     expect(shadeStep(0.2, 0.5)).toBeGreaterThanOrEqual(0.5);
+    // Lowlands get a gentler version of the same slope
+    expect(shadeStep(0.6, 0.5, 0.4)).toBeGreaterThan(shadeStep(0.6, 0.5, 0.9));
   });
 });
 
@@ -101,5 +103,33 @@ describe("address bar", () => {
   it("reads old links that carried a bearing and pitch", () => {
     expect(formatHash({ cx: 0.5, cy: 0.5, zoom: 7.25, width: 1, height: 1 })).toBe("#7.25/0.0000/0.0000");
     expect(parseHash("#7.25/0.0000/0.0000/-20.0/55.0")).toMatchObject({ zoom: 7.25, lat: 0, lon: 0 });
+  });
+});
+
+describe("winter snow", () => {
+  it("lies on the Alps and the continental east, not on the mild Atlantic lowlands", async () => {
+    const { snowLine } = await import("../map/render");
+    // Alps around 47°N: snow above roughly a kilometre
+    expect(snowLine(47, 10, 1)).toBeGreaterThan(700);
+    expect(snowLine(47, 10, 1)).toBeLessThan(1200);
+    // Moscow and Stockholm: down to the ground; Paris and London: none on the lowlands
+    expect(snowLine(55.75, 37.6, 1)).toBeLessThan(0);
+    expect(snowLine(59.3, 18, 1)).toBeLessThan(0);
+    expect(snowLine(48.85, 2.35, 1)).toBeGreaterThan(500);
+    expect(snowLine(51.5, -0.1, 1)).toBeGreaterThan(300);
+    // Half winter: the line is much higher
+    expect(snowLine(47, 10, 0.5)).toBeGreaterThan(snowLine(47, 10, 1) * 1.9);
+  });
+});
+
+describe("seasons", () => {
+  it("colours the year: autumn leaves, bare winter trees, spring blossom, harvest gold", async () => {
+    const { seasonOf } = await import("../map/render");
+    expect(seasonOf(-1)).toEqual({ autumn: 0, bare: 0, spring: 0, harvest: 0, ploughed: 0 });
+    expect(seasonOf(9).autumn).toBe(1); // October
+    expect(seasonOf(0).bare).toBe(1); // January
+    expect(seasonOf(4).spring).toBe(1); // May
+    expect(seasonOf(6).harvest).toBe(1); // July
+    expect(seasonOf(6).bare).toBe(0);
   });
 });

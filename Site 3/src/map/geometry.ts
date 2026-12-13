@@ -449,6 +449,8 @@ export interface Frame {
   ay: number;
   half: number;
   width: number;
+  /** Area of the outer ring in square pixels (how far the shape is from a plain rectangle). */
+  area: number;
 }
 
 /**
@@ -470,7 +472,10 @@ export function featureFrame(layer: Layer, f: number, g: Grid): Frame {
   let best = -1;
   let mx = 0;
   let my = 0;
+  let twice = 0;
   for (let i = 0; i < n; i++) {
+    const k = (i + 1) % n;
+    twice += X(i) * Y(k) - X(k) * Y(i);
     mx += X(i) / n;
     my += Y(i) / n;
     const j = (i + 1) % n;
@@ -512,6 +517,7 @@ export function featureFrame(layer: Layer, f: number, g: Grid): Frame {
     ay,
     half: (a1 - a0) / 2,
     width: (b1 - b0) / 2,
+    area: Math.abs(twice) / 2,
   };
 }
 

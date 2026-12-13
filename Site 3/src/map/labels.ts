@@ -150,8 +150,9 @@ function hexRgb(hex: string) {
 const MARKERS: Record<string, string[]> = {
   [PlaceKind.Capital]: ["...k...", "..kyk..", "kkyyykk", "kyyyyyk", ".kyyyk.", "kyykyyk", "kk...kk"],
   [PlaceKind.City]: [".kkk.", "krrrk", "kwwwk", "kwkwk", "kkkkk"],
-  [PlaceKind.Town]: [".k.", "krk", "kwk", "kkk"],
-  [PlaceKind.Village]: ["kkk", "kwk", "kkk"],
+  // A town is a house with windows, a village a little cottage
+  [PlaceKind.Town]: ["...k...", "..krk..", ".krrrk.", "krrrrrk", ".kwkwk.", ".kkkkk."],
+  [PlaceKind.Village]: ["..k..", ".krk.", "krrrk", ".kwk.", ".kkk."],
   /** The pin over a searched-for place. */
   pin: [".kkkkk.", "khhhhhk", "khhwhhk", "khhhhhk", ".khhhk.", "..khk..", "...k..."],
   airport: ["...k...", "..kbk..", "kkkbkkk", "kbbbbbk", "kkkbkkk", "..kbk..", ".kkbkk.", ".kbbbk.", ".kkkkk."],
@@ -168,6 +169,8 @@ const MARKERS: Record<string, string[]> = {
   transit: ["kkkkk", "kbwbk", "kwbwk", "kbwbk", "kkkkk"],
   hotel: ["kkkkk", "kgggk", "kwwgk", "kwwwk", "kkkkk"],
   poi: [".kkk.", "kwwwk", "kwwwk", ".kkk."],
+  /** A bus stop: the green-and-yellow sign on its pole. */
+  bus: ["kkkkk", "kgygk", "kgggk", "kgygk", "kkkkk", "..k..", "..k.."],
 };
 const MARKER_COLORS: Record<string, string> = {
   k: INK,
@@ -198,7 +201,8 @@ export type MarkerKind =
   | "school"
   | "transit"
   | "hotel"
-  | "poi";
+  | "poi"
+  | "bus";
 
 const markerCache = new Map<string, Sprite | null>();
 /** A place marker by kind, or a named one: "pin", "airport", "port", "peak", a kind of place. */

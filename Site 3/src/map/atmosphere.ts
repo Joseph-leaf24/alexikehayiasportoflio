@@ -203,7 +203,7 @@ export class Atmosphere {
 
     // Glints: sunlight (or moonlight) catching the waves, a few at a time all over the water
     this.glints = this.glints.filter((g) => f.t - g.born < g.life && inView(g.x, g.y));
-    const wantGlints = v.zoom >= 3 ? Math.round(area / 9000) : 0;
+    const wantGlints = v.zoom >= 3 ? Math.round(area / 18000) : 0;
     for (let k = 0; k < 8 && this.glints.length < wantGlints; k++) {
       const x = x0 + Math.random() * (v.width / f.W);
       const y = y0 + Math.random() * (v.height / f.W);
@@ -392,7 +392,8 @@ export class Atmosphere {
     const sprites = this.cloudSprites();
     if (!sprites.length) return;
     const v = this.host.view;
-    if (!shadows && v.zoom >= 12) return;
+    // Cloud bodies only while the whole region shows (they would hide the towns' names closer in)
+    if (!shadows && v.zoom >= 9) return;
     ctx.imageSmoothingEnabled = false;
     const sec = f.t / 1000;
     const x0 = v.cx - v.width / 2 / f.W;
@@ -416,7 +417,8 @@ export class Atmosphere {
           // Weather: cloudy and clear regions on a scale of hundreds of kilometres
           const wx = cx * cell;
           const wy = cy * cell;
-          const cover = 0.16 + 0.6 * noise(wx / 0.02, wy / 0.02, 7) ** 1.4;
+          // Sparse: well under a fifth of the sky, so they read as weather, not clutter
+          const cover = 0.08 + 0.42 * noise(wx / 0.02, wy / 0.02, 7) ** 1.6;
           if (hash(cx, cy, oct + 11) > cover) continue;
           const sp = sprites[Math.floor(hash(cx, cy, oct + 31) * sprites.length)];
           const scale = 0.7 + 0.6 * hash(cx, cy, oct + 51);
@@ -433,7 +435,7 @@ export class Atmosphere {
             ctx.globalAlpha = fade;
             ctx.drawImage(sp.shadow, X + w * 0.32, Y + w * 0.38, w, h);
           } else {
-            ctx.globalAlpha = fade * (dark ? 0.75 : 0.92);
+            ctx.globalAlpha = fade * (dark ? 0.5 : 0.62);
             ctx.drawImage(dark ? sp.night : sp.body, X, Y, w, h);
           }
         }

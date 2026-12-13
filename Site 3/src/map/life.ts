@@ -8,7 +8,7 @@ import type { Layer } from "./geometry";
 import { Atmosphere, type Frame as SkyFrame } from "./atmosphere";
 import { kmPerUnit, latToY, visibleTiles, worldPx, yToLat, type View } from "./mercator";
 import type { OsmStore, OsmTile } from "./osm";
-import { OSM_ROAD, RAIL, WATERWAY } from "./osmCodes";
+import { OSM_ROAD, RAIL, ROAD_ONEWAY, ROAD_REVERSE, WATERWAY } from "./osmCodes";
 import type { MapData } from "./store";
 import { LabelKind } from "./types";
 
@@ -40,6 +40,10 @@ export interface Pose {
 export class Path {
   readonly cum: Float64Array;
   readonly length: number;
+
+  /** The road class it belongs to (-1 for none), and whether traffic runs one way along it (1 or -1). */
+  cls = -1;
+  oneway = 0;
 
   constructor(readonly pts: Float64Array) {
     const n = pts.length / 2;
@@ -226,12 +230,34 @@ const SIZE: Record<Kind, [number, number]> = {
   train: [26, 3],
   tram: [10, 2.6],
   car: [4.5, 1.9],
-  ferry: [150, 26],
+  ferry: [60, 14],
   barge: [85, 10],
   ship: [180, 28],
   walker: [0.6, 0.6],
   sail: [10, 3.4],
 };
+/** How much faster than town traffic a car goes on its road: motorways quick, side streets slow. */
+function classPace(mv: { kind: string; path: Path | null }) {
+  if (mv.kind !== "car" || !mv.path) return 1;
+  const c = mv.path.cls;
+  return c === OSM_ROAD.Motorway
+    ? 2.6
+    : c === OSM_ROAD.Trunk
+      ? 2
+      : c === OSM_ROAD.Primary
+        ? 1.3
+        : c === OSM_ROAD.Minor
+          ? 0.8
+          : 1;
+}
+
+/** A canal boat (a glass-roofed tour boat), or the kind's usual size. */
+const CANAL_BOAT: [number, number] = [22, 4.4];
+function sizeOf(mv: { kind: string; path: Path | null }): [number, number] {
+  if (mv.kind === "barge" && mv.path?.cls === WATERWAY.Canal) return CANAL_BOAT;
+  return SIZE[mv.kind as Kind];
+}
+
 /** Screen pixels a second for a kind, `mPerCss` metres to the CSS pixel. */
 export const speedFor = (kind: Kind, mPerCss: number) => Math.min(320, Math.max(SPEED[kind], REAL[kind] / mPerCss));
 
@@ -259,7 +285,7 @@ function wanted(kind: Kind, zoom: number, area: number) {
   const per = area / 250000;
   switch (kind) {
     case "plane":
-      return Math.round(per * 3 + 2);
+      return Math.round(per * 0.8 + 1);
     case "ship":
       // Past zoom 16 a container ship would fill the screen: only barges and ferries come that close
       return zoom >= 3 && zoom < 16 ? Math.round(per * (zoom < 6 ? 7 : zoom < 10 ? 5 : 2)) : 0;
@@ -389,11 +415,18 @@ export class Life {
     });
 
     const area = v.width * v.height;
+    const counts = this.realisticCounts(v, W, x0, y0, x1, y1, tracks);
     for (const kind of KINDS) {
       let have = this.movers.filter((mv) => mv.kind === kind).length;
-      const want = wanted(kind, v.zoom, area);
+      const want = counts[kind] ?? wanted(kind, v.zoom, area);
+      if (have > want * 1.25 + 1) {
+        // Too many for the view now (zoomed in, or night fell): some leave
+        let drop = have - want;
+        this.movers = this.movers.filter((mv) => mv.kind !== kind || drop-- <= 0);
+        have = want;
+      }
       // Boats near the coast are hard to place at random: they get more tries
-      const tries0 = want * (kind === "sail" ? 12 : 3);
+      const tries0 = want * (kind === "sail" || kind === "ship" ? 12 : 3);
       for (let tries = 0; have < want && tries < tries0; tries++) {
         const mv = this.spawn(kind, v, W, x0, y0, x1, y1, tracks[kind]);
         if (mv) {
@@ -404,12 +437,103 @@ export class Life {
     }
   }
 
+  /**
+   * How many of each kind there would be in view in real life: traffic from the length of each
+   * kind of road, track and waterway on screen times a real density (fewer by night), ships from
+   * the ports in view, each capped so they never crowd the screen.
+   */
+  private realisticCounts(
+    v: View,
+    W: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    tracks: Partial<Record<Kind, Path[]>>
+  ): Partial<Record<Kind, number>> {
+    const kmPer = kmPerUnit(yToLat(v.cy));
+    const dark = this.host.darkAt(v.cx, v.cy) > 0.5;
+    /** Kilometres and screen pixels of a path that lie in view. */
+    const visible = (path: Path) => {
+      const p = path.pts;
+      let len = 0;
+      for (let i = 2; i < p.length; i += 2) {
+        const mx = (p[i] + p[i - 2]) / 2;
+        const my = (p[i + 1] + p[i - 1]) / 2;
+        if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1) len += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+      }
+      return len;
+    };
+    // Hard limits per screen (per half a million CSS pixels): the map must never look flooded
+    const screens = (v.width * v.height) / 500000;
+    const CAP: Partial<Record<Kind, number>> = { car: 110, walker: 70, tram: 8, train: 18, barge: 8, ferry: 4 };
+    const total = (kind: Kind, perKm: (path: Path) => number, spacingPx: number, night: number) => {
+      const list = tracks[kind];
+      if (!list?.length) return 0;
+      let real = 0;
+      let px = 0;
+      for (const path of list) {
+        const len = visible(path);
+        real += len * kmPer * perKm(path);
+        px += len * W;
+      }
+      // Fewer by night, whichever limit applied
+      return Math.round(Math.min(real, px / spacingPx, (CAP[kind] ?? Infinity) * screens) * (dark ? night : 1));
+    };
+    const out: Partial<Record<Kind, number>> = {};
+    const z = v.zoom;
+    out.car =
+      z >= 12
+        ? total(
+            "car",
+            (p) =>
+              p.cls === OSM_ROAD.Motorway
+                ? 16
+                : p.cls === OSM_ROAD.Trunk
+                  ? 12
+                  : p.cls === OSM_ROAD.Primary
+                    ? 9
+                    : p.cls === OSM_ROAD.Secondary
+                      ? 6
+                      : p.cls === OSM_ROAD.Tertiary
+                        ? 3.5
+                        : 1.2,
+            60,
+            0.35
+          )
+        : 0;
+    out.walker = z >= 17 ? total("walker", (p) => (p.cls === OSM_ROAD.Path ? 8 : 4), 30, 0.2) : 0;
+    out.tram = z >= 13 ? total("tram", () => 0.7, 90, 0.5) : 0;
+    out.train = z >= 5 ? total("train", () => 0.12, 120, 0.6) : 0;
+    out.barge = z >= 9 ? total("barge", (p) => (p.cls === WATERWAY.Canal ? 0.8 : 0.25), 110, 0.4) : 0;
+    out.ferry =
+      z >= 5
+        ? Math.min(
+            tracks.ferry?.length ?? 0,
+            total("ferry", () => 0.06, 160, 0.6)
+          )
+        : 0;
+    // Ships: around the ports in view, and a few in transit; never more than a handful on screen
+    const ports = this.host.data.labels.filter(
+      (l) => l[3] === LabelKind.Port && l[1] >= x0 && l[1] <= x1 && l[2] >= y0 && l[2] <= y1
+    ).length;
+    let water = 0;
+    for (let i = 0; i < 6; i++)
+      for (let j = 0; j < 6; j++)
+        if (this.host.waterAt(x0 + ((i + 0.5) / 6) * (x1 - x0), y0 + ((j + 0.5) / 6) * (y1 - y0)) === true) water++;
+    const seaKm2 = (water / 36) * (x1 - x0) * (y1 - y0) * kmPer * kmPer;
+    const shipCap = z < 6 ? 9 : z < 10 ? 6 : z < 16 ? 3 : 0;
+    out.ship = Math.min(shipCap, Math.round(ports * 1.5 + seaKm2 / 25000));
+    out.sail = z >= 9 && water > 2 ? Math.min(z < 13 ? 6 : 3, Math.round((water / 36) * 6)) : 0;
+    return out;
+  }
+
   /** Railways, streets, rivers and ferry routes in view, as paths. */
   private gatherTracks(v: View, x0: number, y0: number, x1: number, y1: number) {
     const out: Partial<Record<Kind, Path[]>> = { train: [], tram: [], car: [], barge: [], ferry: [], walker: [] };
     const hits = (l: Layer, f: number) =>
       l.featBox[f * 4] <= x1 && l.featBox[f * 4 + 2] >= x0 && l.featBox[f * 4 + 1] <= y1 && l.featBox[f * 4 + 3] >= y0;
-    const take = (l: Layer, f: number, into: Path[]) => {
+    const take = (l: Layer, f: number, into: Path[], cls = -1, oneway = 0) => {
       for (let r = l.featRing[f]; r < l.featRing[f] + l.featRings[f]; r++) {
         const n = l.ringPoints[r];
         if (n < 2) continue;
@@ -420,6 +544,8 @@ export class Life {
           pts[i + 1] = l.oy + l.coords[o + i + 1] * l.k;
         }
         const path = new Path(pts);
+        path.cls = cls;
+        path.oneway = oneway;
         if (path.length > 0) into.push(path);
       }
     };
@@ -446,7 +572,9 @@ export class Life {
               cls === OSM_ROAD.Secondary ||
               (cls === OSM_ROAD.Tertiary && z >= 13) ||
               (cls === OSM_ROAD.Minor && z >= 14);
-            if (busy) take(road, f, out.car!);
+            const a = road.attrs[f];
+            const oneway = a & ROAD_ONEWAY ? (a & ROAD_REVERSE ? -1 : 1) : 0;
+            if (busy) take(road, f, out.car!, cls, oneway);
             if (z >= 17 && (cls === OSM_ROAD.Path || cls === OSM_ROAD.Minor || cls === OSM_ROAD.Tertiary))
               take(road, f, out.walker!);
           }
@@ -454,7 +582,7 @@ export class Life {
         if (z >= 9)
           for (let f = 0; f < waterway.attrs.length; f++)
             if ((waterway.attrs[f] === WATERWAY.River || waterway.attrs[f] === WATERWAY.Canal) && hits(waterway, f))
-              take(waterway, f, out.barge!);
+              take(waterway, f, out.barge!, waterway.attrs[f]);
       }
     }
     if (!out.train!.length || !out.ferry!.length) {
@@ -560,15 +688,36 @@ export class Life {
         [0, 8],
         [0, -8],
       ].every(([ox, oy]) => this.host.waterAt(x + ox / W, y + oy / W) !== false);
-      if (!near || !clear) return null;
+      // Out on open water, not a park pond: water a good way off in several directions
+      const open = [
+        [170, 0],
+        [-170, 0],
+        [0, 170],
+        [0, -170],
+        [120, 120],
+        [-120, -120],
+        [120, -120],
+        [-120, 120],
+      ].filter(([ox, oy]) => this.host.waterAt(x + ox / W, y + oy / W) === true).length;
+      if (!near || !clear || open < 3) return null;
       // Sailing across the wind, from the west-south-west
       const a = (Math.random() < 0.5 ? -1 : 1) * rand(0.9, 1.9) + 0.35;
       Object.assign(base, { x, y, hx: Math.cos(a), hy: Math.sin(a) });
       return base;
     }
     if (kind === "ship") {
-      const x = rand(x0, x1);
-      const y = rand(y0, y1);
+      // Most ships are coming and going from a port; the rest are out at sea
+      const ports = this.host.data.labels.filter(
+        (l) => l[3] === LabelKind.Port && l[1] >= x0 && l[1] <= x1 && l[2] >= y0 && l[2] <= y1
+      );
+      let x = rand(x0, x1);
+      let y = rand(y0, y1);
+      if (ports.length && Math.random() < 0.7) {
+        const port = pick(ports);
+        const reach = 25 / (kmPerUnit(yToLat(port[2])) || 1);
+        x = port[1] + rand(-reach, reach);
+        y = port[2] + rand(-reach, reach);
+      }
       if (this.host.waterAt(x, y) !== true) return null;
       // Ships keep off the shore: the next few pixels around must be water too
       for (const [ox, oy] of [
@@ -589,9 +738,20 @@ export class Life {
     const s = rand(0, path.length);
     const at = path.at(s, 1, this.pose);
     if (at.x < x0 || at.x > x1 || at.y < y0 || at.y > y1) return null;
+    if (kind === "car") {
+      // Room to drive: no other car within a few car lengths
+      const room = Math.max(10 / W, (14 / (kmPerUnit(yToLat(at.y)) * 1000)) * 1);
+      for (const other of this.movers)
+        if (other.kind === "car" && other.path) {
+          const o = other.path.at(other.s, other.dir, { x: 0, y: 0, dx: 1, dy: 0 });
+          if (Math.abs(o.x - at.x) < room && Math.abs(o.y - at.y) < room) return null;
+        }
+      // Traffic on a road moves at much the same pace, so cars don't drive through each other
+      base.speed = rand(0.95, 1.05);
+    }
     base.path = path;
     base.s = s;
-    base.dir = Math.random() < 0.5 ? 1 : -1;
+    base.dir = path.oneway ? (path.oneway as 1 | -1) : Math.random() < 0.5 ? 1 : -1;
     base.size = kind === "train" ? (v.zoom < 9 ? 4 : 6) + Math.floor(Math.random() * 4) : kind === "tram" ? 3 : 1;
     return base;
   }
@@ -600,13 +760,20 @@ export class Life {
     const host = this.host;
     for (const mv of this.movers) {
       mv.age += dt;
-      const step = (speedFor(mv.kind, mPerCss) * mv.speed * dt) / 1000 / W;
+      const step = (speedFor(mv.kind, mPerCss) * mv.speed * classPace(mv) * dt) / 1000 / W;
       if (mv.path) {
         mv.s += step * mv.dir;
         const end = mv.dir === 1 ? mv.s >= mv.path.length : mv.s <= 0;
         if (end) {
           const at = mv.path.at(mv.s, mv.dir, this.pose);
-          const next = this.nets[mv.kind]?.continueFrom(at.x, at.y, at.dx, at.dy, 6 / W, mv.path);
+          let next = this.nets[mv.kind]?.continueFrom(at.x, at.y, at.dx, at.dy, 6 / W, mv.path) ?? null;
+          // Never the wrong way down a one-way road
+          if (next && next.path.oneway && next.dir !== next.path.oneway) next = null;
+          if (!next && mv.path.oneway) {
+            // Nowhere to go on a one-way road: this car leaves (another arrives elsewhere)
+            mv.age = Infinity;
+            continue;
+          }
           if (next) {
             mv.path = next.path;
             mv.s = next.s;
@@ -689,16 +856,24 @@ export class Life {
         if (mv.kind !== kind) continue;
         const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y, dx: mv.hx, dy: mv.hy };
         // Cars keep to the right of their road, people to the pavements
-        const side = kind === "car" ? 1.8 : kind === "walker" ? (mv.look & 1 ? 1 : -1) * (mv.look & 2 ? 4.6 : 1) : 0;
+        // One-way carriageways: a lane either side of the middle; two-way roads: the right-hand lane
+        const side =
+          kind === "car"
+            ? mv.path?.oneway
+              ? (mv.look & 1 ? 1 : -1) * 1.75
+              : 1.8
+            : kind === "walker"
+              ? (mv.look & 1 ? 1 : -1) * (mv.look & 2 ? 4.6 : 1)
+              : 0;
         const fxs = (at.x * W + ox) * dpr - at.dy * dev(side);
         const fys = (at.y * W + oy) * dpr + at.dx * dev(side);
         const X = Math.round(fxs / u) * u;
         const Y = Math.round(fys / u) * u;
-        const reach = Math.max(40 * u, dev(SIZE[kind][0]) * (kind === "train" ? mv.size : 1));
+        const reach = Math.max(40 * u, dev(sizeOf(mv)[0]) * (kind === "train" ? mv.size : 1));
         if (X < -reach || Y < -reach || X > this.canvas.width + reach || Y > this.canvas.height + reach) continue;
         const dark = host.darkAt(at.x, at.y) > 0.5;
         // Close up, drawn to its real size and turned to its exact heading
-        const L = dev(SIZE[kind][0]);
+        const L = dev(sizeOf(mv)[0]);
         if (L >= (kind === "walker" ? 3 * dpr : kind === "plane" ? 9 * u : 3 * u)) {
           this.drawLife(ctx, mv, at, fxs, fys, dev, dark, W, mPerCss);
           continue;
@@ -772,7 +947,7 @@ export class Life {
     W: number,
     mPerCss: number
   ) {
-    const [lm, wm] = SIZE[mv.kind];
+    const [lm, wm] = sizeOf(mv);
     const box = (x0: number, y0: number, x1: number, y1: number, c: string) => {
       ctx.fillStyle = c;
       ctx.fillRect(dev(x0), dev(y0), dev(x1 - x0), dev(y1 - y0));
@@ -899,6 +1074,10 @@ export class Life {
           box(-L * 0.4, -B * 0.4, L * 0.25, -B * 0.32, "#1f4fa0");
           box(-L * 0.4, B * 0.32, L * 0.25, B * 0.4, "#1f4fa0");
           box(-L * 0.05, -B * 0.12, L * 0.05, B * 0.12, "#c8281e");
+        } else if (mv.path?.cls === WATERWAY.Canal) {
+          // A canal tour boat: a long glass roof over the seats
+          box(-L * 0.4, -B * 0.32, L * 0.32, B * 0.32, "#3b4b5c");
+          box(-L * 0.38, -B * 0.06, L * 0.3, B * 0.06, "#8fb0c8");
         } else {
           box(-L * 0.3, -B * 0.36, L * 0.3, B * 0.36, LIVERIES.cargo[mv.look % 5]);
           box(-L * 0.46, -B * 0.3, -L * 0.36, B * 0.3, "#e6e1d6");
@@ -935,7 +1114,7 @@ export class Life {
         ctx.fill();
         box(-L / 2, -L * 0.05, L / 2, L * 0.05, "#e9e6de");
         box(L * 0.42, -L * 0.035, L * 0.47, L * 0.035, "#2b3440");
-        if (dark || (mv.age / 500) % 2 < 1) {
+        if (dark) {
           box(-L * 0.2, -S / 2, -L * 0.17, -S / 2 + 0.6, "#ff3a2a");
           box(-L * 0.2, S / 2 - 0.6, -L * 0.17, S / 2, "#3aff6a");
         }
@@ -1033,11 +1212,11 @@ export class Life {
         ctx.fillRect(X + (fx * a - fy * b) * u + 5 * u, Y + (fy * a + fx * b) * u + 6 * u, u, u);
     }
     for (const [a, b] of shape) P(a, b, a === 2 ? "#cfd4dc" : "#f7f5ef");
-    if (dark || (mv.age / 500) % 2 < 1) {
+    // Steady navigation lights (blinking pulls the eye more than anything else on a map)
+    {
       // Navigation lights: red to port (left), green to starboard, blinking white at the tail
       P(0, -2, "#ff3a2a");
       P(0, 2, "#3aff6a");
     }
-    if (dark && (mv.age / 400) % 2 < 1) P(-2, 0, "#ffffff");
   }
 }

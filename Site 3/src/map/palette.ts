@@ -48,10 +48,16 @@ export function mix(c: number, to: number, t: number) {
 }
 
 const SUNLIT = 0xffdcf4ff;
-/** Light the colour by `f` (1 unchanged): shadows darken it, sunlit slopes warm it towards white. */
+/** Light the colour by `f` (1 unchanged): shadows darken it towards blue-grey, sunlit slopes warm it. */
 export function shade(c: number, f: number) {
-  return f < 1 ? darken(c, f) : f > 1 ? mix(c, SUNLIT, Math.min(0.6, (f - 1) * 0.9)) : c;
+  // Shadows lean blue-grey rather than black; sunlit slopes warm
+  return f < 1
+    ? mix(darken(c, f), SHADOW_TINT, (1 - f) * 0.45)
+    : f > 1
+      ? mix(c, SUNLIT, Math.min(0.6, (f - 1) * 0.9))
+      : c;
 }
+const SHADOW_TINT = 0xff6e5848;
 
 const nightCache = new Map<number, number>();
 /** The same colour after dark: most light gone, what is left shifted to blue. */
@@ -227,6 +233,12 @@ const MAP = makeStyle(
       "#e3dcc0", // vineyard
       "#e4eef3", // greenhouse
       "#dbe8c4", // allotment
+      "#e9e1d3", // plaza
+      "#d6d2cc", // platform
+      "#c9b08a", // pier
+      "#e2ddd6", // bridge
+      "#bfe0a0", // golf
+      "#e8c4b0", // playground
     ].map((h) => rgba(h)),
     roofFlat: [rgba("#d8d2cc"), rgba("#c9c2bd")],
     pool: rgba("#bfe8ff"),
@@ -275,8 +287,8 @@ const TERRAIN = makeStyle(
     treeLight: rgba("#3f8a3a"),
     trunk: rgba("#5a3d26"),
     road: [
-      "#f0a030",
-      "#f2c050",
+      "#e89a3c",
+      "#ecbd5c",
       "#f3dc94",
       "#e8dcc4",
       "#d8ecff",
@@ -286,17 +298,18 @@ const TERRAIN = makeStyle(
       "#a8845a",
       "#c9ad84",
     ].map((h) => rgba(h)),
+    // Soft outlines: a darker shade of each road, not a black line round it
     casing: [
-      "#6e3f17",
-      "#71501c",
-      "#6d5c3a",
-      "#5d5248",
+      "#a8692a",
+      "#a8853c",
+      "#a3936a",
+      "#968a78",
       "#1d3f7a",
-      "#6a5a34",
-      "#5a5046",
-      "#5a5046",
-      "#4a3a26",
-      "#4a3a26",
+      "#a0925e",
+      "#968a78",
+      "#8c8272",
+      "#6d5c42",
+      "#7d6a4f",
     ].map((h) => rgba(h)),
     landUse: [
       "#5b8a3e", // none
@@ -324,6 +337,12 @@ const TERRAIN = makeStyle(
       "#9c8a5c", // vineyard
       "#c9dbe4", // greenhouse
       "#7fa456", // allotment
+      "#c9bfae", // plaza
+      "#a9a6a0", // platform
+      "#9c7f58", // pier
+      "#b3aca2", // bridge
+      "#78b04e", // golf
+      "#b8705a", // playground
     ].map((h) => rgba(h)),
     roofFlat: [rgba("#9a948e"), rgba("#837c78")],
     pool: rgba("#5fc4ee"),

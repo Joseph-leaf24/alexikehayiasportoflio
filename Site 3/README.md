@@ -54,12 +54,40 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
   zebra crossings where footpaths cross, lane lines and edge lines on motorways and dashed centre
   lines on main roads; footpaths paved, tracks dirt. Railways as ballast, sleepers and two steel rails; trams as rails in
   the street.
-- Buildings with their roofs' shape: pitched roofs with a ridge, a lit and a shaded side, hipped
-  ends on some, tile rows and chimneys; flat roofs of gravel, bitumen, membrane or sedum with a
-  parapet, plant boxes and solar panels. Every building casts a shadow to the south-east as long as
-  it is tall.
+- Buildings with their real roof shapes: plain rectangles get a gable (or hipped ends), and L-, T-
+  and U-shaped buildings a hipped roof that follows their outline (from a distance-to-edge map of
+  each footprint). Roofs carry tile rows, chimneys, dormers, skylights and solar panels on
+  south-facing slopes; churches (any building with a place of worship in it) are slate or copper
+  with a gold cross; flat roofs are gravel, bitumen, membrane or sedum with plant boxes and solar
+  rows. The building's own colour from OSM (brick, plaster) shows along its shaded edges, and every
+  building casts a shadow to the south-east as long as it is tall. At night the light shows at
+  the walls and in skylights.
 - Orchards in rows of fruit trees, vineyards in rows of vines, allotments as a patchwork of plots
   and sheds, and glasshouses as panes in white frames (glowing orange at night, as in Westland).
+- Street lamps along every town street from zoom 13 (at night the street grid glows as it does
+  from the air; close up each lamp has a pool of light, and by day a post and its shadow).
+- Town squares and pedestrian streets paved in slabs, station platforms with their yellow safety
+  line, wooden piers, and bridge decks over the water.
+- Bridges rise over what they cross (parapets, and a shadow on the road, rail or water below);
+  one-way streets have white arrows; round tanks and silos are drawn as cylinders; some towers
+  carry a helipad; marinas fill with moored boats along their piers; southern beaches have rows
+  of parasols near the water.
+- Names as on a street map: neighbourhoods and hamlets, parks, lakes and rivers, and road-number
+  shields (white on blue for motorways, red for trunk roads, green for primary roads).
+- Airports with their runway markings (dashed centrelines, threshold bars), yellow taxi lines and
+  planes parked at the stands; rail yards with strings of freight wagons on the sidings; golf
+  courses with fairways, greens and bunkers; playgrounds; vineyards whose rows follow the
+  contours of the slope.
+- In the **Live** view the colours follow the real season: autumn leaves in October, bare grey
+  branches and ploughed fields in winter, fresh green and blossom in the orchards in spring, golden
+  grain at harvest. In winter snow lies above a snow line that drops with
+  latitude and towards the continental east (about 1000 m in the Alps, the ground in Scandinavia
+  and Russia), covering fields, dusting trees and whitening roofs.
+- Stone quays along town canals and harbours, swimming pools with their coping, cemeteries in
+  rows of graves, tennis courts in clay or hard court with their lines, house numbers from zoom
+  19 and bus stops from zoom 18; canals, rivers and lakes in their real muted teal close up.
+- Rows of street trees along town pavements, and sports pitches with their lines (football
+  pitches get the centre circle, penalty and goal areas at their real size).
 - Woods, parks, gardens and open country as individual trees, each crown lit from the north-west
   with its shadow beside it; lawns with tufts; fields with crop rows, tramlines and hedgerows.
 - Names: mountain peaks with their heights from zoom 10 (the highest first), and from zoom 16
@@ -77,6 +105,28 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
 | `npm run build:colour` | Rebuild the 8K true-colour raster (`colour/`) from NASA GIBS |
 
 Run `build:data` first: the other two read the map's box from its `meta.json`.
+
+## Design: calm by default, detail where you look
+
+The map follows a few cartographic rules so it stays readable as a wallpaper:
+
+- **One focus per zoom.** Zoomed out: coastlines, countries, capitals and motorways. Mid zooms:
+  main roads and towns. Close up: every street, building and tree. Fields, woods and towns are
+  flat colour until the zoom where their real detail can be drawn.
+- **A quiet base.** The satellite colour is smoothed when zoomed out, slightly desaturated and
+  lightened, and posterised into flat areas; there is no dithering on land, sea or relief. Hill
+  shading is gentle in the lowlands and strongest in the mountains, with blue-grey shadows.
+- **Roads by rank.** Motorways stand out; minor roads are thin and blend into the land until you
+  zoom in; outlines are a darker shade of each road rather than black.
+- **A label budget.** Countries, capitals, seas and cities always show; other names stop once
+  about 14% of the screen is covered, the share people find most readable.
+- **Real densities.** Traffic is counted from the roads, tracks and waterways in view times a
+  real number per kilometre (busy motorways, the odd car in a side street, a few tour boats on a
+  canal; fewer by night), ships gather round the real ports, and every kind is capped per screen
+  so streets and water never flood.
+- **Gentle motion.** Clouds are sparse and translucent (only their shadows pass close up), lights
+  never blink, and traffic follows the real rules: one-way roads in their direction, cars in
+  their lane, parked cars in parking strips, and similar speeds on the same road.
 
 ## How it works
 

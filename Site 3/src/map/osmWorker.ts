@@ -9,8 +9,10 @@ import {
   LAND,
   LANDCOVER,
   LAND_SUBCLASS,
+  colour565,
   OSM_LABEL,
   OSM_ROAD,
+  PLACE_RANK,
   POI_KIND,
   POI_SKIP,
   LANDUSE,
@@ -18,7 +20,9 @@ import {
   RAIL,
   ROAD_BRIDGE,
   ROAD_CLASS,
+  ROAD_ONEWAY,
   ROAD_RAMP,
+  ROAD_REVERSE,
   ROAD_RANK,
   WATER,
   WATERWAY,
@@ -130,19 +134,22 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
     if (type !== 3 || p.brunnel === "tunnel") return;
     const cls = String(p.class);
     const attr = cls === "ocean" ? WATER.Ocean : cls === "swimming_pool" ? WATER.Pool : WATER.Lake;
-    out.water.push({ attr, rank: attr, rings });
+    for (const poly of splitPolygons(rings)) out.water.push({ attr, rank: attr, rings: poly });
   });
 
   eachFeature(L.landcover, (p, type, rings) => {
     if (type !== 3) return;
     let code = LAND_SUBCLASS[String(p.subclass)] ?? LANDCOVER[String(p.class)];
     if (code === LAND.Grass && PARKLIKE.has(String(p.subclass))) code = LAND.Park;
-    if (code) out.land.push({ attr: code, rank: 0, rings });
+    if (code) for (const poly of splitPolygons(rings)) out.land.push({ attr: code, rank: 0, rings: poly });
   });
   eachFeature(L.landuse, (p, type, rings) => {
     const code = type === 3 ? (LAND_SUBCLASS[String(p.class)] ?? LANDUSE[String(p.class)]) : 0;
     // Residential areas go first so the specific uses inside them show
-    if (code) out.land.push({ attr: code, rank: code === LAND.Residential ? 1 : 2, rings });
+    // One feature per area (the tiles merge all areas of a kind): smoke, pitches and the like need each
+    if (code)
+      for (const poly of splitPolygons(rings))
+        out.land.push({ attr: code, rank: code === LAND.Residential ? 1 : 2, rings: poly });
   });
   eachFeature(L.aeroway, (p, type, rings) => {
     const cls = String(p.class);
@@ -156,13 +163,31 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
     if (type !== 3) return;
     const h = Number(p.render_height ?? 0) || 0;
     // Height in decimetres; untagged buildings read as a two-storey house
-    const attr = Math.min(60000, Math.round((h > 0 ? h : 7) * 10));
+    // Height in the low 16 bits; the building's own colour (if OSM has one) as RGB565 above it
+    const attr = (Math.min(60000, Math.round((h > 0 ? h : 7) * 10)) | (colour565(p.colour) << 16)) >>> 0;
     // The tiles merge every building of one height into one feature: split it back into one per
     // building (an outer ring and its courtyards), so each gets its own roof and colour
     for (const poly of splitPolygons(rings)) out.building.push({ attr, rank: 0, rings: poly });
   });
 
   eachFeature(L.transportation, (p, type, rings) => {
+    if (type === 3) {
+      // Areas: squares and pedestrian zones, platforms, piers, bridge decks
+      const sub = String(p.subclass ?? "");
+      const cls = String(p.class);
+      const code =
+        sub === "platform"
+          ? LAND.Platform
+          : cls === "pier"
+            ? LAND.Pier
+            : cls === "bridge"
+              ? LAND.Bridge
+              : sub === "pedestrian" || cls === "pedestrian"
+                ? LAND.Plaza
+                : 0;
+      if (code) for (const poly of splitPolygons(rings)) out.land.push({ attr: code, rank: 10 + code, rings: poly });
+      return;
+    }
     if (type !== 2) return;
     const cls = String(p.class);
     const brunnel = String(p.brunnel ?? "");
@@ -183,7 +208,13 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
     }
     const code = ROAD_CLASS[cls];
     if (code === undefined) return;
-    const attr = code | (p.ramp ? ROAD_RAMP : 0) | (brunnel === "bridge" ? ROAD_BRIDGE : 0);
+    const oneway = Number(p.oneway ?? 0);
+    const attr =
+      code |
+      (p.ramp ? ROAD_RAMP : 0) |
+      (brunnel === "bridge" ? ROAD_BRIDGE : 0) |
+      (oneway ? ROAD_ONEWAY : 0) |
+      (oneway < 0 ? ROAD_REVERSE : 0);
     out.road.push({ attr, rank: ROAD_RANK[code] * 2 + (brunnel === "bridge" ? 1 : 0), rings });
   });
 
@@ -220,9 +251,60 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
         x: rings[0][0],
         y: rings[0][1],
         name,
-        kind: POI_KIND[cls] ?? POI_KIND[String(p.subclass ?? "")] ?? OSM_LABEL.Poi,
+        kind:
+          cls === "bus" ? OSM_LABEL.BusStop : (POI_KIND[cls] ?? POI_KIND[String(p.subclass ?? "")] ?? OSM_LABEL.Poi),
         rank: Number(p.rank ?? 50),
       });
+    },
+    true
+  );
+  // Neighbourhoods and hamlets (the bigger places come from GeoNames)
+  eachFeature(
+    L.place,
+    (p, type, rings) => {
+      const rank = PLACE_RANK[String(p.class)];
+      const name = nameOf(p);
+      if (type !== 1 || rank === undefined || !name || !rings[0]) return;
+      labels.push({ x: rings[0][0], y: rings[0][1], name, kind: OSM_LABEL.Neighbourhood, rank });
+    },
+    true
+  );
+  // Parks and nature reserves by name (their label points)
+  eachFeature(
+    L.park,
+    (p, type, rings) => {
+      const name = nameOf(p);
+      if (type !== 1 || !name || !rings[0]) return;
+      labels.push({ x: rings[0][0], y: rings[0][1], name, kind: OSM_LABEL.Park, rank: Number(p.rank ?? 10) });
+    },
+    true
+  );
+  // Lakes, bays and rivers by name: label points, or the middle of a line
+  eachFeature(
+    L.water_name,
+    (p, _type, rings) => {
+      const name = nameOf(p);
+      const r = rings[0];
+      if (!name || !r) return;
+      const mid = Math.floor(r.length / 4) * 2;
+      const cls = String(p.class);
+      labels.push({
+        x: r[mid],
+        y: r[mid + 1],
+        name,
+        kind: OSM_LABEL.Water,
+        rank: cls === "lake" ? 1 : cls === "bay" ? 0 : 2,
+      });
+    },
+    true
+  );
+  // House numbers, for the closest zooms
+  eachFeature(
+    L.housenumber,
+    (p, type, rings) => {
+      const num = String(p.housenumber ?? "").trim();
+      if (type !== 1 || !num || num.length > 6 || !rings[0]) return;
+      labels.push({ x: rings[0][0], y: rings[0][1], name: num, kind: OSM_LABEL.HouseNumber, rank: 99 });
     },
     true
   );
@@ -243,7 +325,17 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
     true
   );
   eachFeature(L.transportation_name, (p, type, rings) => {
-    const name = nameOf(p) || String(p.ref ?? "");
+    // Road numbers on the main roads, for their shields
+    const ref = String(p.ref ?? "")
+      .split(";")[0]
+      .trim();
+    const refRank = p.class === "motorway" ? 0 : p.class === "trunk" ? 1 : p.class === "primary" ? 2 : -1;
+    if (type === 2 && ref && refRank >= 0 && ref.length <= 8) {
+      const r = rings[0];
+      const mid = Math.floor(r.length / 4) * 2;
+      labels.push({ x: r[mid], y: r[mid + 1], name: ref, kind: OSM_LABEL.RoadRef, rank: refRank });
+    }
+    const name = nameOf(p) || ref;
     if (type !== 2 || !name) return;
     let best: number[] | null = null;
     let bestLen = 0;

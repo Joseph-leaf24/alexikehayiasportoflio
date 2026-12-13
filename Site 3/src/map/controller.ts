@@ -65,6 +65,9 @@ export interface TileEntry {
   feat: Uint16Array | null;
   /** Elevation zoom the hill shading was drawn from (-1 for none). */
   dem: number;
+  /** How wintry the tile was drawn (0 none – 1 deep winter), and the month (-1 outside live). */
+  winter: number;
+  month: number;
   /** Whether OpenStreetMap detail was drawn in, and which true-colour raster (0 none, 1 overview, 2 8K). */
   osm: boolean;
   colour: number;
@@ -339,6 +342,21 @@ export class MapController {
     this.requestFrame();
   }
 
+  /**
+   * How wintry it is (0 – 1): only in the live view, where the season is real; December to
+   * February is full winter, November and March half. The day and night views stay in summer.
+   */
+  /** The month the live view shows (0 – 11), or -1 in the timeless day and night views. */
+  month() {
+    return this.theme.time === "live" ? this.liveDate().getUTCMonth() : -1;
+  }
+
+  winter() {
+    if (this.theme.time !== "live") return 0;
+    const month = this.liveDate().getUTCMonth();
+    return month === 11 || month <= 1 ? 1 : month === 10 || month === 2 ? 0.5 : 0;
+  }
+
   /** The moment the live view shows. */
   liveDate() {
     return new Date(Date.now() + this.theme.offset * 60000);
@@ -394,6 +412,8 @@ export class MapController {
         night: null,
         feat: null,
         dem: -1,
+        winter: 0,
+        month: -1,
         osm: false,
         colour: 0,
         rev: 0,
@@ -431,7 +451,7 @@ export class MapController {
       x,
       y,
       lod,
-      { style: this.theme.style, places: towns, osm, colour, relief },
+      { style: this.theme.style, places: towns, osm, colour, relief, winter: this.winter(), month: this.month() },
       entry.day,
       wantNight ? entry.night : null,
       entry.feat
@@ -443,6 +463,8 @@ export class MapController {
     entry.osm = osm !== null;
     entry.rev++;
     entry.colour = colourLevel;
+    entry.winter = this.winter();
+    entry.month = this.month();
     entry.dem = relief ? elev!.loadedZoom(z, x, y) : -1;
     entry.shown = "";
     return entry;
@@ -467,6 +489,8 @@ export class MapController {
       (wantNight && !e.lit && this.data.lights !== null) ||
       (!e.osm && this.osm?.get(z, x, y) != null) ||
       e.colour !== this.colourLevel(z, x, y, true) ||
+      e.winter !== this.winter() ||
+      e.month !== this.month() ||
       (e.dem >= 0 && e.dem !== this.elevation!.loadedZoom(z, x, y))
     );
   }
@@ -593,8 +617,16 @@ export class MapController {
     const snap = (css: number) => Math.round(css * dpr);
     const collider = new Collider();
     const draws: (() => void)[] = [];
-    const blit = (img: HTMLCanvasElement, x: number, y: number, w: number, h: number) =>
+    // A label budget: past about 14% of the screen covered, only the essential names go on
+    // (people find maps most readable at 12 – 15% label cover)
+    let covered = 0;
+    const budget = v.width * v.height * 0.14;
+    let essential = true;
+    const full = () => !essential && covered > budget;
+    const blit = (img: HTMLCanvasElement, x: number, y: number, w: number, h: number) => {
+      covered += w * h * L * L;
       draws.push(() => ctx.drawImage(img, snap(x), snap(y), Math.round(w * L * dpr), Math.round(h * L * dpr)));
+    };
     const onScreen = (b: Box) => b.x1 > 0 && b.y1 > 0 && b.x0 < v.width && b.y0 < v.height;
 
     /** A marker with its label beside it; `force` places it whatever it overlaps (the searched place). */
@@ -606,6 +638,7 @@ export class MapController {
       style: Parameters<typeof textSprite>[1],
       force = false
     ) => {
+      if (!force && full()) return;
       const s = this.project(x, y);
       if (!s) return;
       const marker = markerSprite(markerKind);
@@ -628,6 +661,7 @@ export class MapController {
 
     /** A label centred on its point, with no marker. */
     const tryCentred = (name: string, x: number, y: number, style: Parameters<typeof textSprite>[1]) => {
+      if (full()) return;
       const text = textSprite(name, style);
       if (!text) return;
       const s = this.project(x, y);
@@ -660,7 +694,9 @@ export class MapController {
     const features = (kind: LabelKind, upTo = 99) => {
       if (v.zoom > upTo) return;
       for (const [name, x, y, k, minZoom] of this.data.labels) {
-        if (k !== kind || minZoom > v.zoom || !inBox(x, y) || minZoom > this.labelZoomAt(x, y)) continue;
+        // Regions wait a zoom level longer than their data says, so they don't crowd the cities
+        const from = k === LabelKind.Region ? minZoom + 1 : minZoom;
+        if (k !== kind || from > v.zoom || !inBox(x, y) || from > this.labelZoomAt(x, y)) continue;
         // A port named after its town adds nothing beside the town's own label
         if (k === LabelKind.Port && named.has(name)) continue;
         const theme = this.labelTheme(x, y);
@@ -682,6 +718,8 @@ export class MapController {
     features(LabelKind.Sea);
     countries(false);
     of(PlaceKind.City).forEach(tryPlace);
+    essential = false;
+    this.roadShields(tryCentred, inBox);
     features(LabelKind.Region, 9.5);
     features(LabelKind.Mountains, 10);
     features(LabelKind.Lake);
@@ -711,6 +749,29 @@ export class MapController {
     return [...seen];
   }
 
+  /** Road-number shields on the main roads, placed right after the cities so they always find room. */
+  protected roadShields(
+    centred: (name: string, x: number, y: number, style: LabelStyle) => void,
+    inBox: (x: number, y: number) => boolean
+  ) {
+    const z = this.view.zoom;
+    if (z < 8 || z >= 16 || !this.osm) return;
+    const refs: OsmLabel[] = [];
+    for (const t of this.osmTilesInView())
+      for (const l of t.labels) if (l.kind === OSM_LABEL.RoadRef && inBox(l.x, l.y)) refs.push(l);
+    // White on blue (motorways), red (trunk roads) or green (primary roads), each number twice at most
+    const SHIELD = ["#1f4fa0", "#b0302a", "#2f7d4f"];
+    const seen = new Map<string, number>();
+    refs.sort((a, b) => a.rank - b.rank);
+    for (const l of refs) {
+      if (z < 8 + l.rank * 1.5) continue;
+      const n = seen.get(l.name) ?? 0;
+      if (n >= 2) continue;
+      seen.set(l.name, n + 1);
+      centred(l.name, l.x, l.y, { color: "#ffffff", halo: SHIELD[l.rank] });
+    }
+  }
+
   /**
    * Names from the streamed tiles: peaks with their heights from zoom 10, and close up the shops,
    * cafés, churches, schools, stations and hotels, and the streets (each name once).
@@ -721,15 +782,25 @@ export class MapController {
     inBox: (x: number, y: number) => boolean
   ) {
     const z = this.view.zoom;
-    if (z < 10 || !this.osm) return;
+    if (z < 8 || !this.osm) return;
     const peaks: OsmLabel[] = [];
     const pois: OsmLabel[] = [];
     const streets: OsmLabel[] = [];
+    const numbers: OsmLabel[] = [];
+    const stops: OsmLabel[] = [];
+    const areas: OsmLabel[] = [];
+    const parks: OsmLabel[] = [];
+    const waters: OsmLabel[] = [];
     for (const t of this.osmTilesInView())
       for (const l of t.labels) {
         if (!inBox(l.x, l.y)) continue;
         if (l.kind === OSM_LABEL.Peak) peaks.push(l);
         else if (l.kind === OSM_LABEL.Street) streets.push(l);
+        else if (l.kind === OSM_LABEL.HouseNumber) numbers.push(l);
+        else if (l.kind === OSM_LABEL.BusStop) stops.push(l);
+        else if (l.kind === OSM_LABEL.Neighbourhood) areas.push(l);
+        else if (l.kind === OSM_LABEL.Park) parks.push(l);
+        else if (l.kind === OSM_LABEL.Water) waters.push(l);
         else pois.push(l);
       }
     const style = (color: keyof LabelTheme, l: OsmLabel) => {
@@ -745,9 +816,39 @@ export class MapController {
       marked(l.name, l.x, l.y, "peak", style("mountains", l));
       shown++;
     }
+    // Lakes and rivers from zoom 11; neighbourhoods from 13 (suburbs first), park names from 13
+    const once = new Set<string>();
+    const each = (list: OsmLabel[], from: (l: OsmLabel) => number, draw: (l: OsmLabel) => void) => {
+      list.sort((a, b) => a.rank - b.rank);
+      for (const l of list) {
+        if (z < from(l) || once.has(l.name)) continue;
+        once.add(l.name);
+        draw(l);
+      }
+    };
+    each(
+      waters,
+      (l) => 11 + l.rank,
+      (l) => centred(l.name, l.x, l.y, style("water", l))
+    );
+    if (z < 17)
+      each(
+        areas,
+        (l) => 13 + l.rank,
+        (l) =>
+          centred(l.name, l.x, l.y, { ...style("region", l), uppercase: l.rank <= 1, spacing: l.rank <= 1 ? 2 : 1 })
+      );
+    each(
+      parks,
+      () => 13,
+      (l) => {
+        const th = this.labelTheme(l.x, l.y);
+        centred(l.name, l.x, l.y, { color: th === LABELS_DARK ? "#a8d890" : "#3d7a33", halo: th.halo });
+      }
+    );
     if (z < 16) return;
-    // More of them the closer you look: the main ones at 16, all of them from 18
-    const maxRank = z >= 18 ? Infinity : (z - 15) * 30;
+    // More of them the closer you look: the main ones at 16, all of them from 19
+    const maxRank = z >= 19 ? Infinity : (z - 15) * 16;
     pois.sort((a, b) => a.rank - b.rank);
     for (const l of pois)
       if (l.rank <= maxRank) marked(l.name, l.x, l.y, POI_MARKERS[l.kind] ?? "poi", style("poi", l));
@@ -758,6 +859,16 @@ export class MapController {
       named.add(l.name);
       centred(l.name, l.x, l.y, style("village", l));
     }
+    // Bus stops from zoom 18 (each stop's name once), house numbers from zoom 19, quietly
+    if (z >= 18) {
+      const stopNames = new Set<string>();
+      for (const l of stops) {
+        if (stopNames.has(l.name)) continue;
+        stopNames.add(l.name);
+        marked(l.name, l.x, l.y, "bus", style("poi", l));
+      }
+    }
+    if (z >= 19) for (const l of numbers) centred(l.name, l.x, l.y, style("region", l));
   }
 
   // -------------------------------------------------------------------------------------------

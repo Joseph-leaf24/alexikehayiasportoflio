@@ -31,9 +31,12 @@ export function shadeAt(h: Float32Array, N: number, i: number, j: number, mPerPx
   return (-dx * LX - dy * LY + LZ) / (len * LZ);
 }
 
-/** Light quantised to pixel-art steps, dithered by `b` (0 – 1) so gentle slopes still show. */
-export function shadeStep(light: number, b: number) {
+/**
+ * Light quantised to pixel-art steps (`b`, 0 – 1, offsets the steps), at `strength` of the full
+ * effect: lowlands get less, so the plains stay quiet and the mountains stand out.
+ */
+export function shadeStep(light: number, b: number, strength = 0.85) {
   const STEP = 0.07;
-  const v = Math.max(0.5, Math.min(1.45, 1 + (light - 1) * 0.85));
+  const v = Math.max(0.55, Math.min(1.4, 1 + (light - 1) * strength));
   return 1 + Math.floor((v - 1) / STEP + b) * STEP;
 }

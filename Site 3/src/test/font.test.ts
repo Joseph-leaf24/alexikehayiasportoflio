@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crop, renderText } from "../map/font";
+import { crop, hasGlyph, renderText } from "../map/font";
 
 const ink = (b: { bits: Uint8Array }) => b.bits.reduce((n, v) => n + v, 0);
 const same = (a: ReturnType<typeof renderText>, b: ReturnType<typeof renderText>) =>
@@ -33,5 +33,12 @@ describe("bitmap font", () => {
 
   it("crops an empty bitmap to a tiny one", () => {
     expect(crop({ w: 5, h: 5, bits: new Uint8Array(25) })).toMatchObject({ w: 2, h: 2 });
+  });
+
+  it("has the symbols shop and street names use", () => {
+    for (const ch of '+!;#%*=@€£$[]<>|_~^Ω"') expect(hasGlyph(ch)).toBe(true);
+    // Quotes and the like are drawn with a similar glyph rather than a question mark
+    expect(same(renderText("“Café”"), renderText('"Café"'))).toBe(true);
+    expect(same(renderText("F+U"), renderText("F?U"))).toBe(false);
   });
 });

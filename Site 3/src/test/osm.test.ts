@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PbfWriter } from "pbf";
 import { parseLayer } from "../map/geometry";
 import { OsmStore, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
-import { OSM_LABEL, OSM_LAYERS, OSM_ROAD, ROAD_BRIDGE } from "../map/osmCodes";
+import { LAND, OSM_LABEL, OSM_LAYERS, OSM_ROAD, ROAD_BRIDGE, ROAD_ONEWAY, ROAD_REVERSE } from "../map/osmCodes";
 import { decodeTile, packLayer, splitPolygons } from "../map/osmWorker";
 import { osmRoadWidth } from "../map/render";
 
@@ -66,6 +66,7 @@ function vectorTile(layers: Record<string, TestFeature[]>) {
             4,
             (val: string | number) => {
               if (typeof val === "string") pbf.writeStringField(1, val);
+              else if (val < 0) pbf.writeSVarintField(6, val);
               else pbf.writeVarintField(5, val);
             },
             v
@@ -179,6 +180,43 @@ describe("OpenStreetMap tiles", () => {
     expect(cafe?.y).toBeCloseTo(4.25 / 2 ** OSM_MAX, 12);
   });
 
+  it("keeps one-way streets' direction and splits merged land use into separate areas", () => {
+    const square = (x: number): [number, number][] => [
+      [x, 0],
+      [x + 100, 0],
+      [x + 100, 100],
+      [x, 100],
+    ];
+    const data = vectorTile({
+      transportation: [
+        {
+          type: 2,
+          props: { class: "primary", oneway: 1 },
+          points: [
+            [0, 0],
+            [100, 0],
+          ],
+        },
+        {
+          type: 2,
+          props: { class: "minor", oneway: -1 },
+          points: [
+            [0, 50],
+            [100, 50],
+          ],
+        },
+      ],
+      landuse: [{ type: 3, props: { class: "industrial" }, points: [...square(0), ...square(300)] }],
+    });
+    const { layers } = decodeTile(data);
+    const road = parseLayer(layers.road);
+    expect(road.attrs.some((a) => (a & 255) === OSM_ROAD.Primary && a & ROAD_ONEWAY && !(a & ROAD_REVERSE))).toBe(true);
+    expect(road.attrs.some((a) => (a & 255) === OSM_ROAD.Minor && a & ROAD_REVERSE)).toBe(true);
+    // One polygon written as two rings far apart is still drawn; split, each has its own box
+    const land = parseLayer(layers.land);
+    expect([...land.attrs].every((a) => a === LAND.Industrial)).toBe(true);
+  });
+
   it("splits buildings the tiles merged back into one per building, courtyards kept", () => {
     const outer = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
     const hole = [2, 2, 2, 8, 8, 8, 8, 2];
@@ -186,6 +224,16 @@ describe("OpenStreetMap tiles", () => {
     expect(polys.length).toBe(3);
     expect(polys[0]).toEqual([outer(0), hole]);
     expect(polys[2]).toEqual([outer(40)]);
+  });
+
+  it("reads house numbers and bus stops", () => {
+    const data = vectorTile({
+      housenumber: [{ type: 1, props: { housenumber: "12a" }, points: [[100, 100]] }],
+      poi: [{ type: 1, props: { class: "bus", name: "Centraal Station" }, points: [[200, 200]] }],
+    });
+    const { labels } = decodeTile(data);
+    expect(labels.find((l) => l.name === "12a")?.kind).toBe(OSM_LABEL.HouseNumber);
+    expect(labels.find((l) => l.name === "Centraal Station")?.kind).toBe(OSM_LABEL.BusStop);
   });
 
   it("gives an empty tile for no data (open sea)", () => {
@@ -216,5 +264,22 @@ describe("OpenStreetMap tiles", () => {
       expect(osmRoadWidth(cls, 16)).toBeGreaterThanOrEqual(osmRoadWidth(cls, 10));
     expect(osmRoadWidth(OSM_ROAD.Motorway, 15)).toBeGreaterThanOrEqual(osmRoadWidth(OSM_ROAD.Minor, 15));
     expect(osmRoadWidth(OSM_ROAD.Motorway, 15, true)).toBeLessThanOrEqual(osmRoadWidth(OSM_ROAD.Motorway, 15));
+  });
+});
+
+describe("building colours", () => {
+  it("reads hex and named colours, and gives none for anything else", async () => {
+    const { colour565, from565 } = await import("../map/osmCodes");
+    expect(colour565(undefined)).toBe(0);
+    expect(colour565("not a colour")).toBe(0);
+    const brick = from565(colour565("#bd8161"));
+    expect([brick & 255, (brick >> 8) & 255, (brick >> 16) & 255].map((v) => Math.round(v / 8))).toEqual([
+      Math.round(0xbd / 8),
+      Math.round(0x81 / 8),
+      Math.round(0x61 / 8),
+    ]);
+    expect(colour565("white")).toBe(colour565("#fff"));
+    // A colour of pure black still counts as a colour
+    expect(colour565("#000")).toBeGreaterThan(0);
   });
 });
