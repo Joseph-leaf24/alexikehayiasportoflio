@@ -33,6 +33,7 @@ import { FEAT, TOWN_ZOOM, bayer, renderTile } from "./render";
 import { DETAIL_FROM, type ColourStore } from "./colour";
 import type { Elevation } from "./dem";
 import type { OsmLabel, OsmStore, OsmTile } from "./osm";
+import type { TilePool, TileJob } from "./tilePool";
 import type { MapData, PlaceStore } from "./store";
 import { darkness, subsolarPoint, sunAltitude } from "./sun";
 import { LabelKind, PlaceKind, type Place } from "./types";
@@ -155,7 +156,12 @@ export class MapController {
   osm: OsmStore | null = null;
   colour: ColourStore | null = null;
   elevation: Elevation | null = null;
-  private reliefBuf: Float32Array | null = null;
+  /** Workers that draw tiles off the page's thread (set by the view; null draws them here). */
+  pool: TilePool | null = null;
+  /** Whether names are drawn (the wallpaper can go without). */
+  showLabels = true;
+  /** Tiles being drawn by the workers right now. */
+  private inFlight = new Set<string>();
 
   constructor(
     protected canvas: HTMLCanvasElement,
@@ -325,7 +331,7 @@ export class MapController {
     let pending = false;
     if (this.ctx) {
       pending = this.drawTiles(this.ctx);
-      this.drawLabels(this.ctx, tl, br);
+      if (this.showLabels) this.drawLabels(this.ctx, tl, br);
     }
     if (moving || pending) this.requestFrame();
   }
@@ -398,12 +404,41 @@ export class MapController {
     return null;
   }
 
-  /** Render (or re-render) a tile's day and night pixels into the cache. */
-  protected renderTileEntry(z: number, x: number, y: number, lod: number) {
+  /** Everything drawing tile (z, x, y) at `lod` needs, as the workers take it. */
+  protected tileJob(z: number, x: number, y: number, lod: number): TileJob {
     const art = this.data.meta.art;
+    const elev = this.elevation;
+    let relief: Float32Array | null = null;
+    if (elev?.info) relief = elev.cellHeights(z, x, y, art, new Float32Array((art + 2) ** 2));
+    let towns: Place[] = [];
+    if (z >= TOWN_ZOOM) {
+      // Places near enough for their built-up area to reach into this tile
+      const n = 2 ** z;
+      const m = 0.0012;
+      towns = this.places.visible(99, x / n - m, y / n - m, (x + 1) / n + m, (y + 1) / n + m);
+    }
+    return {
+      z,
+      x,
+      y,
+      lod,
+      style: this.theme.style,
+      towns,
+      osm: this.osm?.get(z, x, y) ?? null,
+      colourLevel: this.colourLevel(z, x, y, false),
+      relief,
+      winter: this.winter(),
+      month: this.month(),
+      wantNight: this.theme.time !== "day",
+    };
+  }
+
+  /** The cache entry for a tile, made when first needed. */
+  protected entryFor(z: number, x: number, y: number) {
     const key = this.tileKey(z, x, y);
     let entry = this.tiles.get(key);
     if (!entry) {
+      const art = this.data.meta.art;
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = art;
       entry = {
@@ -425,49 +460,82 @@ export class MapController {
       };
       this.tiles.set(key, entry);
     }
-    const wantNight = this.theme.time !== "day";
-    if (wantNight && !entry.night) entry.night = new Uint32Array(art * art);
-    if (!entry.feat) entry.feat = new Uint16Array(art * art);
-    const elev = this.elevation;
-    let relief: Float32Array | null = null;
-    if (elev?.info) {
-      relief = this.reliefBuf ??= new Float32Array((art + 2) ** 2);
-      elev.cellHeights(z, x, y, art, relief);
-    }
-    const osm = this.osm?.get(z, x, y) ?? null;
-    const colourLevel = this.colourLevel(z, x, y, false);
-    const sampler = colourLevel ? this.colour!.sampler(colourLevel === 2) : null;
-    const colour = sampler ? { at: sampler, px: 0 } : null;
-    let towns: Place[] = [];
-    if (z >= TOWN_ZOOM) {
-      // Places near enough for their built-up area to reach into this tile
-      const n = 2 ** z;
-      const m = 0.0012;
-      towns = this.places.visible(99, x / n - m, y / n - m, (x + 1) / n + m, (y + 1) / n + m);
-    }
+    return entry;
+  }
+
+  /** Store a drawn tile's pixels and what they were drawn from. */
+  protected applyTile(
+    job: TileJob,
+    placesVersion: number,
+    day: Uint32Array,
+    night: Uint32Array | null,
+    feat: Uint16Array,
+    lit: boolean
+  ) {
+    const entry = this.entryFor(job.z, job.x, job.y);
+    entry.day = day;
+    entry.night = night;
+    entry.feat = feat;
+    entry.lod = job.lod;
+    entry.places = placesVersion;
+    entry.lit = lit;
+    entry.osm = job.osm !== null;
+    entry.rev++;
+    entry.colour = job.colourLevel;
+    entry.winter = job.winter;
+    entry.month = job.month;
+    entry.dem = job.relief ? this.elevation!.loadedZoom(job.z, job.x, job.y) : -1;
+    entry.shown = "";
+    return entry;
+  }
+
+  /** Draw a tile here on the page (when there are no workers), straight into the cache. */
+  protected renderTileEntry(z: number, x: number, y: number, lod: number) {
+    const job = this.tileJob(z, x, y, lod);
+    const art = this.data.meta.art;
+    const day = new Uint32Array(art * art);
+    const night = job.wantNight ? new Uint32Array(art * art) : null;
+    const feat = new Uint16Array(art * art);
+    const sampler = job.colourLevel ? this.colour!.sampler(job.colourLevel === 2) : null;
     renderTile(
       this.data,
       z,
       x,
       y,
       lod,
-      { style: this.theme.style, places: towns, osm, colour, relief, winter: this.winter(), month: this.month() },
-      entry.day,
-      wantNight ? entry.night : null,
-      entry.feat
+      {
+        style: job.style,
+        places: job.towns,
+        osm: job.osm,
+        colour: sampler ? { at: sampler, px: 0 } : null,
+        relief: job.relief,
+        winter: job.winter,
+        month: job.month,
+      },
+      day,
+      night,
+      feat
     );
-    if (!wantNight) entry.night = null;
-    entry.lod = lod;
-    entry.places = this.places.version;
-    entry.lit = this.data.lights !== null;
-    entry.osm = osm !== null;
-    entry.rev++;
-    entry.colour = colourLevel;
-    entry.winter = this.winter();
-    entry.month = this.month();
-    entry.dem = relief ? elev!.loadedZoom(z, x, y) : -1;
-    entry.shown = "";
-    return entry;
+    return this.applyTile(job, this.places.version, day, night, feat, this.data.lights !== null);
+  }
+
+  /** Ask the workers for a tile (once at a time per tile); the frame after it arrives shows it. */
+  protected requestTile(z: number, x: number, y: number, lod: number) {
+    const key = this.tileKey(z, x, y);
+    if (this.inFlight.has(key) || !this.pool?.hasRoom) return;
+    const job = this.tileJob(z, x, y, lod);
+    const style = this.theme.style;
+    const placesVersion = this.places.version;
+    const done = this.pool.render(job);
+    if (!done) return;
+    this.inFlight.add(key);
+    void done.then((r) => {
+      this.inFlight.delete(key);
+      // A style change since redraws everything anyway
+      if (r.error || !r.day || !r.feat || style !== this.theme.style) return;
+      this.applyTile(job, placesVersion, r.day, r.night ?? null, r.feat, !!r.lit);
+      this.requestFrame();
+    });
   }
 
   /** Which true-colour raster a tile should use (terrain style only); `ask` fetches missing 8K chunks. */
@@ -572,13 +640,18 @@ export class MapController {
       let entry = this.tiles.get(this.tileKey(tz, x, y));
       const busy = () => performance.now() - t0 >= FRAME_BUDGET;
       const stale = (e: TileEntry) => this.tileStale(e, tz, x, y, wantNight);
-      if ((!entry || stale(entry)) && !busy()) entry = this.renderTileEntry(tz, x, y, want);
+      const drawing = this.inFlight.has(this.tileKey(tz, x, y));
+      if ((!entry || stale(entry)) && !drawing) {
+        if (this.pool?.ready) this.requestTile(tz, x, y, want);
+        else if (!busy()) entry = this.renderTileEntry(tz, x, y, want);
+      }
       if (entry && entry.lod >= 0 && entry.shown !== show && !busy()) this.compose(entry, tz, x, y, show);
       const [dx, dy, dw, dh] = place(x, y);
       if (entry && entry.shown) {
         entry.used = this.frameNo;
         ctx.drawImage(entry.canvas, dx, dy, dw, dh);
-        if (stale(entry) || entry.shown !== show) pending = true;
+        // (a tile on its way from a worker asks for a frame when it arrives)
+        if ((stale(entry) && !this.inFlight.has(this.tileKey(tz, x, y))) || entry.shown !== show) pending = true;
         continue;
       }
       pending = true;
@@ -642,14 +715,16 @@ export class MapController {
       const s = this.project(x, y);
       if (!s) return;
       const marker = markerSprite(markerKind);
-      const text = textSprite(name, style);
-      if (!marker || !text) return;
+      if (!marker) return;
       const mw = (marker.w * L) / 2;
       const mh = (marker.h * L) / 2;
       // A pin stands on its point; other markers are centred on it
       const cy = markerKind === "pin" ? s.y - mh : s.y;
       const mbox: Box = { x0: s.x - mw, y0: cy - mh, x1: s.x + mw, y1: cy + mh };
-      if (!force && !collider.fits(mbox)) return;
+      // Only draw the name's bitmap once its marker has room (thousands of names pass through here)
+      if (!force && (!onScreen(mbox) || !collider.fits(mbox))) return;
+      const text = textSprite(name, style);
+      if (!text) return;
       const spots = labelSpots(s.x, cy, mw, mh, text.w * L, text.h * L, 0);
       const spot = spots.find((b) => collider.fits(b)) ?? (force ? spots[0] : null);
       if (!spot) return;
@@ -662,10 +737,14 @@ export class MapController {
     /** A label centred on its point, with no marker. */
     const tryCentred = (name: string, x: number, y: number, style: Parameters<typeof textSprite>[1]) => {
       if (full()) return;
-      const text = textSprite(name, style);
-      if (!text) return;
       const s = this.project(x, y);
       if (!s) return;
+      // A rough box first (about five art pixels a letter): no bitmap for names that cannot fit
+      const ew = (name.length * 5 * L) / 2;
+      const rough = { x0: s.x - ew * 0.6, y0: s.y - 4 * L, x1: s.x + ew * 0.6, y1: s.y + 4 * L };
+      if (!onScreen(rough) || !collider.fits(rough)) return;
+      const text = textSprite(name, style);
+      if (!text) return;
       const w = text.w * L;
       const h = text.h * L;
       const box = { x0: s.x - w / 2, y0: s.y - h / 2, x1: s.x + w / 2, y1: s.y + h / 2 };

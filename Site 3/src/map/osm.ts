@@ -24,7 +24,14 @@ export interface OsmLabel {
   rank: number;
 }
 
-export type OsmTile = Record<OsmLayerName, Layer> & { z: number; x: number; y: number; labels: OsmLabel[] };
+export type OsmTile = Record<OsmLayerName, Layer> & {
+  z: number;
+  x: number;
+  y: number;
+  labels: OsmLabel[];
+  /** The packed layers as they arrived, to hand to the tile workers. */
+  raw?: Record<OsmLayerName, ArrayBuffer>;
+};
 
 const keyOf = (z: number, x: number, y: number) => `${z}/${x}/${y}`;
 
@@ -105,7 +112,7 @@ export class OsmStore {
 
   /** Accept a decoded tile (from the worker, or directly in tests). */
   accept(z: number, x: number, y: number, layers: Record<OsmLayerName, ArrayBuffer>, labels: OsmLabel[] = []) {
-    const tile = { z, x, y } as OsmTile;
+    const tile = { z, x, y, raw: layers } as OsmTile;
     const n = 2 ** z;
     const origin = { ox: x / n, oy: y / n, k: 1 / n };
     for (const name of OSM_LAYERS) tile[name] = parseLayer(layers[name], origin);

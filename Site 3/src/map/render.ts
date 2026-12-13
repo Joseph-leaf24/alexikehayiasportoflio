@@ -215,6 +215,11 @@ const CROSS = rgba("#d8c27a");
 const PLATFORM_EDGE = rgba("#e8c547");
 /** A bridge's concrete parapet. */
 const PARAPET = rgba("#c4beb3");
+/** A hospital helipad's red H; school yards; cliff rock (dark, pale streak); containers. */
+const HOSPITAL_H = rgba("#e0453a");
+const SCHOOLYARD = rgba("#8f8b85");
+const CLIFF = [rgba("#7d776d"), rgba("#b4ab9c")];
+const CONTAINERS = ["#c8502e", "#2f7d9a", "#d9a82a", "#5c8a3e", "#a33a5a", "#e6e1d6", "#3d4a66"].map((h) => rgba(h));
 /** Airfields: parked planes (white body, grey details), taxi lines. Freight wagons. Golf, play. */
 const PLANE = [rgba("#f4f3ef"), rgba("#9aa3ad")];
 const TAXI_LINE = rgba("#e8c547");
@@ -837,7 +842,7 @@ export function renderTile(
       const wide = rv.attrs[f] >> 8;
       if (minZ <= z + 1 && featureHits(rv, f, g)) strokeFeature(rv, f, g, line, LINE_RIVER, wide && z >= 7 ? 2 : 1);
     }
-  const rw = z >= 7 && !osm ? data.layer("rails", lod) : undefined;
+  const rw = z >= 6 && !osm ? data.layer("rails", lod) : undefined;
   if (rw)
     for (let f = 0; f < rw.attrs.length; f++)
       if (rw.attrs[f] / 10 <= z && featureHits(rw, f, g)) strokeFeature(rw, f, g, rail, 1);
@@ -1221,6 +1226,11 @@ export function renderTile(
   };
   /** How far (pixels) a bridge's shadow falls, about four metres to the south-east. */
   const bridgeShade = close && terrain ? Math.max(1, Math.min(M - 1, Math.round(4 / mPerPx))) : 0;
+  /** Whether a pixel is within a hundred metres or so of water (a quay), looking all four ways. */
+  const portside = (p: number) => {
+    const k = Math.min(M, Math.max(1, Math.round(110 / mPerPx)));
+    return !!(water[p + k] || water[p - k] || water[p + k * S] || water[p - k * S]);
+  };
   const roofDetail = buildings && terrain && z >= 16 && osm!.building.attrs.length < 65535;
   const frames = new Map<number, Frame>();
   const frameOf = (id: number) => {
@@ -1233,12 +1243,15 @@ export function renderTile(
   };
   /** Churches: buildings with a place of worship inside them (from the tile's points of interest). */
   const churches = new Set<number>();
+  /** Hospitals and clinics: buildings with a health point of interest inside. */
+  const clinics = new Set<number>();
   if (roofDetail)
     for (const l of osm!.labels) {
-      if (l.kind !== OSM_LABEL.Worship) continue;
+      if (l.kind !== OSM_LABEL.Worship && l.kind !== OSM_LABEL.Health) continue;
       const i = Math.floor(l.x * g.scale - g.ox);
       const j = Math.floor(l.y * g.scale - g.oy);
-      if (i >= 0 && j >= 0 && i < S && j < S && bld[j * S + i]) churches.add(bld[j * S + i]);
+      if (i >= 0 && j >= 0 && i < S && j < S && bld[j * S + i])
+        (l.kind === OSM_LABEL.Worship ? churches : clinics).add(bld[j * S + i]);
     }
   /**
    * Distance from each roof pixel to its building's edge (chamfer, within one building), so an
@@ -1329,8 +1342,9 @@ export function renderTile(
       return r > 0.6 ? (litR > 0.2 ? mix(TANK, 0xffffffff, 0.3) : darken(TANK, 0.86)) : TANK;
     }
     if (flat) {
-      // A helipad on some towers: a dark square, a white ring and the H
-      if (hm > 55 && area > 500 && (hb >> 6) % 3 === 0) {
+      // A helipad on big hospitals and on some towers: a dark square, a white ring and the H
+      const hospital = clinics.has(id) && area > 2500;
+      if ((hm > 55 && area > 500 && (hb >> 6) % 3 === 0) || hospital) {
         const pad = 7 / mPerPx;
         const ar = Math.abs(a);
         const br = Math.abs(b);
@@ -1338,7 +1352,7 @@ export function renderTile(
           const rr = Math.hypot(a, b) / pad;
           const hStroke = Math.max(0.6, 0.45 / mPerPx);
           const inH = (Math.abs(ar - pad * 0.35) < hStroke && br < pad * 0.45) || (br < hStroke && ar < pad * 0.35);
-          return inH ? HELI_H : rr > 0.78 && rr < 0.92 ? 0xffffffff : HELI_PAD;
+          return inH ? (hospital ? HOSPITAL_H : HELI_H) : rr > 0.78 && rr < 0.92 ? 0xffffffff : HELI_PAD;
         }
       }
       // Gravel, dark bitumen, a grey membrane or a green roof, inside a parapet
@@ -1683,7 +1697,15 @@ export function renderTile(
         } else if (coast && terrain) {
           // The shore: wet sand on low coasts and beaches, dark rock where the land rises
           const beach = use === LAND.Sand || (!osm && hgt < 14 && !tv && !urban[p]);
-          c = beach ? darken(sandAt(lat), 0.86) : mix(darken(lb, 0.72), 0xff8a96a0, 0.25);
+          // Where the land rises fast from the water: cliffs, streaked pale and dark
+          const cliff = !beach && hgt > 25 && z >= 12;
+          c = beach
+            ? darken(sandAt(lat), 0.86)
+            : cliff
+              ? (gx + gy * 2) % 4 === 0
+                ? CLIFF[1]
+                : CLIFF[0]
+              : mix(darken(lb, 0.72), 0xff8a96a0, 0.25);
         } else if (coast) c = st.coast;
         else if (border && (z < 9 || !rv)) c = st.border;
         else if (brg[p] === 1 && !rv) {
@@ -2158,7 +2180,39 @@ export function renderTile(
             c = t === 1 ? crown(treeDark, treeLight, h) : t === 2 ? darken(ground, 0.72) : ground;
             if (t === 1) f = feat(FEAT.Tree, 4);
           } else if (use === LAND.Grass) c = sat ? mix(lb, lc, 0.35) : lc;
-          else c = sat ? mix(lb, lc, 0.7) : lc;
+          else if (use === LAND.Civic && trees) {
+            // School and hospital grounds: asphalt yards with a painted court here and there, lawns
+            const cell = Math.max(8, 30 / mRef);
+            const cx = Math.floor(gx / cell);
+            const cy = Math.floor(gy / cell);
+            const yh = hash(cx + 211, cy + 5);
+            const yard = (yh & 3) < 2;
+            const ux = gx - cx * cell;
+            const uy = gy - cy * cell;
+            const inset = cell * 0.15;
+            const court =
+              yard &&
+              (yh & 4) !== 0 &&
+              ux > inset &&
+              uy > inset * 1.6 &&
+              ux < cell - inset &&
+              uy < cell - inset * 1.6 &&
+              (Math.abs(ux - inset) < 1 ||
+                Math.abs(ux - (cell - inset)) < 1 ||
+                Math.abs(uy - inset * 1.6) < 1 ||
+                Math.abs(uy - (cell - inset * 1.6)) < 1 ||
+                Math.abs(ux - cell / 2) < 0.6);
+            c = court ? PAINT : yard ? SCHOOLYARD : lawn(mix(GARDEN, lc, 0.3), gx, gy);
+          } else if (use === LAND.Industrial && trees && !bld[p] && portside(p)) {
+            // A container yard by the water: stacks in rows, aisles for the straddle carriers
+            const rowH = Math.max(3, 3 / mRef);
+            const boxW = Math.max(4, 12.2 / mRef);
+            const row = Math.floor(gy / rowH);
+            const aisle = row % 4 === 3 || gx % Math.round(boxW * 6) < Math.max(2, 4 / mRef);
+            const ch = hash(Math.floor(gx / boxW) + row * 31, row);
+            c = aisle || (ch & 7) === 0 ? mix(lc, lb, 0.3) : CONTAINERS[ch % CONTAINERS.length];
+            if (!aisle && (gy % rowH === 0 || gx % Math.round(boxW) === 0)) c = darken(c, 0.78);
+          } else c = sat ? mix(lb, lc, 0.7) : lc;
         } else if (tv === T_PARK) {
           c = lb;
           if ((hash(gx >> 1, gy >> 1) & 3) === 0) {

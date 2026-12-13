@@ -1,0 +1,129 @@
+/**
+ * A tile-drawing worker: keeps its own copy of the map data, the true-colour raster and the
+ * streamed OpenStreetMap tiles it has been sent, and draws tiles on request, so the page never
+ * stalls while a dense city fills in. Several run side by side (see tilePool.ts).
+ */
+import { ColourStore } from "./colour";
+import { parseLayer } from "./geometry";
+import type { OsmLabel, OsmTile } from "./osm";
+import { OSM_LAYERS, type OsmLayerName } from "./osmCodes";
+import { renderTile } from "./render";
+import type { StyleName } from "./palette";
+import { MapData } from "./store";
+import type { Place } from "./types";
+
+export interface RenderRequest {
+  type: "render";
+  id: number;
+  z: number;
+  x: number;
+  y: number;
+  lod: number;
+  style: StyleName;
+  towns: Place[];
+  osmKey: string | null;
+  colourLevel: number;
+  relief: Float32Array | null;
+  winter: number;
+  month: number;
+  wantNight: boolean;
+}
+
+export interface OsmMessage {
+  type: "osm";
+  key: string;
+  z: number;
+  x: number;
+  y: number;
+  layers: Record<OsmLayerName, ArrayBuffer>;
+  labels: OsmLabel[];
+}
+
+export interface RenderReply {
+  id: number;
+  day?: Uint32Array;
+  night?: Uint32Array | null;
+  feat?: Uint16Array;
+  /** Whether the city-lights raster was in when the night pixels were drawn. */
+  lit?: boolean;
+  error?: string;
+}
+
+let data: MapData | null = null;
+let colour: ColourStore | null = null;
+let ready: Promise<void> | null = null;
+const osmTiles = new Map<string, OsmTile>();
+
+const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
+
+async function init(base: string) {
+  const [d, c] = await Promise.all([MapData.load(base), ColourStore.load(base)]);
+  data = d;
+  colour = c;
+}
+
+function acceptOsm(m: OsmMessage) {
+  const n = 2 ** m.z;
+  const origin = { ox: m.x / n, oy: m.y / n, k: 1 / n };
+  const tile = { z: m.z, x: m.x, y: m.y, labels: m.labels } as OsmTile;
+  for (const name of OSM_LAYERS) tile[name] = parseLayer(m.layers[name], origin);
+  osmTiles.set(m.key, tile);
+  // Keep the cache bounded: the oldest go first
+  if (osmTiles.size > 80) osmTiles.delete(osmTiles.keys().next().value!);
+}
+
+async function render(r: RenderRequest) {
+  await ready;
+  const d = data!;
+  await d.ensureLod(r.lod);
+  let sampler: ((x: number, y: number) => number) | null = null;
+  if (r.colourLevel && colour?.info) {
+    const n = 2 ** r.z;
+    // Wait (briefly) for the same 8K chunks the page has, so the tile matches what it expects
+    const detail = r.colourLevel === 2 && (await colour.whenReady(r.x / n, r.y / n, (r.x + 1) / n, (r.y + 1) / n));
+    sampler = colour.sampler(detail);
+  }
+  const art = d.meta.art;
+  const day = new Uint32Array(art * art);
+  const night = r.wantNight ? new Uint32Array(art * art) : null;
+  const feat = new Uint16Array(art * art);
+  const osm = r.osmKey ? (osmTiles.get(r.osmKey) ?? null) : null;
+  renderTile(
+    d,
+    r.z,
+    r.x,
+    r.y,
+    r.lod,
+    {
+      style: r.style,
+      places: r.towns,
+      osm,
+      colour: sampler ? { at: sampler, px: 0 } : null,
+      relief: r.relief,
+      winter: r.winter,
+      month: r.month,
+    },
+    day,
+    night,
+    feat
+  );
+  const reply: RenderReply = { id: r.id, day, night, feat, lit: d.lights !== null };
+  post(reply, [day.buffer, feat.buffer, ...(night ? [night.buffer] : [])]);
+}
+
+type Incoming = { type: "init"; base: string } | RenderRequest | OsmMessage;
+
+// Only when running as a worker (tests import nothing from here)
+const scope = globalThis as unknown as { WorkerGlobalScope?: unknown };
+if (typeof scope.WorkerGlobalScope !== "undefined") {
+  (self as unknown as { onmessage: (e: MessageEvent<Incoming>) => void }).onmessage = (e) => {
+    const m = e.data;
+    if (m.type === "init") {
+      ready = init(m.base).then(
+        () => post({ type: "ready" }),
+        (err: unknown) => post({ type: "failed", error: String(err) })
+      );
+    } else if (m.type === "osm") acceptOsm(m);
+    else render(m).catch((err: unknown) => post({ id: m.id, error: String(err) } satisfies RenderReply));
+  };
+}

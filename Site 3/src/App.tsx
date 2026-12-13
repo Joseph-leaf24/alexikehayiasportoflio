@@ -5,6 +5,7 @@ import { MapData, PlaceStore } from "./map/store";
 import { Elevation } from "./map/dem";
 import { ColourStore } from "./map/colour";
 import { OsmStore } from "./map/osm";
+import { TilePool } from "./map/tilePool";
 
 type State =
   | { status: "loading" }
@@ -16,6 +17,7 @@ type State =
       elevation: Elevation;
       colour: ColourStore;
       osm: OsmStore;
+      pool: TilePool | null;
     };
 
 export default function App() {
@@ -32,7 +34,9 @@ export default function App() {
       await places.loadBase();
       const elevation = await relief;
       const colour = await colours;
-      if (live) setState({ status: "ready", data, places, elevation, colour, osm: new OsmStore() });
+      // Tiles are drawn by background workers where the browser has them (on the page otherwise)
+      const pool = typeof Worker !== "undefined" ? new TilePool(DATA_BASE) : null;
+      if (live) setState({ status: "ready", data, places, elevation, colour, osm: new OsmStore(), pool });
     })().catch((e: unknown) => live && setState({ status: "error", message: String(e) }));
     return () => {
       live = false;
@@ -48,6 +52,7 @@ export default function App() {
           elevation={state.elevation}
           colour={state.colour}
           osm={state.osm}
+          pool={state.pool}
         />
       ) : (
         <div className="splash" role="status">

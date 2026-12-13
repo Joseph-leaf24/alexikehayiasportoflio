@@ -1,0 +1,110 @@
+/**
+ * A pool of tile-drawing workers (tileWorker.ts). The page asks for a tile and gets its pixels back
+ * a moment later, drawn on another core, so panning and zooming never wait for a dense city.
+ * Each worker is sent a streamed OpenStreetMap tile once and keeps it.
+ */
+import type { OsmTile } from "./osm";
+import type { RenderReply, RenderRequest } from "./tileWorker";
+
+interface Slot {
+  worker: Worker;
+  ready: boolean;
+  busy: number;
+  /** Streamed tiles this worker already has. */
+  osm: Set<string>;
+}
+
+export type TileJob = Omit<RenderRequest, "type" | "id" | "osmKey"> & { osm: OsmTile | null };
+
+/** Tiles each worker may be drawing at once. */
+const PER_WORKER = 2;
+
+export class TilePool {
+  private slots: Slot[] = [];
+  private waiting = new Map<number, { resolve: (r: RenderReply) => void; slot: Slot }>();
+  private nextId = 1;
+  onReady: () => void = () => {};
+
+  constructor(base: string, size = TilePool.defaultSize()) {
+    for (let i = 0; i < size; i++) {
+      let worker: Worker;
+      try {
+        worker = new Worker(new URL("./tileWorker.ts", import.meta.url), { type: "module" });
+      } catch {
+        break;
+      }
+      const slot: Slot = { worker, ready: false, busy: 0, osm: new Set() };
+      worker.onmessage = (e: MessageEvent<RenderReply & { type?: string }>) => {
+        const m = e.data;
+        if (m.type === "ready") {
+          slot.ready = true;
+          this.onReady();
+        } else if (m.type === "failed") slot.ready = false;
+        else this.reply(m);
+      };
+      worker.postMessage({ type: "init", base });
+      this.slots.push(slot);
+    }
+  }
+
+  /** One worker per spare core, two to four of them. */
+  static defaultSize() {
+    const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
+    return Math.max(2, Math.min(4, cores - 1));
+  }
+
+  /** Whether any worker is ready to draw. */
+  get ready() {
+    return this.slots.some((s) => s.ready);
+  }
+
+  /** Whether a job can be taken now. */
+  get hasRoom() {
+    return this.slots.some((s) => s.ready && s.busy < PER_WORKER);
+  }
+
+  /** Draw a tile on the least busy worker; null when every worker is busy. */
+  render(job: TileJob): Promise<RenderReply> | null {
+    const slot = this.slots.filter((s) => s.ready && s.busy < PER_WORKER).sort((a, b) => a.busy - b.busy)[0];
+    if (!slot) return null;
+    let osmKey: string | null = null;
+    if (job.osm) {
+      osmKey = `${job.osm.z}/${job.osm.x}/${job.osm.y}`;
+      if (!slot.osm.has(osmKey) && job.osm.raw) {
+        slot.worker.postMessage({
+          type: "osm",
+          key: osmKey,
+          z: job.osm.z,
+          x: job.osm.x,
+          y: job.osm.y,
+          layers: job.osm.raw,
+          labels: job.osm.labels,
+        });
+        slot.osm.add(osmKey);
+        if (slot.osm.size > 80) slot.osm.delete(slot.osm.values().next().value!);
+      }
+    }
+    const id = this.nextId++;
+    const { osm: _osm, ...rest } = job;
+    void _osm;
+    const req: RenderRequest = { ...rest, type: "render", id, osmKey };
+    slot.busy++;
+    return new Promise((resolve) => {
+      this.waiting.set(id, { resolve, slot });
+      slot.worker.postMessage(req, req.relief ? [req.relief.buffer] : []);
+    });
+  }
+
+  private reply(r: RenderReply) {
+    const w = this.waiting.get(r.id);
+    if (!w) return;
+    this.waiting.delete(r.id);
+    w.slot.busy--;
+    w.resolve(r);
+  }
+
+  destroy() {
+    for (const s of this.slots) s.worker.terminate();
+    this.slots = [];
+  }
+}

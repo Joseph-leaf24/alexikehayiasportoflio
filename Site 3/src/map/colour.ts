@@ -105,6 +105,16 @@ export class ColourStore {
     return Math.floor(row / i.chunk) * i.cols + Math.floor(col / i.chunk);
   }
 
+  /** Resolves once the 8K chunks under a box have loaded (true), or after `timeout` ms (false). */
+  async whenReady(x0: number, y0: number, x1: number, y1: number, timeout = 4000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (this.ready(x0, y0, x1, y1, true)) return true;
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    return false;
+  }
+
   /** Whether every 8K chunk under a Mercator box has loaded (asking for those that have not). */
   ready(x0: number, y0: number, x1: number, y1: number, ask = true) {
     const i = this.info;

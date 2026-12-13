@@ -20,8 +20,22 @@ The map covers the continent of Europe, with Turkey, Russia west of the Urals, t
 western Kazakhstan, Cyprus, Iceland and the Arctic islands, and North Africa from Morocco to
 Egypt, all in the same detail. Land of Asia inside the frame (the Middle East) is drawn as open sea.
 
-The panel at the top right picks a style, the time of day and whether things move, and remembers
-the choice:
+The panel at the top right picks a style, the time of day, what shows (Life, Sky, Names) and the
+view (Wallpaper, full screen, the overview map, help), and remembers the choice. The overview map in
+the bottom left frames where you are; click it to go somewhere. Press `?` for the keyboard
+shortcuts and a legend of every marker. The credits are a short line with an `i` for the full list.
+
+**Wallpaper mode** (`W`, or open the page with `?wallpaper`) hides everything but the map and a
+pixel clock, and tours Europe slowly: it flies between about twenty views (Amsterdam's canals, the
+Alps, Monaco, Venice, the fjords, Istanbul…), drifting gently while it holds each one. Touching the
+map pauses the tour for a minute; a small bar at the top (on hover) switches the tour, the clock and
+names, and `Esc` leaves.
+
+Tiles are drawn by a pool of background workers (`src/map/tileWorker.ts`, `src/map/tilePool.ts`),
+one per spare core, so panning and zooming never wait for a dense city: a full screen of central
+Amsterdam at zoom 16 fills in in about a second.
+
+The styles:
 
 - **Terrain** (the default): true satellite colour (NASA Blue Marble at 8K) turned into pixel art,
   with hill shading from real elevation, so mountains, valleys and plateaus read at every zoom.
@@ -46,6 +60,24 @@ the choice:
   drawn at its real size and moves at its real speed: cars keep to the right with headlights at
   night, trains are 26 m carriages with lit windows, container ships carry rows of boxes, and yachts sail along the coasts. Off by
   default when the system asks for reduced motion.
+- **Trains of every country**: each country has its own fleet in its operators' liveries:
+  - high-speed, intercity, regional, night and freight trains, from NS Sprinters and ICEs to Railjets,
+    Frecciarossas, AVEs, Sapsans, YHTs and Al Boraq;
+  - local trains pick from the country they are in, with now and then a visitor from across the border
+    (an ICE in Belgium, a Nightjet in Italy).
+- **Timetabled trains across the continent** (zoom 5 to 10):
+  - about 200 real services, national and international, run on the actual railway network to a timetable
+    on a sped-up clock (an hour of timetable a minute), stopping at their stations;
+  - they include the Eurostar under the Channel, Nightjets from Vienna to Amsterdam and Rome, the iron-ore
+    trains from Kiruna to Narvik, the Orient Express heritage run to Istanbul, and the Trans-Siberian over
+    the Urals into Asia;
+  - YHT trains from Istanbul to Ankara cross under the Bosphorus by the Marmaray.
+- **Timetabled ferries** (zoom 5 to 12): 55 real lines, routed around the coasts across open water:
+  - the Channel, the North Sea and the Baltic;
+  - from Spain, France and Italy to Morocco, Algeria and Tunisia;
+  - out to the Faroes, Iceland and the Canaries, and across the Caspian.
+- **Train and ferry cards**: rest the mouse on a timetabled train or ferry to see its service,
+  operator, next stop and destination, with a swatch of its livery.
 
 Close up (zoom 15 to 22) everything is drawn at its real size in metres:
 
@@ -83,6 +115,9 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
   grain at harvest. In winter snow lies above a snow line that drops with
   latitude and towards the continental east (about 1000 m in the Alps, the ground in Scandinavia
   and Russia), covering fields, dusting trees and whitening roofs.
+- Hospitals with a helipad and its red H on the roof, school grounds with asphalt yards and
+  painted courts, cliffs where the land rises steeply from the sea, and container stacks along
+  port quays.
 - Stone quays along town canals and harbours, swimming pools with their coping, cemeteries in
   rows of graves, tennis courts in clay or hard court with their lines, house numbers from zoom
   19 and bus stops from zoom 18; canals, rivers and lakes in their real muted teal close up.
@@ -161,6 +196,17 @@ The moving things (`src/map/life.ts`) live on their own canvas over the tiles, r
 second. Their tracks are the map's own data in view: OpenStreetMap railways, streets and rivers close
 up, Natural Earth railways and ferry routes further out, the airports for planes, and the drawn
 tiles' water for ships.
+
+The timetabled services build on that:
+- `src/map/railways.ts` joins Natural Earth's main lines into one graph and lays each route on it
+  with Dijkstra, station to station.
+  - A leg with no line between its stations, or only by a long way round, runs out of sight: a
+    tunnel, a train ferry or a gap in the data.
+  - Trains leave every so often from each end, accelerate, brake and wait at each stop.
+- `src/map/ferries.ts` routes each ferry line across the water with A* on a grid of land cells
+  around each leg: fine on short legs (fjords, harbours), coarse on long crossings.
+- `src/map/trains.ts` holds each country's fleet and liveries.
+- `src/test/railways.test.ts` checks that the routes stay on the rails and the ferries off the land.
 
 ## Data
 

@@ -9,7 +9,10 @@ import { Atmosphere, type Frame as SkyFrame } from "./atmosphere";
 import { kmPerUnit, latToY, visibleTiles, worldPx, yToLat, type View } from "./mercator";
 import type { OsmStore, OsmTile } from "./osm";
 import { OSM_ROAD, RAIL, ROAD_ONEWAY, ROAD_REVERSE, WATERWAY } from "./osmCodes";
+import { SeaNet, type FerryLine } from "./ferries";
+import { isHidden, poseAt, RailNet, trainsAt, type Running } from "./railways";
 import type { MapData } from "./store";
+import { countryAt, pickTrain, WAGONS, type TrainType } from "./trains";
 import { LabelKind } from "./types";
 
 /** What the moving things need from the map. */
@@ -195,6 +198,8 @@ interface Mover {
   /** Livery and length (cars of a train, size of a ship). */
   look: number;
   size: number;
+  /** A train's type: its operator's livery. */
+  train?: TrainType;
   /** Trail of recent positions (planes' contrails, ships' wakes). */
   trail: number[];
   age: number;
@@ -262,17 +267,29 @@ function sizeOf(mv: { kind: string; path: Path | null }): [number, number] {
 export const speedFor = (kind: Kind, mPerCss: number) => Math.min(320, Math.max(SPEED[kind], REAL[kind] / mPerCss));
 
 const LIVERIES = {
-  train: [
-    ["#c8281e", "#e6e1d6"],
-    ["#1f4fa0", "#d9dde4"],
-    ["#f0c419", "#5a5f6a"],
-    ["#e6e1d6", "#c8281e"],
-    ["#2f7d4f", "#d8d3c4"],
-  ],
   car: ["#e6e1d6", "#2a2c33", "#c8281e", "#1f4fa0", "#8a8f96", "#f0c419", "#5c7a52", "#b8bcc4"],
   hull: ["#7a2620", "#22283a", "#2f4f7a", "#3a3d44"],
   cargo: ["#c8502e", "#2f7d9a", "#d9a82a", "#5c8a3e", "#a33a5a"],
 };
+
+const TRAM: [string, string, string] = ["#c8281e", "#e6e1d6", "#c8281e"];
+const PLAIN: [string, string, string] = ["#1f4fa0", "#d9dde4", "#1f4fa0"];
+/** Front, body and stripe colours of a train or tram. */
+const coloursOf = (mv: { kind: string; train?: TrainType }) =>
+  mv.kind === "tram" ? TRAM : (mv.train?.colours ?? PLAIN);
+/** The colour of carriage `k` of a train seen from far out (one pixel a carriage). */
+function carColour(
+  t: TrainType | undefined,
+  colours: [string, string, string],
+  k: number,
+  look: number,
+  dark: boolean
+) {
+  if (k === 0) return colours[0];
+  if (t?.service === "freight") return dark ? "#2a2620" : WAGONS[(look + k * 7) % WAGONS.length];
+  if (dark) return k % 2 ? "#ffd36a" : "#5a4632";
+  return k % 3 === 2 ? colours[2] : colours[1];
+}
 
 /** CSS pixels per sprite pixel: the size of the map's own art pixels (384 px tiles of 128). */
 const SPRITE_PX = 3;
@@ -306,6 +323,27 @@ function wanted(kind: Kind, zoom: number, area: number) {
   }
 }
 
+/** Zooms the timetabled trains show at (beyond, the local trains on the detailed tracks take over). */
+const TIMETABLE_MIN = 5;
+const TIMETABLE_MAX = 10;
+/** Zoom up to which the timetabled ferries show (beyond, the map's own ferry routes carry the boats). */
+const FERRY_MAX = 12;
+/** The railway data the timetabled trains run on (Natural Earth main lines, level of detail 2). */
+const RAIL_LOD = 2;
+
+/** What there is to say about a train under the pointer. */
+export interface TrainInfo {
+  name: string;
+  operator: string;
+  service: string;
+  /** For a timetabled train: its service, where it is heading and its next stop. */
+  route?: string;
+  to?: string;
+  next?: string;
+  standing?: boolean;
+  colours: [string, string, string];
+}
+
 const KINDS: Kind[] = ["plane", "ship", "ferry", "train", "tram", "barge", "car", "walker", "sail"];
 const PEOPLE = ["#c8281e", "#1f4fa0", "#f0c419", "#2a2c33", "#e6e1d6", "#5c7a52", "#d94f8a", "#e8913a"];
 
@@ -315,6 +353,13 @@ export class Life {
   skyOn = true;
   private movers: Mover[] = [];
   private nets: Partial<Record<Kind, Network>> = {};
+  /** The timetabled trains' network (built once the railway data is in), and those running now. */
+  private rail: RailNet | null = null;
+  private railAsked = false;
+  private running: Running[] = [];
+  /** The ferry lines (laid across the water once the coastline is in), and the ferries sailing now. */
+  private sea: SeaNet | null = null;
+  private sailing: Running<FerryLine>[] = [];
   private census = 0;
   private censusKey = "";
   private raf = 0;
@@ -389,10 +434,96 @@ export class Life {
     }
     // Metres to the CSS pixel at the centre of the view: real sizes and speeds close up
     const mPerCss = (kmPerUnit(yToLat(v.cy)) * 1000) / W;
+    this.updateRail(v);
     this.move(dt, W, mPerCss);
     this.skyFrame = { W, dpr, ox: v.width / 2 - v.cx * W, oy: v.height / 2 - v.cy * W, width: w, height: h, t };
     this.sky.update(this.skyFrame, dt);
     this.draw(v, W, dpr, mPerCss);
+  }
+
+  /** Build the timetabled trains' network once the railway data is in, then keep their timetable running. */
+  private updateRail(v: View) {
+    if (!this.rail) {
+      if (v.zoom < TIMETABLE_MIN - 0.5) return;
+      const d = this.host.data;
+      const layer = d.layer("rails", RAIL_LOD);
+      if (layer) this.rail = new RailNet(layer);
+      else if (!this.railAsked && typeof d.ensureLod === "function") {
+        this.railAsked = true;
+        d.ensureLod(RAIL_LOD).catch(() => (this.railAsked = false));
+      }
+      return;
+    }
+    // Lay a few routes a frame until the whole network is laid, then the ferry lines
+    if (!this.rail.ready) this.rail.step(3);
+    else if (!this.sea) {
+      const land = this.host.data.layer("countries", RAIL_LOD);
+      if (land) this.sea = new SeaNet(land);
+    } else if (!this.sea.ready) this.sea.step(3);
+    const now = Date.now();
+    this.running = v.zoom >= TIMETABLE_MIN && v.zoom < TIMETABLE_MAX ? trainsAt(this.rail.laid, now) : [];
+    this.sailing = this.sea && v.zoom >= TIMETABLE_MIN && v.zoom < FERRY_MAX ? trainsAt(this.sea.laid, now) : [];
+  }
+
+  /**
+   * The train under a point of the map (CSS pixels from its top left), if any: a timetabled one
+   * with its route and next stop, or a local one with its operator.
+   */
+  trainAt(x: number, y: number): TrainInfo | null {
+    const v = this.host.view;
+    const W = worldPx(v.zoom, this.host.tilePx);
+    const mx = v.cx + (x - v.width / 2) / W;
+    const my = v.cy + (y - v.height / 2) / W;
+    const reach = 10 / W;
+    let best: TrainInfo | null = null;
+    let bestD = reach * reach;
+    const p = { x: 0, y: 0, dx: 1, dy: 0 };
+    for (const r of this.running) {
+      if (isHidden(r.laid, r.s)) continue;
+      poseAt(r.laid, r.s, p);
+      const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
+      if (d >= bestD) continue;
+      bestD = d;
+      const t = r.laid.route.train;
+      const stops = r.laid.stops;
+      best = {
+        name: t.name,
+        operator: t.operator,
+        service: t.service,
+        route: r.laid.route.name,
+        to: r.dir === 1 ? stops[stops.length - 1] : stops[0],
+        next: stops[r.next],
+        standing: r.standing,
+        colours: t.colours,
+      };
+    }
+    for (const r of this.sailing) {
+      poseAt(r.laid, r.s, p);
+      const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
+      if (d >= bestD) continue;
+      bestD = d;
+      const f = r.laid.route;
+      const stops = r.laid.stops;
+      best = {
+        name: f.name,
+        operator: f.operator,
+        service: "ferry",
+        route: f.name,
+        to: r.dir === 1 ? stops[stops.length - 1] : stops[0],
+        next: stops[r.next],
+        standing: r.standing,
+        colours: f.colours,
+      };
+    }
+    for (const mv of this.movers) {
+      if (mv.kind !== "train" || !mv.path || !mv.train) continue;
+      const at = mv.path.at(mv.s, mv.dir, p);
+      const d = (at.x - mx) ** 2 + (at.y - my) ** 2;
+      if (d >= bestD) continue;
+      bestD = d;
+      best = { name: mv.train.name, operator: mv.train.operator, service: mv.train.service, colours: mv.train.colours };
+    }
+    return best;
   }
 
   /** Gather the tracks in view, drop what has left it, and bring in what is missing. */
@@ -504,13 +635,18 @@ export class Life {
         : 0;
     out.walker = z >= 17 ? total("walker", (p) => (p.cls === OSM_ROAD.Path ? 8 : 4), 30, 0.2) : 0;
     out.tram = z >= 13 ? total("tram", () => 0.7, 90, 0.5) : 0;
-    out.train = z >= 5 ? total("train", () => 0.12, 120, 0.6) : 0;
+    // Out where the timetabled trains run on the main lines, fewer others
+    out.train =
+      z >= 5 ? Math.round(total("train", () => 0.12, 120, 0.6) * (this.rail && z < TIMETABLE_MAX ? 0.4 : 1)) : 0;
     out.barge = z >= 9 ? total("barge", (p) => (p.cls === WATERWAY.Canal ? 0.8 : 0.25), 110, 0.4) : 0;
+    // Fewer of the map's own ferries where the timetabled lines sail
     out.ferry =
       z >= 5
-        ? Math.min(
-            tracks.ferry?.length ?? 0,
-            total("ferry", () => 0.06, 160, 0.6)
+        ? Math.round(
+            Math.min(
+              tracks.ferry?.length ?? 0,
+              total("ferry", () => 0.06, 160, 0.6)
+            ) * (this.sea && z < FERRY_MAX ? 0.5 : 1)
           )
         : 0;
     // Ships: around the ports in view, and a few in transit; never more than a handful on screen
@@ -752,7 +888,21 @@ export class Life {
     base.path = path;
     base.s = s;
     base.dir = path.oneway ? (path.oneway as 1 | -1) : Math.random() < 0.5 ? 1 : -1;
-    base.size = kind === "train" ? (v.zoom < 9 ? 4 : 6) + Math.floor(Math.random() * 4) : kind === "tram" ? 3 : 1;
+    base.size = kind === "tram" ? 3 : 1;
+    if (kind === "train") {
+      // One of the trains of the country it is in
+      const d = this.host.data;
+      // The finest outline loaded (coarse ones cut corners off the coast, and the cities on it)
+      const cl = [2, 1, 3, 0].map((lod) => d.layer?.("countries", lod)).find(Boolean);
+      const id = cl ? countryAt(cl, at.x, at.y) : 0;
+      const a3 = d.meta?.countries[id - 1]?.a3 ?? "";
+      base.train = pickTrain(a3, v.zoom >= 11, this.host.darkAt(at.x, at.y) > 0.5);
+      // Far out a pixel a carriage, a few of them; close up every carriage at its real size
+      base.size =
+        v.zoom >= 11
+          ? base.train.cars
+          : Math.min(base.train.cars, (v.zoom < 9 ? 4 : 6) + Math.floor(Math.random() * 4));
+    }
     return base;
   }
 
@@ -847,6 +997,9 @@ export class Life {
     const sky = this.skyOn ? this.sky : null;
     sky?.drawWater(ctx, this.skyFrame);
     for (const kind of order) {
+      // The timetabled ferries with the other boats, the timetabled trains over the local ones
+      if (kind === "walker") this.drawFerries(v, W, u, sx, sy, px);
+      if (kind === "plane") this.drawTimetabled(v, W, u, sx, sy, px);
       // Smoke, birds and clouds over the ground traffic; planes fly above the clouds
       if (kind === "plane" && sky) {
         sky.drawLow(ctx, this.skyFrame);
@@ -964,7 +1117,8 @@ export class Life {
       // Carriages one behind the other along the track, with a gap at each coupling
       const path = mv.path!;
       const perM = 1 / (W * mPerCss);
-      const [front, body] = kind === "tram" ? ["#c8281e", "#e6e1d6"] : LIVERIES.train[mv.look % LIVERIES.train.length];
+      const [front, body, stripe] = coloursOf(mv);
+      const freight = mv.train?.service === "freight";
       const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
       // Device pixels per Mercator unit
       const k2d = W * dev(mPerCss);
@@ -976,12 +1130,31 @@ export class Life {
         const cy = Y + (p.y - at.y) * k2d;
         turned(cx, cy, p.dx, p.dy, () => {
           box(-lm / 2 + 0.4, -wm / 2 + 0.4, lm / 2 + 0.4, wm / 2 + 0.4, "rgba(10,12,20,0.3)");
+          if (freight && k > 0) {
+            // A wagon: a container, a tank or an open wagon of ore or timber, on a dark frame
+            const c = WAGONS[(mv.look + k * 7) % WAGONS.length];
+            box(-lm / 2, -wm / 2, lm / 2, wm / 2, "#2a2c30");
+            const kindOf = (mv.look + k) % 3;
+            if (kindOf === 0) box(-lm / 2 + 0.5, -wm / 2 + 0.15, lm / 2 - 0.5, wm / 2 - 0.15, c);
+            else if (kindOf === 1) {
+              box(-lm / 2 + 1, -wm / 2 + 0.3, lm / 2 - 1, wm / 2 - 0.3, "#8a8f96");
+              box(-lm / 2 + 1, -0.25, lm / 2 - 1, 0.25, "#b9bcc2");
+            } else {
+              box(-lm / 2 + 0.6, -wm / 2 + 0.2, lm / 2 - 0.6, wm / 2 - 0.2, "#3a3530");
+              box(-lm / 2 + 1, -wm / 2 + 0.5, lm / 2 - 1, wm / 2 - 0.5, c);
+            }
+            return;
+          }
           box(-lm / 2, -wm / 2, lm / 2, wm / 2, k === 0 ? front : body);
           box(-lm / 2 + 0.6, -wm / 2 + 0.5, lm / 2 - 0.6, wm / 2 - 0.5, k === 0 ? front : "#b9bcc2");
-          // A stripe of windows each side, lit at night
+          // The livery's stripe along each side, and a stripe of windows, lit at night
+          box(-lm / 2, -wm / 2, lm / 2, -wm / 2 + 0.25, stripe);
+          box(-lm / 2, wm / 2 - 0.25, lm / 2, wm / 2, stripe);
           const win = dark ? "#ffd36a" : "#2b3440";
-          box(-lm / 2 + 1, -wm / 2, lm / 2 - 1, -wm / 2 + 0.35, win);
-          box(-lm / 2 + 1, wm / 2 - 0.35, lm / 2 - 1, wm / 2, win);
+          if (!(freight && k === 0)) {
+            box(-lm / 2 + 1, -wm / 2 + 0.25, lm / 2 - 1, -wm / 2 + 0.55, win);
+            box(-lm / 2 + 1, wm / 2 - 0.55, lm / 2 - 1, wm / 2 - 0.25, win);
+          }
           if (k === 0) {
             box(lm / 2 - 1.2, -wm / 2 + 0.3, lm / 2 - 0.4, wm / 2 - 0.3, "#2b3440");
             if (dark) box(lm / 2, -0.4, lm / 2 + 6, 0.4, "rgba(255,240,190,0.35)");
@@ -1133,7 +1306,7 @@ export class Life {
     px: (x: number, y: number, c: string) => void
   ) {
     const path = mv.path!;
-    const [front, body] = mv.kind === "tram" ? ["#c8281e", "#e6e1d6"] : LIVERIES.train[mv.look % LIVERIES.train.length];
+    const colours = coloursOf(mv);
     const gap = SPRITE_PX / W; // one carriage per sprite pixel
     const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
     let lastX = NaN;
@@ -1148,12 +1321,113 @@ export class Life {
       lastX = X;
       lastY = Y;
       // Lit windows by night, the locomotive's lamp ahead
-      const c = k === 0 ? front : dark ? (k % 2 ? "#ffd36a" : "#5a4632") : k % 3 === 2 ? front : body;
-      px(X, Y, c);
+      px(X, Y, carColour(mv.train, colours, k, mv.look, dark));
     }
     if (dark) {
       const [fx, fy] = dir8(head.dx, head.dy);
       px(sx(head.x) + fx * u, sy(head.y) + fy * u, "#fff8d6");
+    }
+  }
+
+  /** The timetabled trains: a pixel a carriage along their route, in their livery, lit by night. */
+  private drawTimetabled(
+    v: View,
+    W: number,
+    u: number,
+    sx: (x: number) => number,
+    sy: (y: number) => number,
+    px: (x: number, y: number, c: string) => void
+  ) {
+    if (!this.running.length) return;
+    const gap = SPRITE_PX / W;
+    // Longer trains the closer you are; far out every other one, to keep the map calm
+    const most = Math.max(3, Math.round(v.zoom - 2));
+    const thin = v.zoom < 6 ? 2 : 1;
+    const head = { x: 0, y: 0, dx: 1, dy: 0 };
+    const p = { x: 0, y: 0, dx: 1, dy: 0 };
+    const margin = 40 * u;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    this.running.forEach((r, i) => {
+      if (i % thin || isHidden(r.laid, r.s)) return;
+      poseAt(r.laid, r.s, head);
+      const X = sx(head.x);
+      const Y = sy(head.y);
+      if (X < -margin || Y < -margin || X > cw + margin || Y > ch + margin) return;
+      const t = r.laid.route.train;
+      const total = r.laid.cum[r.laid.cum.length - 1];
+      const dark = this.host.darkAt(head.x, head.y) > 0.5;
+      const n = Math.min(t.cars, most);
+      let lastX = NaN;
+      let lastY = NaN;
+      for (let k = 0; k < n; k++) {
+        const s = r.s - r.dir * k * gap;
+        if (s < 0 || s > total || isHidden(r.laid, s)) break;
+        poseAt(r.laid, s, p);
+        const x = sx(p.x);
+        const y = sy(p.y);
+        if (x === lastX && y === lastY) continue;
+        lastX = x;
+        lastY = y;
+        px(x, y, carColour(t, t.colours, k, r.laid.seed, dark));
+      }
+      if (dark && !r.standing) {
+        // The headlamp, a pixel ahead
+        const [fx, fy] = dir8(head.dx * r.dir, head.dy * r.dir);
+        px(X + fx * u, Y + fy * u, "#fff8d6");
+      }
+    });
+  }
+
+  /** The timetabled ferries: a small ship in its line's colours, its wake behind, lit by night. */
+  private drawFerries(
+    v: View,
+    W: number,
+    u: number,
+    sx: (x: number) => number,
+    sy: (y: number) => number,
+    px: (x: number, y: number, c: string) => void
+  ) {
+    if (!this.sailing.length) return;
+    const ctx = this.ctx!;
+    const p = { x: 0, y: 0, dx: 1, dy: 0 };
+    const margin = 40 * u;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    // Longer and broader closer in
+    const len = v.zoom < 6 ? 2 : v.zoom < 8 ? 3 : v.zoom < 10 ? 4 : 5;
+    const broad = v.zoom >= 9;
+    const gap = SPRITE_PX / W;
+    for (const r of this.sailing) {
+      const at = poseAt(r.laid, r.s, p);
+      const X = sx(at.x);
+      const Y = sy(at.y);
+      if (X < -margin || Y < -margin || X > cw + margin || Y > ch + margin) continue;
+      const [hull, upper, funnel] = r.laid.route.colours;
+      const dark = this.host.darkAt(at.x, at.y) > 0.5;
+      const [fx, fy] = dir8(at.dx * r.dir, at.dy * r.dir);
+      const P = (a: number, b: number, c: string) => px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c);
+      // The wake, fading behind (none while it lies in port)
+      if (!r.standing) {
+        const total = r.laid.cum[r.laid.cum.length - 1];
+        for (let k = 1; k <= 4; k++) {
+          const s = r.s - r.dir * (len + k) * gap;
+          if (s < 0 || s > total) break;
+          poseAt(r.laid, s, p);
+          ctx.fillStyle = `rgba(238,247,242,${(0.5 - k * 0.1).toFixed(2)})`;
+          ctx.fillRect(sx(p.x), sy(p.y), u, u);
+        }
+      }
+      // Bow to stern along its heading: hull at the ends, the superstructure between, its funnel aft
+      for (let a = 0; a < len; a++) {
+        const c = a === 0 || a === len - 1 ? hull : a === len - 2 ? funnel : upper;
+        P(-a, 0, dark && c === upper ? "#ffd36a" : c);
+        if (broad && a > 0 && a < len - 1) {
+          P(-a, -1, hull);
+          P(-a, 1, hull);
+        }
+      }
+      if (dark) P(1, 0, "#fff8d6");
     }
   }
 
