@@ -52,7 +52,7 @@ for (let c = 0; c < 65536; c++) {
   lut[c] = ((255 << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
 }
 
-interface Raster {
+export interface Raster {
   w: number;
   h: number;
   px: Uint16Array;
@@ -101,6 +101,18 @@ export class ColourStore {
     if (info?.have) this.have = new Set(info.have);
   }
 
+  /** A store whose overview has already been decoded elsewhere (the page's, handed to a worker). */
+  static fromOverview(
+    info: ColourInfo,
+    overview: Raster,
+    base: string,
+    fetcher: (p: string) => Promise<Response> = (p) => fetch(base + p)
+  ) {
+    const store = new ColourStore(info, fetcher);
+    store.overview = overview;
+    return store;
+  }
+
   static async load(base: string, fetcher: (p: string) => Promise<Response> = (p) => fetch(base + p)) {
     try {
       const info = (await (await fetcher("colour/colour.json")).json()) as ColourInfo;
@@ -119,14 +131,36 @@ export class ColourStore {
     return Math.floor(row / i.chunk) * i.cols + Math.floor(col / i.chunk);
   }
 
-  /** Resolves once the 8K chunks under a box have loaded (true), or after `timeout` ms (false). */
+  /** Called (and dropped) whenever a chunk arrives or fails. */
+  private waiters = new Set<() => void>();
+
+  /**
+   * Resolves once the 8K chunks under a box have loaded (true), or after `timeout` ms (false):
+   * woken as each chunk arrives, so a tile waits no longer than its chunks take.
+   */
   async whenReady(x0: number, y0: number, x1: number, y1: number, timeout = 4000) {
     const end = Date.now() + timeout;
-    while (Date.now() < end) {
+    for (;;) {
       if (this.ready(x0, y0, x1, y1, true)) return true;
-      await new Promise((r) => setTimeout(r, 60));
+      const left = end - Date.now();
+      if (left <= 0) return false;
+      await new Promise<void>((resolve) => {
+        const waiters = this.waiters;
+        const done = () => {
+          clearTimeout(timer);
+          waiters.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, left);
+        waiters.add(done);
+      });
     }
-    return false;
+  }
+
+  private wake() {
+    const ws = [...this.waiters];
+    this.waiters.clear();
+    for (const w of ws) w();
   }
 
   /** Whether every 8K chunk under a Mercator box has loaded (asking for those that have not). */
@@ -166,8 +200,12 @@ export class ColourStore {
         this.trim();
         this.version++;
         this.onChange();
+        this.wake();
       })
-      .catch(() => this.chunks.set(k, "failed"));
+      .catch(() => {
+        this.chunks.set(k, "failed");
+        this.wake();
+      });
   }
 
   private trim() {

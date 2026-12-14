@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { unzipSync, strFromU8 } from "fflate";
 import sharp from "sharp";
 import { EXTRA_RAILS } from "./extra-rails.mjs";
+import { buildLights } from "./lights.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = path.join(ROOT, ".cache");
@@ -1051,29 +1052,8 @@ for (const tz of TILE_LEVELS) {
 }
 console.log("places    ", places.length, "in total,", base.length, "in base");
 
-// Night lights: population spread over the terrain grid, log-scaled to a byte -------------------
-const lightsGrid = new Float32Array(tw * th);
-for (const p of places) {
-  const lonDeg = p.x * 360 - 180;
-  const latDeg = (Math.atan(Math.sinh(Math.PI * (1 - 2 * p.y))) * 180) / Math.PI;
-  const col = (lonDeg - CLIP.west) * RES;
-  const row = (CLIP.north - latDeg) * RES;
-  const cellKm = 111.32 / RES;
-  const sigma = Math.max(0.55, Math.sqrt(Math.max(p.pop, 300) / 7000) / cellKm);
-  const reach = Math.ceil(sigma * 3);
-  const norm = Math.max(p.pop, 300) / (2 * Math.PI * sigma * sigma);
-  for (let dy = -reach; dy <= reach; dy++)
-    for (let dx = -reach; dx <= reach; dx++) {
-      const c = Math.floor(col) + dx;
-      const r = Math.floor(row) + dy;
-      if (c < 0 || r < 0 || c >= tw || r >= th) continue;
-      const d2 = (c + 0.5 - col) ** 2 + (r + 0.5 - row) ** 2;
-      lightsGrid[r * tw + c] += norm * Math.exp(-d2 / (2 * sigma * sigma));
-    }
-}
-const lightBytes = new Uint8Array(tw * th);
-for (let i = 0; i < tw * th; i++)
-  lightBytes[i] = Math.max(0, Math.min(255, Math.round((255 * (Math.log10(1 + lightsGrid[i]) - 1.3)) / 3)));
+// Night lights: people per km² on the terrain grid, log-scaled to a byte (scripts/lights.mjs) --
+const lightBytes = buildLights(places, { west: CLIP.west, north: CLIP.north, res: RES, w: tw, h: th });
 fs.writeFileSync(path.join(OUT, "lights.bin"), zlib.deflateSync(lightBytes, { level: 9 }));
 console.log("lights    ", (fs.statSync(path.join(OUT, "lights.bin")).size / 1024).toFixed(0) + "k");
 

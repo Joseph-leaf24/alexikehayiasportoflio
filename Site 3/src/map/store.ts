@@ -36,6 +36,8 @@ export class MapData {
 
   /** Night lights on the terrain grid (0 dark – 255 brightest), and names of seas, rivers, regions… */
   lights: Uint8Array | null = null;
+  /** Settles once the lights have arrived (or failed to). */
+  lightsLoaded: Promise<void> = Promise.resolve();
   labels: LabelRec[] = [];
 
   constructor(
@@ -126,30 +128,49 @@ export class MapData {
     return p;
   }
 
-  static async load(base: string, fetcher: Fetcher = (p) => fetch(base + p)) {
+  /** `labels: false` skips the names of seas, rivers and regions (the tile workers never draw them). */
+  static async load(base: string, fetcher: Fetcher = (p) => fetch(base + p), { labels = true } = {}) {
     const meta = (await (await fetcher("meta.json")).json()) as Meta;
     const cells = await inflate(await (await fetcher("terrain.bin")).arrayBuffer());
+    return MapData.fromParts(base, meta, cells, null, fetcher, { labels });
+  }
+
+  /**
+   * The map data from what has already been loaded elsewhere (the page hands the tile workers its
+   * terrain and lights, so each need not fetch and inflate its own); what is missing is fetched.
+   */
+  static async fromParts(
+    base: string,
+    meta: Meta,
+    cells: Uint8Array,
+    lights: Uint8Array | null,
+    fetcher: Fetcher = (p) => fetch(base + p),
+    { labels = true } = {}
+  ) {
     const data = new MapData(meta, makeTerrain(meta.terrain, cells), fetcher);
     data.base = base;
     await data.ensureLod(0);
     // Lights and labels are extras: the map works without them while they load
-    fetcher("lights.bin")
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-      .then(inflate)
-      .then((l) => {
-        if (l.length !== cells.length) return;
-        data.lights = l;
-        data.version++;
-        data.onChange();
-      })
-      .catch(() => {});
-    fetcher("labels.json")
-      .then((r) => (r.ok ? (r.json() as Promise<LabelRec[]>) : []))
-      .then((l) => {
-        data.labels = l;
-        data.onChange();
-      })
-      .catch(() => {});
+    if (lights && lights.length === cells.length) data.lights = lights;
+    else
+      data.lightsLoaded = fetcher("lights.bin")
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then(inflate)
+        .then((l) => {
+          if (l.length !== cells.length) return;
+          data.lights = l;
+          data.version++;
+          data.onChange();
+        })
+        .catch(() => {});
+    if (labels)
+      fetcher("labels.json")
+        .then((r) => (r.ok ? (r.json() as Promise<LabelRec[]>) : []))
+        .then((l) => {
+          data.labels = l;
+          data.onChange();
+        })
+        .catch(() => {});
     return data;
   }
 
@@ -209,6 +230,11 @@ export class PlaceStore {
   /** Bumped whenever a place tile arrives (tiles that draw settlements depend on it). */
   version = 0;
   private tiles = new Map<string, Place[] | "loading">();
+  /**
+   * The tiles that have arrived, with the Mercator box they cover (places are filed by where they
+   * stand, so a box is exact) and the version they arrived at.
+   */
+  private loaded: { places: Place[]; x0: number; y0: number; x1: number; y1: number; stamp: number }[] = [];
   private exists: Map<number, Set<string>>;
   onChange: () => void = () => {};
 
@@ -242,8 +268,17 @@ export class PlaceStore {
           this.fetcher(`places/${id}.json`)
             .then((r) => r.json() as Promise<PlaceRec[]>)
             .then((recs) => {
-              this.tiles.set(id, recs.map(toPlace));
+              const places = recs.map(toPlace);
+              this.tiles.set(id, places);
               this.version++;
+              this.loaded.push({
+                places,
+                x0: tx / n,
+                y0: ty / n,
+                x1: (tx + 1) / n,
+                y1: (ty + 1) / n,
+                stamp: this.version,
+              });
               this.onChange();
             })
             .catch(() => this.tiles.delete(id));
@@ -258,7 +293,18 @@ export class PlaceStore {
       for (const p of list) if (p.minZoom <= zoom && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) out.push(p);
     };
     take(this.base);
-    for (const t of this.tiles.values()) if (t !== "loading") take(t);
+    // Only the tiles that overlap the box: after a tour of the world, tens of thousands are loaded
+    for (const t of this.loaded) if (t.x1 >= x0 && t.x0 <= x1 && t.y1 >= y0 && t.y0 <= y1) take(t.places);
     return out;
+  }
+
+  /**
+   * The version at which the places inside a box last changed: a map tile drawn with them is out of
+   * date only when a place tile over it arrives, not one on the other side of the world.
+   */
+  versionIn(x0: number, y0: number, x1: number, y1: number) {
+    let v = 0;
+    for (const t of this.loaded) if (t.stamp > v && t.x1 >= x0 && t.x0 <= x1 && t.y1 >= y0 && t.y0 <= y1) v = t.stamp;
+    return v;
   }
 }

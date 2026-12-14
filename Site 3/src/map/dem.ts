@@ -23,7 +23,8 @@ export const TERRARIUM = (z: number, x: number, y: number) =>
 export const STREAM_FROM = 4;
 export const STREAM_MAX = 15;
 const MAX_IN_FLIGHT = 6;
-const MAX_TILES = 360;
+/** Streamed elevation tiles kept (256 kB each): a 4K screen needs about 80. */
+const MAX_TILES = 200;
 
 /** Decode a grid written by build-elevation.mjs: row-wise Int16 deltas. */
 export function undelta(packed: Int16Array, w: number, h: number) {

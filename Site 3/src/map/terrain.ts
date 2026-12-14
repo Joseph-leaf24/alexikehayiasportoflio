@@ -43,3 +43,50 @@ export function sampleGrid(t: Terrain, cells: Uint8Array, col: number, row: numb
   const bottom = cells[i + t.w] + (cells[i + t.w + 1] - cells[i + t.w]) * fx;
   return (top + (bottom - top) * fy) / 255;
 }
+
+/** People per km² at light byte 0 and 255 (log scale between): the same as scripts/lights.mjs. */
+const LIGHT_MIN = 3;
+const LIGHT_MAX = 10000;
+
+const lightPyramids = new WeakMap<Uint8Array, Terrain[]>();
+
+/**
+ * The night-lights grid and coarser copies of it, each half the size of the one before, averaging
+ * the light (people, not bytes) of four cells: what a pixel spanning many cells sees, as a
+ * satellite does, rather than the one point at its centre. Built once per grid.
+ */
+export function lightLevels(t: Terrain, lights: Uint8Array, upTo = 3): Terrain[] {
+  let levels = lightPyramids.get(lights);
+  if (levels && levels.length > upTo) return levels;
+  const lo = Math.log10(LIGHT_MIN);
+  const span = Math.log10(LIGHT_MAX) - lo;
+  const toPeople = new Float64Array(256);
+  for (let b = 1; b < 256; b++) toPeople[b] = 10 ** (lo + (b / 255) * span);
+  const toByte = (d: number) => (d <= LIGHT_MIN ? 0 : Math.min(255, Math.round((255 * (Math.log10(d) - lo)) / span)));
+  // Only as many levels as asked for: the coarse ones serve the far zooms alone
+  levels ??= [{ ...t, cells: lights }];
+  for (let k = levels.length; k <= upTo; k++) {
+    const src = levels[k - 1];
+    const w = Math.ceil(src.w / 2);
+    const h = Math.ceil(src.h / 2);
+    const cells = new Uint8Array(w * h);
+    for (let r = 0; r < h; r++)
+      for (let c = 0; c < w; c++) {
+        const r0 = r * 2;
+        const c0 = c * 2;
+        const r1 = Math.min(src.h - 1, r0 + 1);
+        const c1 = Math.min(src.w - 1, c0 + 1);
+        const s = src.cells;
+        cells[r * w + c] = toByte(
+          (toPeople[s[r0 * src.w + c0]] +
+            toPeople[s[r0 * src.w + c1]] +
+            toPeople[s[r1 * src.w + c0]] +
+            toPeople[s[r1 * src.w + c1]]) /
+            4
+        );
+      }
+    levels.push({ cells, west: t.west, north: t.north, res: src.res / 2, w, h });
+  }
+  lightPyramids.set(lights, levels);
+  return levels;
+}

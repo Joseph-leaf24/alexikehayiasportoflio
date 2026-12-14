@@ -3,14 +3,26 @@
  * streamed OpenStreetMap tiles it has been sent, and draws tiles on request, so the page never
  * stalls while a dense city fills in. Several run side by side (see tilePool.ts).
  */
-import { ColourStore } from "./colour";
+import { ColourStore, type ColourInfo, type Raster } from "./colour";
 import { parseLayer } from "./geometry";
 import type { OsmLabel, OsmTile } from "./osm";
 import { OSM_LAYERS, type OsmLayerName } from "./osmCodes";
 import { renderTile } from "./render";
 import type { StyleName } from "./palette";
 import { MapData } from "./store";
-import type { Place } from "./types";
+import { WORKER_OSM_CACHE } from "./tilePool";
+import type { Meta, Place } from "./types";
+
+/**
+ * What the page has already loaded and decoded, handed to each worker at its start (copied), so
+ * it need not fetch, inflate and decode the same files again.
+ */
+export interface SharedData {
+  meta: Meta;
+  terrain: Uint8Array;
+  lights: Uint8Array | null;
+  colour: { info: ColourInfo; overview: Raster } | null;
+}
 
 export interface RenderRequest {
   type: "render";
@@ -58,8 +70,15 @@ const osmTiles = new Map<string, OsmTile>();
 
 const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
 
-async function init(base: string) {
-  const [d, c] = await Promise.all([MapData.load(base), ColourStore.load(base)]);
+async function init(base: string, shared?: SharedData) {
+  const [d, c] = await Promise.all([
+    shared
+      ? MapData.fromParts(base, shared.meta, shared.terrain, shared.lights, undefined, { labels: false })
+      : MapData.load(base, undefined, { labels: false }),
+    shared?.colour
+      ? ColourStore.fromOverview(shared.colour.info, shared.colour.overview, base)
+      : ColourStore.load(base),
+  ]);
   data = d;
   colour = c;
 }
@@ -71,7 +90,7 @@ function acceptOsm(m: OsmMessage) {
   for (const name of OSM_LAYERS) tile[name] = parseLayer(m.layers[name], origin);
   osmTiles.set(m.key, tile);
   // Keep the cache bounded: the oldest go first
-  if (osmTiles.size > 80) osmTiles.delete(osmTiles.keys().next().value!);
+  if (osmTiles.size > WORKER_OSM_CACHE) osmTiles.delete(osmTiles.keys().next().value!);
 }
 
 async function render(r: RenderRequest) {
@@ -116,7 +135,7 @@ async function render(r: RenderRequest) {
   post(reply, [day.buffer, feat.buffer, ...(night ? [night.buffer] : [])]);
 }
 
-type Incoming = { type: "init"; base: string } | RenderRequest | OsmMessage;
+type Incoming = { type: "init"; base: string; shared?: SharedData } | RenderRequest | OsmMessage;
 
 // Only when running as a worker (tests import nothing from here)
 const scope = globalThis as unknown as { WorkerGlobalScope?: unknown };
@@ -124,7 +143,7 @@ if (typeof scope.WorkerGlobalScope !== "undefined") {
   (self as unknown as { onmessage: (e: MessageEvent<Incoming>) => void }).onmessage = (e) => {
     const m = e.data;
     if (m.type === "init") {
-      ready = init(m.base).then(
+      ready = init(m.base, m.shared).then(
         () => post({ type: "ready" }),
         (err: unknown) => post({ type: "failed", error: String(err) })
       );

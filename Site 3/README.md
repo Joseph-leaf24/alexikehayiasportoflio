@@ -12,8 +12,9 @@ npm run dev          # http://localhost:8082
 ```
 
 Drag to pan, scroll or pinch to zoom, double-click to zoom in (shift for out). As on Google Maps the
-world goes on round: pan east or west past 180° and it comes back again, without end (and zoomed
-out it always fills the window's width). With the map focused,
+world goes on round: pan east or west past 180° and it comes back again, without end. North and
+south the map always fills the window, windowed or full screen: zoomed out as far as it goes the
+world is as tall as the window, and the poles stop at its edges rather than leaving an empty band. With the map focused,
 arrow keys pan, `+`/`-` zoom and `0` returns to the whole world. The search box finds every
 country and every settlement of 500+ people on Earth (about 227 000). The address bar keeps the view (`#zoom/lat/lon`), so a
 link opens the same spot.
@@ -38,7 +39,11 @@ map pauses the tour for a minute; a small bar at the top (on hover) switches the
 names, and `Esc` leaves.
 
 Tiles are drawn by a pool of background workers (`src/map/tileWorker.ts`, `src/map/tilePool.ts`),
-one per spare core, so panning and zooming never wait for a dense city: a full screen of central
+one per spare core, so panning and zooming never wait for a dense city. The page loads the data
+once and hands each worker its terrain, lights and colour overview, so they start in about 30 ms;
+a tile goes to the worker that already holds its OpenStreetMap tile; a building is filled once
+(its shadow swept down the diagonal in one pass), and houses smaller than a pixel cost next to
+nothing: a full screen of central
 Amsterdam at zoom 16 fills in in about a second. Zooming stays smooth (about 120 frames a second, the
 slowest frame around 20 ms, over New York or Tokyo):
 - the world's train and ferry routes are laid in a worker of their own (`src/map/railWorker.ts`,
@@ -202,6 +207,7 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
 | `npm run lint` / `npm run typecheck` | ESLint / TypeScript |
 | `npm run format` / `npm run format:check` | Prettier |
 | `npm run build:data` | Rebuild `public/data` (vectors, places, labels) from the open data |
+| `node scripts/build-lights.mjs` | Rebuild only the night lights (`lights.bin`) from the place files already built |
 | `npm run build:elevation` | Rebuild the relief grid (`elevation.bin`) from Terrain Tiles |
 | `npm run build:colour` | Rebuild the 8K true-colour raster (`colour/`) from NASA GIBS |
 | `/bench.html` (with `npm run dev`) | Time tile drawing with the real data (ms per tile, zooms 3 – 12) |
@@ -237,8 +243,12 @@ The map follows a few cartographic rules so it stays readable as a wallpaper:
 
 Every tile is drawn in the browser, pixel by pixel (`src/map/render.ts`): 128 × 128 art pixels per
 tile, scaled up nearest-neighbour, so the map stays crisp at every zoom (1 to 22). Countries, lakes
-and urban areas are filled with a scanline rasteriser, rivers and region lines with Bresenham lines,
-and coastlines, borders and shallows come from the filled pixels. The land's biomes come from the
+and urban areas are filled with a scanline rasteriser; roads, rails, rivers and region lines are
+walked as whole lines with Bresenham, dropping the doubled pixel at each stair-step corner, and
+drawn 2 – 3 pixels thick across their direction so a diagonal road is no heavier than a straight
+one. Coastlines, borders and shallows come from the filled pixels. Zoomed out, rivers whose banks
+are narrower than a pixel keep their outline so they stay whole, and ponds under two pixels are
+left out. The land's biomes come from the
 8K satellite raster (`src/map/colour.ts`) in `src/map/biome.ts`: a 64K-entry table sorts every
 colour into a class (snow, rock, forest, lush, olive, tan, sand), and latitude, longitude and height
 then decide the biome (the tan of harvested fields in the Beauce, of Andalusian scrub and of the
@@ -274,8 +284,14 @@ Detail streams in and out with the zoom:
   Outlines cut at 180° draw no line there, and the tiles either side see each other's land.
 
 Each tile is drawn once by day and once by night. Night lights come from a population raster built
-from the place data. In Live mode the sun's position (`src/map/sun.ts`) picks day or night per pixel,
-with a dithered twilight band.
+from the place data (`scripts/lights.mjs`: people per km² on a log scale, so the countryside of the
+Low Countries sits in the middle and only the densest city cores reach the top). A city is drawn as
+scattered warm points on a dark amber ground, never more than about half its pixels lit, so names,
+trains and planes stay readable over it; zoomed out, each pixel takes the average light of the
+ground it covers. The land itself lies calm by moonlight: its brightness squeezed into a narrow
+band so the daytime patchwork of biomes, crowns and terraces does not show through as mottling.
+At night the trains, ships and planes carry a dark outline. In Live mode the sun's
+position (`src/map/sun.ts`) picks day or night per pixel, with a dithered twilight band.
 
 The moving things (`src/map/life.ts`) live on their own canvas over the tiles, redrawn 30 times a
 second. Their tracks are the map's own data in view: OpenStreetMap railways, streets and rivers close

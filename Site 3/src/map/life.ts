@@ -307,8 +307,11 @@ function carColour(
   dark: boolean
 ) {
   if (k === 0) return colours[0];
-  if (t?.service === "freight") return dark ? "#2a2620" : WAGONS[(look + k * 7) % WAGONS.length];
-  if (dark) return k % 2 ? "#ffd36a" : "#5a4632";
+  // At night a freight train is a string of grey wagons, a passenger train's windows a cool white
+  // (LED light, not the sodium amber of the streets), with its livery between; the dark outline
+  // drawn under them carries both over a lit city
+  if (t?.service === "freight") return dark ? (k % 2 ? "#8a8478" : "#6a655c") : WAGONS[(look + k * 7) % WAGONS.length];
+  if (dark) return k % 2 ? "#f4f6ff" : colours[1];
   return k % 3 === 2 ? colours[2] : colours[1];
 }
 
@@ -404,6 +407,62 @@ export interface FollowState {
 const KINDS: Kind[] = ["plane", "ship", "ferry", "train", "tram", "barge", "car", "walker", "sail"];
 const PEOPLE = ["#c8281e", "#1f4fa0", "#f0c419", "#2a2c33", "#e6e1d6", "#5c7a52", "#d94f8a", "#e8913a"];
 
+/** Puts one sprite pixel (u × u device pixels) on the life canvas, with a dark outline if asked. */
+type Px = (x: number, y: number, c: string, outline?: boolean) => void;
+
+const OUTLINE = "rgba(13,11,20,0.82)";
+
+/** The sprite pixels of one layer, kept in typed arrays that are reused from frame to frame. */
+class SpriteBatch {
+  private xy = new Float32Array(4096);
+  private colour: string[] = [];
+  private lined = new Uint8Array(2048);
+  private n = 0;
+  private anyLined = false;
+
+  add(x: number, y: number, c: string, outline: boolean) {
+    const i = this.n++;
+    if (i >= this.lined.length) {
+      const xy = new Float32Array(this.xy.length * 2);
+      xy.set(this.xy);
+      this.xy = xy;
+      const lined = new Uint8Array(this.lined.length * 2);
+      lined.set(this.lined);
+      this.lined = lined;
+    }
+    this.xy[i * 2] = x;
+    this.xy[i * 2 + 1] = y;
+    this.colour[i] = c;
+    this.lined[i] = outline ? 1 : 0;
+    if (outline) this.anyLined = true;
+  }
+
+  flush(ctx: CanvasRenderingContext2D, u: number, halo: number) {
+    const { n, xy, colour, lined } = this;
+    if (!n) return;
+    if (this.anyLined) {
+      ctx.fillStyle = OUTLINE;
+      // One path for every outline: a single fill instead of one per pixel. Rectangles of one path
+      // fill as their union under the nonzero rule, so overlaps don't darken
+      ctx.beginPath();
+      const s = u + 2 * halo;
+      for (let i = 0; i < n; i++) if (lined[i]) ctx.rect(xy[i * 2] - halo, xy[i * 2 + 1] - halo, s, s);
+      ctx.fill();
+    }
+    let last = "";
+    for (let i = 0; i < n; i++) {
+      const c = colour[i];
+      if (c !== last) {
+        ctx.fillStyle = c;
+        last = c;
+      }
+      ctx.fillRect(xy[i * 2], xy[i * 2 + 1], u, u);
+    }
+    this.n = 0;
+    this.anyLined = false;
+  }
+}
+
 export class Life {
   enabled = true;
   /** Whether the sky (clouds, birds, glints, smoke, aurora) is drawn. */
@@ -432,6 +491,7 @@ export class Life {
   private raf = 0;
   private last = 0;
   private ctx: CanvasRenderingContext2D | null;
+  private batch = new SpriteBatch();
   private pose: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
   /** Clouds, glints, birds, smoke and the northern lights. */
   readonly sky: Atmosphere;
@@ -1216,10 +1276,13 @@ export class Life {
     // Of a point's copies east and west round the world, the one nearest the middle of the view
     const sx = (x: number) => Math.round((((v.cx + wrapDx(x - v.cx)) * W + ox) * dpr) / u) * u;
     const sy = (y: number) => Math.round(((y * W + oy) * dpr) / u) * u;
-    const px = (x: number, y: number, c: string) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(x, y, u, u);
-    };
+    // Sprite pixels are gathered and drawn a layer at a time: at night first a dark outline under
+    // every pixel of the outlined sprites (so a train or plane reads over a lit city), then the
+    // pixels in order, the fill colour set only when it changes
+    const batch = this.batch;
+    const halo = Math.max(1, Math.round(u / 3));
+    const px: Px = (x, y, c, outline = false) => batch.add(x, y, c, outline);
+    const flush = () => batch.flush(ctx, u, halo);
     const host = this.host;
     // Low things first: boats, then trains and traffic, then planes over everything
     const order: Kind[] = ["sail", "barge", "ferry", "ship", "walker", "car", "tram", "train", "plane"];
@@ -1233,6 +1296,7 @@ export class Life {
       if (kind === "plane") this.drawTimetabled(v, W, u, sx, sy, px);
       // Smoke, birds and clouds over the ground traffic; planes fly above the clouds
       if (kind === "plane" && sky) {
+        flush();
         sky.drawLow(ctx, this.skyFrame);
         sky.drawHigh(ctx, this.skyFrame);
       }
@@ -1256,6 +1320,8 @@ export class Life {
         const reach = Math.max(40 * u, dev(sizeOf(mv)[0]) * (kind === "train" ? mv.size : 1));
         if (X < -reach || Y < -reach || X > this.canvas.width + reach || Y > this.canvas.height + reach) continue;
         const dark = host.darkAt(at.x, at.y) > 0.5;
+        // At night everything but the street traffic gets its dark outline
+        const outline = dark && kind !== "car" && kind !== "walker";
         // Close up, drawn to its real size and turned to its exact heading
         const L = dev(sizeOf(mv)[0]);
         if (L >= (kind === "walker" ? 3 * dpr : kind === "plane" ? 9 * u : 3 * u)) {
@@ -1264,7 +1330,8 @@ export class Life {
         }
         const [fx, fy] = dir8(at.dx, at.dy);
         // Pixel (a ahead, b to the right) of the sprite's anchor
-        const P = (a: number, b: number, c: string) => px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c);
+        const P = (a: number, b: number, c: string) =>
+          px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c, outline);
         if (kind === "train" || kind === "tram") this.drawTrain(mv, at, W, u, dark, sx, sy, px);
         else if (kind === "walker") P(0, 0, PEOPLE[mv.look % PEOPLE.length]);
         else if (kind === "car") {
@@ -1315,6 +1382,7 @@ export class Life {
           if (dark) P(0, 0, "#ffd36a");
         } else if (kind === "plane") this.drawPlane(mv, dark, sx, sy, u, P, ctx, fx, fy, X, Y);
       }
+      flush();
     }
     sky?.drawAurora(ctx, this.skyFrame, latToY);
   }
@@ -1534,7 +1602,7 @@ export class Life {
     dark: boolean,
     sx: (x: number) => number,
     sy: (y: number) => number,
-    px: (x: number, y: number, c: string) => void
+    px: Px
   ) {
     const path = mv.path!;
     const colours = coloursOf(mv);
@@ -1552,23 +1620,16 @@ export class Life {
       lastX = X;
       lastY = Y;
       // Lit windows by night, the locomotive's lamp ahead
-      px(X, Y, carColour(mv.train, colours, k, mv.look, dark));
+      px(X, Y, carColour(mv.train, colours, k, mv.look, dark), dark);
     }
     if (dark) {
       const [fx, fy] = dir8(head.dx, head.dy);
-      px(sx(head.x) + fx * u, sy(head.y) + fy * u, "#fff8d6");
+      px(sx(head.x) + fx * u, sy(head.y) + fy * u, "#fff8d6", true);
     }
   }
 
   /** The timetabled trains: a pixel a carriage along their route, in their livery, lit by night. */
-  private drawTimetabled(
-    v: View,
-    W: number,
-    u: number,
-    sx: (x: number) => number,
-    sy: (y: number) => number,
-    px: (x: number, y: number, c: string) => void
-  ) {
+  private drawTimetabled(v: View, W: number, u: number, sx: (x: number) => number, sy: (y: number) => number, px: Px) {
     if (!this.running.length) return;
     const gap = SPRITE_PX / W;
     // Longer trains the closer you are; far out every other one, to keep the map calm
@@ -1602,12 +1663,12 @@ export class Life {
         if (x === lastX && y === lastY) continue;
         lastX = x;
         lastY = y;
-        px(x, y, carColour(t, t.colours, k, r.laid.seed, dark));
+        px(x, y, carColour(t, t.colours, k, r.laid.seed, dark), dark);
       }
       if (dark && !r.standing) {
         // The headlamp, a pixel ahead
         const [fx, fy] = dir8(head.dx * r.dir, head.dy * r.dir);
-        px(X + fx * u, Y + fy * u, "#fff8d6");
+        px(X + fx * u, Y + fy * u, "#fff8d6", true);
       }
       if (followed) {
         // The followed train: gold corner brackets around its head, outlined dark so they read on
@@ -1627,14 +1688,7 @@ export class Life {
   }
 
   /** The timetabled ferries: a small ship in its line's colours, its wake behind, lit by night. */
-  private drawFerries(
-    v: View,
-    W: number,
-    u: number,
-    sx: (x: number) => number,
-    sy: (y: number) => number,
-    px: (x: number, y: number, c: string) => void
-  ) {
+  private drawFerries(v: View, W: number, u: number, sx: (x: number) => number, sy: (y: number) => number, px: Px) {
     if (!this.sailing.length) return;
     const ctx = this.ctx!;
     const p = { x: 0, y: 0, dx: 1, dy: 0 };
@@ -1653,7 +1707,7 @@ export class Life {
       const [hull, upper, funnel] = r.laid.route.colours;
       const dark = this.host.darkAt(at.x, at.y) > 0.5;
       const [fx, fy] = dir8(at.dx * r.dir, at.dy * r.dir);
-      const P = (a: number, b: number, c: string) => px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c);
+      const P = (a: number, b: number, c: string) => px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c, dark);
       // The wake, fading behind (none while it lies in port)
       if (!r.standing) {
         const total = r.laid.cum[r.laid.cum.length - 1];

@@ -2,9 +2,10 @@
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { latToY, lonToX } from "../map/mercator";
-import { STYLES, night, unpack } from "../map/palette";
+import { CITY_LIGHTS, STYLES, night, unpack } from "../map/palette";
 import { fieldAt, hash, renderTile, townRadiusKm } from "../map/render";
 import { MapData, PlaceStore } from "../map/store";
+import { lightLevels } from "../map/terrain";
 import { fakeFetch, fakeMeta, layerBuffer, square } from "./helpers";
 
 const meta = fakeMeta();
@@ -81,6 +82,18 @@ describe("map data", () => {
     expect(dark).toContain(night(STYLES.map.coast));
   });
 
+  it("keeps a city's lights to scattered points, even where the most people live", async () => {
+    const data = await MapData.load("", fakeFetch(files));
+    data.lights = new Uint8Array(data.terrain.cells.length).fill(255);
+    const day = new Uint32Array(16 * 16);
+    const dark = new Uint32Array(16 * 16);
+    // Inside the country, away from its coast
+    renderTile(data, 6, 39, 22, 0, { style: "terrain" }, day, dark);
+    const lit = [...dark].filter((c) => CITY_LIGHTS.includes(c)).length / dark.length;
+    expect(lit).toBeGreaterThan(0.25);
+    expect(lit).toBeLessThan(0.65);
+  });
+
   it("loads place tiles once the zoom reaches them", async () => {
     const fetcher = fakeFetch(files);
     const data = await MapData.load("", fetcher);
@@ -102,6 +115,28 @@ describe("map data", () => {
         .sort()
     ).toEqual(["Capitol", "Hamlet"]);
     expect(places.visible(11, 0.4, 0.3, 0.6, 0.4).map((p) => p.name)).toEqual(["Capitol"]);
+    // Only map tiles over the place tile that arrived are out of date (6-32-22: x 0.5 – 0.516)
+    expect(places.versionIn(0.5, 0.34, 0.51, 0.35)).toBe(1);
+    expect(places.versionIn(0.1, 0.1, 0.2, 0.2)).toBe(0);
+    expect(places.visible(12, 0.1, 0.1, 0.2, 0.2)).toEqual([]);
+  });
+});
+
+describe("night lights", () => {
+  it("averages the light of four cells into one, a level at a time", () => {
+    const t = { cells: new Uint8Array(16), west: -180, north: 85, res: 1, w: 4, h: 4 };
+    const lights = new Uint8Array(16);
+    lights[0] = 255; // one bright cell (10 000 people / km²) among dark ones
+    const [l0, l1, l2] = lightLevels(t, lights);
+    expect(l0.cells).toBe(lights);
+    expect([l1.w, l1.h, l1.res]).toEqual([2, 2, 0.5]);
+    // A quarter of the people over the larger cell: still lit, dimmer than the bright cell
+    expect(l1.cells[0]).toBeGreaterThan(150);
+    expect(l1.cells[0]).toBeLessThan(255);
+    expect(l1.cells[1]).toBe(0);
+    expect(l2.cells[0]).toBeLessThan(l1.cells[0]);
+    // Built once per grid
+    expect(lightLevels(t, lights)[1]).toBe(l1);
   });
 });
 

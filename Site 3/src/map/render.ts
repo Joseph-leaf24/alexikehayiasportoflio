@@ -10,6 +10,7 @@ import {
   fillPolygon,
   plot,
   segment,
+  featureSpan,
   strokeFeature,
   strokeOffset,
   walkFeature,
@@ -32,14 +33,14 @@ import {
   WATERWAY,
   from565,
 } from "./osmCodes";
-import { LIGHTS, STYLES, darken, mix, night, rgba, type StyleName } from "./palette";
+import { CITY_GLOW, CITY_LIGHTS, LIGHTS, STYLES, darken, mix, night, rgba, type StyleName } from "./palette";
 import { coniferShare, sandAt, townColours } from "./regional";
 import { hash } from "./hash";
 import { FOAM, crest, seaColour, seaGlint } from "./sea";
 import { reliefExaggeration, shadeAt } from "./relief";
 import { BIOME, NO_BIOME, biomeColour, lightLevel, lit, paintBiomes, terraceAt, terraceStep } from "./biome";
 import type { MapData } from "./store";
-import { sampleGrid, terrainAt } from "./terrain";
+import { lightLevels, sampleGrid, terrainAt } from "./terrain";
 import type { Place } from "./types";
 
 /**
@@ -47,6 +48,12 @@ import type { Place } from "./types";
  * close up, enough for a tall building's shadow cast from the next tile.
  */
 const marginFor = (z: number) => (z >= 19 ? 40 : z >= 15 ? 24 : 3);
+
+/**
+ * Below this (about 25 people per km², see scripts/lights.mjs) the land stays dark at night: open
+ * farmland, forest and steppe.
+ */
+const LIGHT_FLOOR = 0.26;
 
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16);
 export const bayer = (gx: number, gy: number) => BAYER4[(gy & 3) * 4 + (gx & 3)];
@@ -628,6 +635,48 @@ const each = (layer: Layer | undefined, g: Grid, fn: (f: number, attr: number) =
   for (let f = 0; f < layer.attrs.length; f++) if (featureHits(layer, f, g)) fn(f, layer.attrs[f]);
 };
 
+/** The casters still in reach along one diagonal (height and the step their shadow ends at). */
+let queueH = new Uint16Array(1024);
+let queueEnd = new Int32Array(1024);
+
+/**
+ * Shadows cast to the south-east: every pixel of `casterH` (W × W, its origin `reach` pixels
+ * north-west of the tile's) throws its height's shadow `height · perDm` pixels down its diagonal.
+ * Each pixel of the tile (S × S) gets the height of the tallest shadow falling on it. One sweep down
+ * each diagonal, keeping the casters still in reach, tallest first (a lower one stays only while
+ * its shadow runs on past the taller ones').
+ */
+function castShadows(casterH: Uint16Array, W: number, reach: number, S: number, perDm: number, out: Uint16Array) {
+  if (queueH.length < W) {
+    queueH = new Uint16Array(W * 2);
+    queueEnd = new Int32Array(W * 2);
+  }
+  for (let start = -(W - 1); start < W; start++) {
+    // The diagonal through (I, J) with I − J = start, from its north-west end
+    let I = start > 0 ? start : 0;
+    let J = start > 0 ? 0 : -start;
+    let head = 0;
+    let tail = 0;
+    for (let v = 0; I < W && J < W; v++, I++, J++) {
+      while (head < tail && queueEnd[head] < v) head++;
+      const i = I - reach;
+      const j = J - reach;
+      if (head < tail && i >= 0 && j >= 0 && i < S && j < S) out[j * S + i] = queueH[head];
+      const h = casterH[J * W + I];
+      if (h) {
+        const end = v + Math.floor(h * perDm);
+        while (tail > head && queueH[tail - 1] <= h && queueEnd[tail - 1] <= end) tail--;
+        // (anything left behind is taller; this one only matters once those have ended)
+        if (tail === head || queueEnd[tail - 1] < end) {
+          queueH[tail] = h;
+          queueEnd[tail] = end;
+          tail++;
+        }
+      }
+    }
+  }
+}
+
 /**
  * Render tile (z, tx, ty) with level of detail `lod` into `day` (art × art, 0xAABBGGRR), and the
  * same tile after dark into `nightOut` when given.
@@ -974,7 +1023,13 @@ export function renderTile(
     });
     if (hasOsmWater)
       each(osm.water, g, (f, attr) => {
-        if (attr !== WATER.Pool || z >= 15) fillFeature(osm.water, f, g, osmWater, attr);
+        // Zoomed out, a pond smaller than two pixels would only be a speck of blue
+        if (z < 12 && featureSpan(osm.water, f, g) < 2) return;
+        if (attr === WATER.Pool && z < 15) return;
+        fillFeature(osm.water, f, g, osmWater, attr);
+        // A river's banks narrower than a pixel catch only the odd pixel centre: their outline
+        // keeps the river whole (and gives a lake no more than a pixel round its edge)
+        if (z < 13 && attr === WATER.Lake) strokeFeature(osm.water, f, g, osmWater, attr);
       });
     each(osm.waterway, g, (f, attr) => {
       const from = attr === WATERWAY.River ? 0 : attr === WATERWAY.Canal ? 10 : attr === WATERWAY.Stream ? 12 : 15;
@@ -1137,8 +1192,7 @@ export function renderTile(
       order.sort((a, c) => (osm.building.attrs[a] & 0xffff) - (osm.building.attrs[c] & 0xffff));
       const fb = osm.building.featBox;
       for (const f of order) {
-        fillFeature(osm.building, f, g, bld, (f % 65535) + 1);
-        fillFeature(osm.building, f, g, bh, osm.building.attrs[f] & 0xffff);
+        fillFeature(osm.building, f, g, bld, (f % 65535) + 1, bh, osm.building.attrs[f] & 0xffff);
         // Zoomed out a house is smaller than a pixel and its outline covers no pixel centre: give
         // it the pixel it stands in, so a village still reads as a cluster of roofs
         const k = f * 4;
@@ -1163,20 +1217,12 @@ export function renderTile(
       const casters: number[] = [];
       for (let f = 0; f < osm.building.attrs.length; f++) if (featureHits(osm.building, f, wide)) casters.push(f);
       casters.sort((a, b) => (osm.building.attrs[a] & 0xffff) - (osm.building.attrs[b] & 0xffff));
-      for (const f of casters) {
-        const len = (osm.building.attrs[f] & 0xffff) * perDm;
-        const steps = Math.min(120, Math.ceil(len / 1.5));
-        for (let k = 1; k <= steps; k++) {
-          const t = (len * k) / steps;
-          fillFeature(
-            osm.building,
-            f,
-            { size: S, scale: g.scale, ox: g.ox - t, oy: g.oy - t },
-            shadowH,
-            osm.building.attrs[f] & 0xffff
-          );
-        }
-      }
+      // Each footprint once, tallest last (it wins where they overlap), on a grid reaching far
+      // enough north-west for the longest shadow to fall into the tile
+      const W = wide.size;
+      const casterH = new Uint16Array(W * W);
+      for (const f of casters) fillFeature(osm.building, f, wide, casterH, osm.building.attrs[f] & 0xffff);
+      castShadows(casterH, W, reach, S, perDm, shadowH);
     }
     if (z >= 17 && terrain) {
       // Zebra crossings where footpaths cross a street (a short run over the road), and cars
@@ -1273,8 +1319,12 @@ export function renderTile(
   } else for (let p = 0; p < S * S; p++) water[p] = id[p] === 0 || lake[p] ? 1 : 0;
 
   const t = data.terrain;
-  const lights = nightOut ? data.lights : null;
   const scale = g.scale;
+  // The night lights at the level of detail of this zoom: one grid cell or more per art pixel
+  const lightK = Math.max(0, Math.min(3, Math.floor(Math.log2((360 / scale) * t.res))));
+  const lightPyr = nightOut && data.lights ? lightLevels(t, data.lights, lightK) : null;
+  const lightGrid = lightPyr ? lightPyr[lightK] : null;
+  const lightF = 2 ** lightK;
   // Terrain cells per art pixel: below one, cell edges are dithered so they don't show as blocks
   const lonPerPx = 360 / scale;
   const jitter = Math.min(1, 1 / (lonPerPx * t.res));
@@ -1285,7 +1335,11 @@ export function renderTile(
   const south = t.north - t.h / t.res;
   const glints = z >= 4;
   // Houses carry their own lights from TOWN_ZOOM, so the population glow fades there
-  const lightGain = z >= TOWN_ZOOM ? 0.13 : 1;
+  const lightGain = z >= TOWN_ZOOM ? 0.1 : 1;
+  // Zoomed far out a pixel holds a whole town, so lights cover more of it and burn brighter
+  const lightBoost = z <= 3 ? 2 : z <= 4 ? 1.75 : z <= 6 ? 1.4 : z <= 7 ? 1.15 : 1;
+  // and the dense countryside between the cities (the Low Countries, the Po valley) shows too
+  const lightFloor = z <= 4 ? LIGHT_FLOOR - 0.08 : LIGHT_FLOOR;
   const colour = opts.colour ?? null;
   // Fields keep their real size past zoom 13
   const pz = z > 13 ? z - 13 : 0;
@@ -1359,38 +1413,43 @@ export function renderTile(
   const distances = () => {
     if (dist) return dist;
     const d = (dist = s.dist ?? (s.dist = new Float32Array(S * S)));
-    for (let q = 0; q < S * S; q++) {
-      const id = bld[q];
-      if (!id) d[q] = 0;
-      else {
-        const qi = q % S;
-        const edge =
-          (qi > 0 && bld[q - 1] !== id) ||
-          (qi < S - 1 && bld[q + 1] !== id) ||
-          (q >= S && bld[q - S] !== id) ||
-          (q < S * (S - 1) && bld[q + S] !== id);
-        d[q] = edge ? 1 : 1e9;
+    // Row by row (no modulo per pixel), comparisons rather than Math.min: tens of thousands of pixels
+    for (let j = 0, q = 0; j < S; j++)
+      for (let i = 0; i < S; i++, q++) {
+        const id = bld[q];
+        if (!id) d[q] = 0;
+        else
+          d[q] =
+            (i > 0 && bld[q - 1] !== id) ||
+            (i < S - 1 && bld[q + 1] !== id) ||
+            (j > 0 && bld[q - S] !== id) ||
+            (j < S - 1 && bld[q + S] !== id)
+              ? 1
+              : 1e9;
       }
-    }
     const D = Math.SQRT2;
     for (let q = S + 1; q < S * S - 1; q++) {
       const id = bld[q];
-      if (!id || d[q] <= 1) continue;
+      if (!id) continue;
       let v = d[q];
-      if (bld[q - 1] === id) v = Math.min(v, d[q - 1] + 1);
-      if (bld[q - S] === id) v = Math.min(v, d[q - S] + 1);
-      if (bld[q - S - 1] === id) v = Math.min(v, d[q - S - 1] + D);
-      if (bld[q - S + 1] === id) v = Math.min(v, d[q - S + 1] + D);
+      if (v <= 1) continue;
+      let t: number;
+      if (bld[q - 1] === id && (t = d[q - 1] + 1) < v) v = t;
+      if (bld[q - S] === id && (t = d[q - S] + 1) < v) v = t;
+      if (bld[q - S - 1] === id && (t = d[q - S - 1] + D) < v) v = t;
+      if (bld[q - S + 1] === id && (t = d[q - S + 1] + D) < v) v = t;
       d[q] = v;
     }
     for (let q = S * S - S - 2; q > 0; q--) {
       const id = bld[q];
-      if (!id || d[q] <= 1) continue;
+      if (!id) continue;
       let v = d[q];
-      if (bld[q + 1] === id) v = Math.min(v, d[q + 1] + 1);
-      if (bld[q + S] === id) v = Math.min(v, d[q + S] + 1);
-      if (bld[q + S + 1] === id) v = Math.min(v, d[q + S + 1] + D);
-      if (bld[q + S - 1] === id) v = Math.min(v, d[q + S - 1] + D);
+      if (v <= 1) continue;
+      let t: number;
+      if (bld[q + 1] === id && (t = d[q + 1] + 1) < v) v = t;
+      if (bld[q + S] === id && (t = d[q + S] + 1) < v) v = t;
+      if (bld[q + S + 1] === id && (t = d[q + S + 1] + D) < v) v = t;
+      if (bld[q + S - 1] === id && (t = d[q + S - 1] + D) < v) v = t;
       d[q] = v;
     }
     return d;
@@ -1872,11 +1931,20 @@ export function renderTile(
           c = blend ? mix(st.road[rc], lb, blend) : st.road[rc];
           f = FEAT.Road;
           n =
+            // Seen from afar only the motorways are threads of light under the cities' glow
             rc === ROAD.Motorway
-              ? LIGHTS.motorway
+              ? z < 7
+                ? LIGHTS.primary
+                : z < 10
+                  ? LIGHTS.motorwayFar
+                  : LIGHTS.motorway
               : rc === ROAD.Trunk
-                ? LIGHTS.trunk
-                : rc === ROAD.Primary || rc === ROAD.Secondary
+                ? z < 7
+                  ? night(darken(c, 0.8))
+                  : z < 10
+                    ? LIGHTS.primary
+                    : LIGHTS.trunk
+                : (rc === ROAD.Primary || rc === ROAD.Secondary) && z >= 7
                   ? LIGHTS.primary
                   : rc <= ROAD.Minor || rc === ROAD.Tertiary
                     ? z < 13 && (gx & 7) === 0 && (gy & 7) === 0
@@ -2068,7 +2136,8 @@ export function renderTile(
             } else if (v === 3) {
               c = look.walls;
               f = feat(FEAT.Facade, HOUSE_H);
-              n = (h & 1) === 0 ? LIGHTS.window : night(c);
+              // One window in four lit: rows of houses twinkle without running together into a band
+              n = (h & 3) === 0 ? LIGHTS.window : night(c);
             } else if (v === 5) {
               c = (h & 3) === 0 ? treeLight : treeDark;
               f = feat(FEAT.Tree, 3);
@@ -2547,14 +2616,18 @@ export function renderTile(
         } else if (lv === LAMP_INNER) n = mix(night(c), LAMPLIGHT, z >= 16 ? 0.5 : 0.4);
         else if (lv === LAMP_OUTER && (!n || f === FEAT.Road || f === FEAT.Paved)) n = mix(night(c), LAMPLIGHT, 0.22);
         if (poleShadow[p] && !lv && !bld[p]) c = darken(c, 0.78);
-        // City lights: scattered pixels, denser and brighter where more people live
-        if (lights && !n && !coast) {
-          const I = sampleGrid(t, lights, (lon - t.west) * t.res, row) * lightGain;
-          if (I > 0.04) {
-            const q = Math.min(1, I * I * 1.5);
-            if ((h & 1023) / 1024 < q)
-              n = I > 0.8 ? LIGHTS.core : I > 0.55 ? LIGHTS.bright : I > 0.3 ? LIGHTS.mid : LIGHTS.dim;
-            else if (I > 0.45 && bayer(gx, gy) < I - 0.4) n = LIGHTS.glow;
+        // City lights: scattered points, denser and brighter where more people live. Even a city's
+        // core keeps about half its pixels dark, so names, trains and planes still read over it
+        if (lightGrid && !n && !coast) {
+          const I = sampleGrid(lightGrid, lightGrid.cells, ((lon - t.west) * t.res) / lightF, row / lightF);
+          if (I > lightFloor) {
+            const u = (I - lightFloor) / (1 - lightFloor);
+            if ((h & 1023) / 1024 < Math.min(0.6, u * u * 0.55 * lightBoost) * lightGain) {
+              // One step brighter or dimmer here and there, so a city sparkles rather than glares
+              const tier = u * 4.4 * lightBoost + (((h >> 10) & 3) - 1.5) * 0.5;
+              n = CITY_LIGHTS[tier <= 0 ? 0 : tier >= 4 ? 4 : tier | 0];
+            } else if (lightGain === 1 && u > 0.4 && bayer(gx, gy) < (u - 0.4) * 1.2)
+              n = u > 0.75 ? CITY_GLOW[1] : CITY_GLOW[0];
           }
         }
       }

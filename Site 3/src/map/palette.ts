@@ -88,10 +88,18 @@ export function memo(fn: (c: number) => number, bits = 15) {
   };
 }
 
-/** The same colour after dark: most light gone, what is left shifted to blue. */
+/**
+ * The same colour after dark, by moonlight: its brightness squeezed into a narrow band and most of
+ * its colour gone, the rest shifted to blue. The patchwork that gives the land its texture by day
+ * (biomes, crowns, terraces, speckle) differs by a step or two at most, so the ground lies calm
+ * under the lights; hills still read, snow and sand glow faintly, and water stays bluer than land.
+ */
 export const night = memo((c: number) => {
   const [r, g, b] = unpack(c);
-  return pack([r * 0.13 + 7, g * 0.16 + 10, b * 0.24 + 24]);
+  const l = r * 0.3 + g * 0.55 + b * 0.15;
+  const k = 0.085;
+  const hue = 0.11;
+  return pack([10 + l * k + (r - l) * hue, 15 + l * k + (g - l) * hue, 30 + l * k + (b - l) * hue * 1.4]);
 }, 16);
 
 export type StyleName = "map" | "terrain";
@@ -390,10 +398,20 @@ export const LIGHTS = {
   window: rgba("#ffd36a"),
   lamp: rgba("#f0a84a"),
   motorway: rgba("#c9802f"),
+  /** Motorways seen from afar (below zoom 10): a thread of light, under the cities' glow. */
+  motorwayFar: rgba("#8a5a2a"),
   trunk: rgba("#9a6a32"),
   primary: rgba("#5a4632"),
   moon: rgba("#33497a"),
 };
+
+/**
+ * The population's lights seen from afar, dim to brightest: warm sodium and LED points, never
+ * white, so the names and traffic drawn over a city stay the brightest things there.
+ */
+export const CITY_LIGHTS = ["#6e4423", "#a5642a", "#d98f3a", "#f2bd5c", "#ffdf96"].map((h) => rgba(h));
+/** The dark amber ground between a city's lights (outer districts, then the core). */
+export const CITY_GLOW = [rgba("#241a1d"), rgba("#30221d")];
 
 /** CSS colours for markers and labels drawn over the map. */
 export const INK = "#0d0b14";

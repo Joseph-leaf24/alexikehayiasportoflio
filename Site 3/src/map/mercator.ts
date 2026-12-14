@@ -68,15 +68,28 @@ export function zoomAround(v: View, tilePx: number, zoom: number, sx: number, sy
   return { ...v, zoom, cx: p.x - (sx - v.width / 2) / w, cy: p.y - (sy - v.height / 2) / w };
 }
 
-/** Keep the centre inside the bounds north and south (east and west it wraps) and the zoom inside [minZoom, maxZoom]. */
-export function clampView(v: View, b: Bounds, minZoom: number, maxZoom: number): View {
+/**
+ * Keep the view inside the bounds north and south (east and west it wraps round without end) and
+ * the zoom inside [minZoom, maxZoom]. Given `tilePx`, the whole window stays on the map: its top
+ * and bottom edges never pass the edges of the world (or, when the world is shorter than the
+ * window, it is centred); without, only the centre is kept inside.
+ */
+export function clampView(v: View, b: Bounds, minZoom: number, maxZoom: number, tilePx = 0): View {
   const zoom = Math.min(maxZoom, Math.max(minZoom, v.zoom));
+  const half = tilePx ? v.height / 2 / worldPx(zoom, tilePx) : 0;
+  const lo = b.y0 + half;
+  const hi = b.y1 - half;
   return {
     ...v,
     zoom,
     cx: wrapX(v.cx),
-    cy: Math.min(b.y1, Math.max(b.y0, v.cy)),
+    cy: lo > hi ? (b.y0 + b.y1) / 2 : Math.min(hi, Math.max(lo, v.cy)),
   };
+}
+
+/** The zoom at which the world (its north–south bounds) fills the window both ways. */
+export function fillZoom(b: Bounds, width: number, height: number, tilePx: number) {
+  return Math.log2(Math.max(width / tilePx, height / ((b.y1 - b.y0) * tilePx)));
 }
 
 /** Tiles (at integer zoom tz) that cover the view; x runs on past the edges (take it modulo 2^tz). */

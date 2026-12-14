@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clampView,
+  fillZoom,
   fitZoom,
   latToY,
   lonToX,
@@ -47,6 +48,25 @@ describe("mercator", () => {
     expect(clampView({ ...view, cx: 1.25 }, b, 2, 14).cx).toBeCloseTo(0.25, 12);
     expect(clampView({ ...view, cx: -0.1 }, b, 2, 14).cx).toBeCloseTo(0.9, 12);
     expect(clampView({ ...view, zoom: 0 }, b, 2, 14).zoom).toBe(2);
+  });
+
+  it("keeps the window on the map north and south, and fills it at the least zoom", () => {
+    const world = { x0: 0, x1: 1, y0: 0.0016, y1: 0.9984 };
+    // At the pole the top edge of the window stops at the edge of the world
+    const v = clampView({ ...view, cy: 0, zoom: 3 }, world, 1, 22, 384);
+    const top = screenToWorld(v, 384, 0, 0).y;
+    expect(top).toBeCloseTo(world.y0, 9);
+    const bottom = screenToWorld(clampView({ ...view, cy: 1, zoom: 3 }, world, 1, 22, 384), 384, 0, view.height).y;
+    expect(bottom).toBeCloseTo(world.y1, 9);
+    // A wide and a tall window: at the least zoom the world covers both ways
+    for (const [w, h] of [
+      [3840, 1080],
+      [800, 1600],
+    ]) {
+      const z = fillZoom(world, w, h, 384);
+      expect(384 * 2 ** z).toBeGreaterThanOrEqual(w - 1e-6);
+      expect((world.y1 - world.y0) * 384 * 2 ** z).toBeGreaterThanOrEqual(h - 1e-6);
+    }
   });
 
   it("goes on round the world past 180°", () => {

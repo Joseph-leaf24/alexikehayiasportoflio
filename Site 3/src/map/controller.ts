@@ -17,6 +17,7 @@ import {
 } from "./labels";
 import {
   clampView,
+  fillZoom,
   fitZoom,
   screenToWorld,
   visibleTiles,
@@ -50,7 +51,8 @@ const POI_MARKERS: MarkerKind[] = ["food", "shop", "culture", "worship", "health
 export const LABEL_SCALE = 2;
 /** Milliseconds of tile drawing allowed per frame before the rest wait (parents stand in meanwhile). */
 const FRAME_BUDGET = 12;
-const TILE_CACHE = 420;
+/** Drawn tiles kept (about 220 kB each with their night pixels): a 4K screen shows about 80. */
+const TILE_CACHE = 300;
 
 /** Day, night, or the real sky right now (with a time offset). */
 export type TimeMode = "day" | "night" | "live";
@@ -133,6 +135,13 @@ export function flyPath(
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
+/** The Mercator box of the places near enough for their built-up area to reach into a tile. */
+function townBox(z: number, x: number, y: number) {
+  const n = 2 ** z;
+  const m = 0.0012;
+  return [x / n - m, y / n - m, (x + 1) / n + m, (y + 1) / n + m] as const;
+}
+
 export class MapController {
   view: View;
   minZoom = 1;
@@ -195,18 +204,17 @@ export class MapController {
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
     this.view = { ...this.view, width, height };
-    // Out far enough to see the whole box, Arctic islands and all
-    const all = fitZoom(this.data.meta.bounds, width, height, this.tilePx);
-    // and never so far that the world is narrower than the window (it repeats east and west)
-    this.minZoom = Math.max(1, Math.log2(width / this.tilePx), Math.min(this.homeZoom() - 0.35, all - 0.1));
+    // Never so far out that the map leaves an empty band: east and west it repeats round the world,
+    // north and south it fills the window, windowed or full screen
+    this.minZoom = Math.max(1, fillZoom(this.data.meta.bounds, width, height, this.tilePx));
     if (first) this.view = { ...this.view, zoom: this.homeZoom() };
-    this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM, this.tilePx);
     this.requestFrame();
   }
 
   setView(v: Partial<View>) {
     this.stop();
-    this.view = clampView({ ...this.view, ...v }, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    this.view = clampView({ ...this.view, ...v }, this.data.meta.bounds, this.minZoom, MAX_ZOOM, this.tilePx);
     this.requestFrame();
   }
 
@@ -299,7 +307,7 @@ export class MapController {
       if (Math.hypot(this.velocity.x, this.velocity.y) < 0.01) this.velocity = { x: 0, y: 0 };
       else moving = true;
     }
-    this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM, this.tilePx);
     if (this.view !== before) this.onView(this.view);
     return moving;
   }
@@ -473,10 +481,8 @@ export class MapController {
     if (elev?.info) relief = elev.cellHeights(z, x, y, art, new Float32Array((art + 2) ** 2));
     let towns: Place[] = [];
     if (z >= TOWN_ZOOM) {
-      // Places near enough for their built-up area to reach into this tile
-      const n = 2 ** z;
-      const m = 0.0012;
-      towns = this.places.visible(99, x / n - m, y / n - m, (x + 1) / n + m, (y + 1) / n + m);
+      const [x0, y0, x1, y1] = townBox(z, x, y);
+      towns = this.places.visible(99, x0, y0, x1, y1);
     }
     return {
       z,
@@ -580,7 +586,7 @@ export class MapController {
       night,
       feat
     );
-    return this.applyTile(job, this.places.version, day, night, feat, this.data.lights !== null);
+    return this.applyTile(job, this.placesVersion(z, x, y), day, night, feat, this.data.lights !== null);
   }
 
   /** Ask the workers for a tile (once at a time per tile); the frame after it arrives shows it. */
@@ -589,7 +595,7 @@ export class MapController {
     if (this.inFlight.has(key) || !this.pool?.hasRoom) return;
     const job = this.tileJob(z, x, y, lod);
     const style = this.theme.style;
-    const placesVersion = this.places.version;
+    const placesVersion = this.placesVersion(z, x, y);
     const done = this.pool.render(job);
     if (!done) return;
     this.inFlight.add(key);
@@ -611,6 +617,13 @@ export class MapController {
     return c.ready(x / n, y / n, (x + 1) / n, (y + 1) / n, ask) ? 2 : 1;
   }
 
+  /** The version of the settlements a tile is drawn with (only those near enough to reach into it). */
+  protected placesVersion(z: number, x: number, y: number) {
+    if (z < TOWN_ZOOM) return 0;
+    const [x0, y0, x1, y1] = townBox(z, x, y);
+    return this.places.versionIn(x0, y0, x1, y1);
+  }
+
   /** Whether a cached tile needs drawing again: new data, a new time of day, OSM or colour arrived. */
   protected tileStale(e: TileEntry, z: number, x: number, y: number, wantNight: boolean) {
     const n = 2 ** z;
@@ -618,7 +631,7 @@ export class MapController {
     return (
       e.lod !== want ||
       (wantNight && !e.night) ||
-      (z >= TOWN_ZOOM && e.places !== this.places.version) ||
+      (z >= TOWN_ZOOM && e.places !== this.placesVersion(z, x, y)) ||
       (wantNight && !e.lit && this.data.lights !== null) ||
       osmLevel(this.osm?.get(z, x, y)) > e.osm ||
       e.colour !== this.colourLevel(z, x, y, true) ||
@@ -702,15 +715,19 @@ export class MapController {
       this.osm?.request(tz, list[i].x, list[i].y);
       this.elevation?.request(tz, list[i].x, list[i].y);
     }
+    const busy = () => performance.now() - t0 >= FRAME_BUDGET;
     for (const { x, px, y } of list) {
-      let entry = this.tiles.get(this.tileKey(tz, x, y));
-      const busy = () => performance.now() - t0 >= FRAME_BUDGET;
-      const stale = (e: TileEntry) => this.tileStale(e, tz, x, y, wantNight);
-      const drawing = this.inFlight.has(this.tileKey(tz, x, y));
-      if ((!entry || stale(entry)) && !drawing) {
+      const key = this.tileKey(tz, x, y);
+      let entry = this.tiles.get(key);
+      // Whether the tile is out of date, worked out once a frame (it looks through several stores)
+      let stale = !entry || this.tileStale(entry, tz, x, y, wantNight);
+      if (stale && !this.inFlight.has(key)) {
         const want = this.data.readyLod(lodWant, (x + 0.5) / n, (y + 0.5) / n);
         if (this.pool?.ready) this.requestTile(tz, x, y, want);
-        else if (!busy()) entry = this.renderTileEntry(tz, x, y, want);
+        else if (!busy()) {
+          entry = this.renderTileEntry(tz, x, y, want);
+          stale = false;
+        }
       }
       if (entry && entry.lod >= 0 && entry.shown !== show && !busy()) this.compose(entry, tz, x, y, show);
       const [dx, dy, dw, dh] = place(px, y);
@@ -718,7 +735,7 @@ export class MapController {
         entry.used = this.frameNo;
         ctx.drawImage(entry.canvas, dx, dy, dw, dh);
         // (a tile on its way from a worker asks for a frame when it arrives)
-        if ((stale(entry) && !this.inFlight.has(this.tileKey(tz, x, y))) || entry.shown !== show) pending = true;
+        if ((stale && !this.inFlight.has(key)) || entry.shown !== show) pending = true;
         continue;
       }
       pending = true;
@@ -1167,7 +1184,7 @@ export class MapController {
 
   /** Move the map by (dx, dy) CSS pixels, dragged from screen point (sx, sy). */
   panBy(dx: number, dy: number, sx?: number, sy?: number) {
-    this.view = clampView(this.movePx(dx, dy, sx, sy), this.data.meta.bounds, this.minZoom, MAX_ZOOM);
+    this.view = clampView(this.movePx(dx, dy, sx, sy), this.data.meta.bounds, this.minZoom, MAX_ZOOM, this.tilePx);
     this.onView(this.view);
     this.requestFrame();
   }

@@ -59,15 +59,24 @@ export function parseLayer(buf: ArrayBuffer, origin = { ox: 0, oy: 0, k: 1 }): L
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
-    for (let i = off; i < off + n * 2; i += 2) {
-      const x = ox + coords[i] * k;
-      const y = oy + coords[i + 1] * k;
+    // The box in the file's own units, then once into Mercator (k > 0)
+    for (let i = off, end = off + n * 2; i < end; i += 2) {
+      const x = coords[i];
+      const y = coords[i + 1];
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     }
-    ringBox.set([x0, y0, x1, y1], r * 4);
+    x0 = ox + x0 * k;
+    x1 = ox + x1 * k;
+    y0 = oy + y0 * k;
+    y1 = oy + y1 * k;
+    // (written one by one: an array per ring is a lot of garbage in a chunk of 100 000 rings)
+    ringBox[r * 4] = x0;
+    ringBox[r * 4 + 1] = y0;
+    ringBox[r * 4 + 2] = x1;
+    ringBox[r * 4 + 3] = y1;
     off += n * 2;
   }
   const featBox = new Float64Array(nf * 4);
@@ -76,13 +85,17 @@ export function parseLayer(buf: ArrayBuffer, origin = { ox: 0, oy: 0, k: 1 }): L
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
-    for (let r = featRing[f]; r < featRing[f] + featRings[f]; r++) {
-      x0 = Math.min(x0, ringBox[r * 4]);
-      y0 = Math.min(y0, ringBox[r * 4 + 1]);
-      x1 = Math.max(x1, ringBox[r * 4 + 2]);
-      y1 = Math.max(y1, ringBox[r * 4 + 3]);
+    for (let r = featRing[f], end = featRing[f] + featRings[f]; r < end; r++) {
+      const q = r * 4;
+      if (ringBox[q] < x0) x0 = ringBox[q];
+      if (ringBox[q + 1] < y0) y0 = ringBox[q + 1];
+      if (ringBox[q + 2] > x1) x1 = ringBox[q + 2];
+      if (ringBox[q + 3] > y1) y1 = ringBox[q + 3];
     }
-    featBox.set([x0, y0, x1, y1], f * 4);
+    featBox[f * 4] = x0;
+    featBox[f * 4 + 1] = y0;
+    featBox[f * 4 + 2] = x1;
+    featBox[f * 4 + 3] = y1;
   }
   return { attrs, featRing, featRings, ringOffset, ringPoints, coords, ox, oy, k, ringBox, featBox };
 }
@@ -106,6 +119,11 @@ const boxHits = (box: Float64Array, k: number, g: Grid) =>
 
 export const featureHits = (layer: Layer, f: number, g: Grid) => boxHits(layer.featBox, f, g);
 
+/** The longer side of feature `f`'s bounding box, in pixels of the grid. */
+export const featureSpan = (layer: Layer, f: number, g: Grid) =>
+  Math.max(layer.featBox[f * 4 + 2] - layer.featBox[f * 4], layer.featBox[f * 4 + 3] - layer.featBox[f * 4 + 1]) *
+  g.scale;
+
 // Scratch space reused across fills
 let edgeBuf = new Float64Array(4096 * 4);
 let xs = new Float64Array(256);
@@ -114,25 +132,44 @@ const active: number[] = [];
 
 /**
  * Even–odd scanline fill of every ring of feature `f`: sets out[j·size + i] = value for each pixel
- * whose centre lies inside. Dots set the one pixel they fall in.
+ * whose centre lies inside (and out2 to value2 there, when given: one pass for two buffers). Dots
+ * set the one pixel they fall in.
  */
-export function fillFeature(layer: Layer, f: number, g: Grid, out: Uint8Array | Uint16Array, value: number) {
+export function fillFeature(
+  layer: Layer,
+  f: number,
+  g: Grid,
+  out: Uint8Array | Uint16Array,
+  value: number,
+  out2: Uint8Array | Uint16Array | null = null,
+  value2 = 0
+) {
   const { size } = g;
   // Pixel = coord · scale + offset (the layer's origin folded in, in double precision)
   const scale = layer.k * g.scale;
   const ox = g.ox - layer.ox * g.scale;
   const oy = g.oy - layer.oy * g.scale;
+  // Most features in a city tile are houses smaller than a pixel: when the outline covers no pixel
+  // centre there is nothing to fill (only dots, below, still set their pixel)
+  const fb = layer.featBox;
+  const centres =
+    Math.ceil(fb[f * 4 + 2] * g.scale - g.ox - 0.5) > Math.ceil(fb[f * 4] * g.scale - g.ox - 0.5) &&
+    Math.ceil(fb[f * 4 + 3] * g.scale - g.oy - 0.5) > Math.ceil(fb[f * 4 + 1] * g.scale - g.oy - 0.5);
   let ne = 0;
   const r0 = layer.featRing[f];
   for (let r = r0; r < r0 + layer.featRings[f]; r++) {
-    if (!boxHits(layer.ringBox, r, g)) continue;
     const n = layer.ringPoints[r];
+    if (!centres && n !== 1) continue;
+    if (!boxHits(layer.ringBox, r, g)) continue;
     const o = layer.ringOffset[r];
     const c = layer.coords;
     if (n === 1) {
       const i = Math.floor(c[o] * scale - ox);
       const j = Math.floor(c[o + 1] * scale - oy);
-      if (i >= 0 && j >= 0 && i < size && j < size) out[j * size + i] = value;
+      if (i >= 0 && j >= 0 && i < size && j < size) {
+        out[j * size + i] = value;
+        if (out2) out2[j * size + i] = value2;
+      }
       continue;
     }
     for (let k = 0; k < n; k++) {
@@ -163,9 +200,18 @@ export function fillFeature(layer: Layer, f: number, g: Grid, out: Uint8Array | 
   if (!ne) return;
   // Sweep the rows top to bottom, keeping only the edges that span the current row
   if (order.length < ne) order = new Uint32Array(ne * 2);
-  const idx = order.subarray(0, ne);
+  const idx = order;
   for (let e = 0; e < ne; e++) idx[e] = e;
-  idx.sort((a, b) => edgeBuf[a * 4] - edgeBuf[b * 4]);
+  // By top edge: an insertion sort for the handful of edges of a building, no comparator calls
+  if (ne <= 32)
+    for (let a = 1; a < ne; a++) {
+      const e = idx[a];
+      const y = edgeBuf[e * 4];
+      let b = a - 1;
+      for (; b >= 0 && edgeBuf[idx[b] * 4] > y; b--) idx[b + 1] = idx[b];
+      idx[b + 1] = e;
+    }
+  else order.subarray(0, ne).sort((a, b) => edgeBuf[a * 4] - edgeBuf[b * 4]);
   active.length = 0;
   let next = 0;
   // Only the rows the edges span (most features are small: a building in a city tile)
@@ -194,43 +240,77 @@ export function fillFeature(layer: Layer, f: number, g: Grid, out: Uint8Array | 
     }
     active.length = keep;
     if (nx < 2) continue;
-    const row = xs.subarray(0, nx).sort();
+    // The crossings in order: a swap for the usual two, an insertion sort for a few
+    if (nx === 2) {
+      if (xs[0] > xs[1]) {
+        const t = xs[0];
+        xs[0] = xs[1];
+        xs[1] = t;
+      }
+    } else if (nx <= 16)
+      for (let a = 1; a < nx; a++) {
+        const v = xs[a];
+        let b = a - 1;
+        for (; b >= 0 && xs[b] > v; b--) xs[b + 1] = xs[b];
+        xs[b + 1] = v;
+      }
+    else xs.subarray(0, nx).sort();
     const base = j * size;
     for (let k = 0; k + 1 < nx; k += 2) {
-      const from = Math.max(0, Math.ceil(row[k] - 0.5));
-      const to = Math.min(size, Math.ceil(row[k + 1] - 0.5));
+      const from = Math.max(0, Math.ceil(xs[k] - 0.5));
+      const to = Math.min(size, Math.ceil(xs[k + 1] - 0.5));
       for (let i = from; i < to; i++) out[base + i] = value;
+      if (out2) for (let i = from; i < to; i++) out2[base + i] = value2;
     }
   }
 }
 
-/** Liang–Barsky: clip segment a→b to [lo, hi]², or null when it misses. */
-export function clipSegment(ax: number, ay: number, bx: number, by: number, lo: number, hi: number) {
+/** The clipped segment from clipInto (reused: no array per segment). */
+const clipped = new Float64Array(4);
+
+/**
+ * Liang–Barsky: clip segment a→b to [lo, hi]² into `clipped`; false when it misses. Most segments
+ * lie wholly inside and are copied as they are.
+ */
+function clipInto(ax: number, ay: number, bx: number, by: number, lo: number, hi: number) {
+  if (ax >= lo && ax <= hi && ay >= lo && ay <= hi && bx >= lo && bx <= hi && by >= lo && by <= hi) {
+    clipped[0] = ax;
+    clipped[1] = ay;
+    clipped[2] = bx;
+    clipped[3] = by;
+    return true;
+  }
   let t0 = 0;
   let t1 = 1;
   const dx = bx - ax;
   const dy = by - ay;
-  const sides: [number, number][] = [
-    [-dx, ax - lo],
-    [dx, hi - ax],
-    [-dy, ay - lo],
-    [dy, hi - ay],
-  ];
-  for (const [p, q] of sides) {
+  // The four sides: p · t ≤ q
+  for (let side = 0; side < 4; side++) {
+    const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
+    const q = side === 0 ? ax - lo : side === 1 ? hi - ax : side === 2 ? ay - lo : hi - ay;
     if (p === 0) {
-      if (q < 0) return null;
+      if (q < 0) return false;
     } else {
       const t = q / p;
       if (p < 0) {
-        if (t > t1) return null;
+        if (t > t1) return false;
         if (t > t0) t0 = t;
       } else {
-        if (t < t0) return null;
+        if (t < t0) return false;
         if (t < t1) t1 = t;
       }
     }
   }
-  return [ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy] as const;
+  clipped[0] = ax + t0 * dx;
+  clipped[1] = ay + t0 * dy;
+  clipped[2] = ax + t1 * dx;
+  clipped[3] = ay + t1 * dy;
+  return true;
+}
+
+/** Liang–Barsky: clip segment a→b to [lo, hi]², or null when it misses. */
+export function clipSegment(ax: number, ay: number, bx: number, by: number, lo: number, hi: number) {
+  return clipInto(ax, ay, bx, by, lo, hi) ? ([clipped[0], clipped[1], clipped[2], clipped[3]] as const) : null;
 }
 
 /** Visit every segment of feature `f` in pixel coordinates (unclipped), ring by ring. */
@@ -276,8 +356,8 @@ function line(
   bx: number,
   by: number
 ) {
-  const seg = clipSegment(ax, ay, bx, by, -width, size + width);
-  if (!seg) return;
+  if (!clipInto(ax, ay, bx, by, -width, size + width)) return;
+  const seg = clipped;
   const off = (width - 1) >> 1;
   let x = Math.floor(seg[0]);
   let y = Math.floor(seg[1]);
@@ -345,6 +425,114 @@ function disc(out: Uint8Array, size: number, value: number, cx: number, cy: numb
       if ((i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2 <= r2) out[j * size + i] = value;
 }
 
+/** Pixels of the polyline being walked (x, y pairs) and whether each step ran mostly across (1) or down (0). */
+let pathXY = new Int32Array(4096);
+let pathAcross = new Uint8Array(2048);
+
+/**
+ * A thin polyline (1 – 3 pixels wide) the way a pixel artist would draw it: each line of the
+ * feature walked as one path, so the turns between its segments don't leave doubled corners
+ * (a pixel that only makes an L where a diagonal step would do is dropped), and drawn 2 or 3
+ * pixels thick across its direction rather than with a square brush, so a diagonal road is no
+ * heavier than a straight one.
+ */
+function strokeThin(layer: Layer, f: number, g: Grid, out: Uint8Array, value: number, width: number) {
+  const size = g.size;
+  const off = (width - 1) >> 1;
+  let n = 0;
+  const put = (x: number, y: number) => {
+    if (x >= 0 && y >= 0 && x < size && y < size) out[y * size + x] = value;
+  };
+  const flush = () => {
+    let px = 0;
+    let py = 0;
+    let pa = -1;
+    let kept = 0;
+    for (let k = 0; k < n; k++) {
+      const x = pathXY[k * 2];
+      const y = pathXY[k * 2 + 1];
+      // An L-corner: a sideways step then a step down (or the other way) where one diagonal step
+      // reaches the same pixel
+      if (kept && k + 1 < n) {
+        const nx = pathXY[k * 2 + 2];
+        const ny = pathXY[k * 2 + 3];
+        if (
+          Math.abs(x - px) + Math.abs(y - py) === 1 &&
+          Math.abs(nx - x) + Math.abs(ny - y) === 1 &&
+          Math.abs(nx - px) === 1 &&
+          Math.abs(ny - py) === 1
+        )
+          continue;
+      }
+      const across = pathAcross[k];
+      if (width === 1) put(x, y);
+      else if (pa >= 0 && pa !== across)
+        // Where the line turns between running across and down, a square fills the join
+        for (let v = 0; v < width; v++) for (let u = 0; u < width; u++) put(x + u - off, y + v - off);
+      else if (across) for (let v = 0; v < width; v++) put(x, y + v - off);
+      else for (let u = 0; u < width; u++) put(x + u - off, y);
+      px = x;
+      py = y;
+      pa = across;
+      kept++;
+    }
+    n = 0;
+  };
+  const add = (x: number, y: number, across: number) => {
+    if (n) {
+      const lx = pathXY[n * 2 - 2];
+      const ly = pathXY[n * 2 - 1];
+      if (lx === x && ly === y) return;
+      // Not next to the last pixel (the line left the grid and came back): a new path
+      if (Math.abs(lx - x) > 1 || Math.abs(ly - y) > 1) flush();
+    }
+    if (n >= pathAcross.length) {
+      const xy = new Int32Array(pathXY.length * 2);
+      xy.set(pathXY);
+      pathXY = xy;
+      const ac = new Uint8Array(pathAcross.length * 2);
+      ac.set(pathAcross);
+      pathAcross = ac;
+    }
+    pathXY[n * 2] = x;
+    pathXY[n * 2 + 1] = y;
+    pathAcross[n] = across;
+    n++;
+  };
+  eachSegment(layer, f, g, (ax, ay, bx, by, first) => {
+    if (first) flush();
+    if (!clipInto(ax, ay, bx, by, -width - 1, size + width + 1)) {
+      flush();
+      return;
+    }
+    const seg = clipped;
+    let x = Math.floor(seg[0]);
+    let y = Math.floor(seg[1]);
+    const qi = Math.floor(seg[2]);
+    const qj = Math.floor(seg[3]);
+    const dx = Math.abs(qi - x);
+    const dy = -Math.abs(qj - y);
+    const across = dx >= -dy ? 1 : 0;
+    const sx = x < qi ? 1 : -1;
+    const sy = y < qj ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      add(x, y, across);
+      if (x === qi && y === qj) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) {
+        err += dy;
+        x += sx;
+      }
+      if (e2 <= dx) {
+        err += dx;
+        y += sy;
+      }
+    }
+  });
+  flush();
+}
+
 /**
  * Polylines of feature `f`, `width` pixels wide: Bresenham with a square brush for thin lines,
  * true-width quads with round joins for wide ones (real road widths close up).
@@ -352,7 +540,7 @@ function disc(out: Uint8Array, size: number, value: number, cx: number, cy: numb
 export function strokeFeature(layer: Layer, f: number, g: Grid, out: Uint8Array, value: number, width = 1) {
   const size = g.size;
   if (width <= 3) {
-    eachSegment(layer, f, g, (ax, ay, bx, by) => line(out, size, value, width, ax, ay, bx, by));
+    strokeThin(layer, f, g, out, value, width);
     return;
   }
   const h = width / 2;

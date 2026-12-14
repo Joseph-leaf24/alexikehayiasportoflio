@@ -4,7 +4,7 @@
  * Each worker is sent a streamed OpenStreetMap tile once and keeps it.
  */
 import type { OsmTile } from "./osm";
-import type { RenderReply, RenderRequest } from "./tileWorker";
+import type { RenderReply, RenderRequest, SharedData } from "./tileWorker";
 
 interface Slot {
   worker: Worker;
@@ -17,6 +17,12 @@ interface Slot {
 /** osmLevel: how complete the OSM tile was when the job was made (it may fill in while drawing). */
 export type TileJob = Omit<RenderRequest, "type" | "id" | "osmKey"> & { osm: OsmTile | null; osmLevel: number };
 
+/**
+ * OpenStreetMap tiles each worker keeps (the pool tracks the same count of those it has sent):
+ * enough for a few screens, as tiles go to the worker that already holds theirs.
+ */
+export const WORKER_OSM_CACHE = 48;
+
 /** Tiles each worker may be drawing at once. */
 const PER_WORKER = 2;
 
@@ -26,7 +32,8 @@ export class TilePool {
   private nextId = 1;
   onReady: () => void = () => {};
 
-  constructor(base: string, size = TilePool.defaultSize()) {
+  /** `shared`: what the page has loaded already, copied to each worker so it starts at once. */
+  constructor(base: string, size = TilePool.defaultSize(), shared?: SharedData) {
     for (let i = 0; i < size; i++) {
       let worker: Worker;
       try {
@@ -43,7 +50,7 @@ export class TilePool {
         } else if (m.type === "failed") slot.ready = false;
         else this.reply(m);
       };
-      worker.postMessage({ type: "init", base });
+      worker.postMessage({ type: "init", base, shared });
       this.slots.push(slot);
     }
   }
@@ -64,13 +71,17 @@ export class TilePool {
     return this.slots.some((s) => s.ready && s.busy < PER_WORKER);
   }
 
-  /** Draw a tile on the least busy worker; null when every worker is busy. */
+  /**
+   * Draw a tile on a worker that already holds its OpenStreetMap tile, if one has room, else on the
+   * least busy; null when every worker is busy. Close up a dozen map tiles share one OSM tile
+   * (about a megabyte decoded): sent to one worker, it is copied and parsed once, not once a worker.
+   */
   render(job: TileJob): Promise<RenderReply> | null {
-    const slot = this.slots.filter((s) => s.ready && s.busy < PER_WORKER).sort((a, b) => a.busy - b.busy)[0];
-    if (!slot) return null;
-    let osmKey: string | null = null;
-    if (job.osm) {
-      osmKey = job.osm.key ?? `${job.osm.z}/${job.osm.x}/${job.osm.y}`;
+    const free = this.slots.filter((s) => s.ready && s.busy < PER_WORKER);
+    if (!free.length) return null;
+    const osmKey = job.osm ? (job.osm.key ?? `${job.osm.z}/${job.osm.x}/${job.osm.y}`) : null;
+    const slot = (osmKey !== null && free.find((s) => s.osm.has(osmKey))) || free.sort((a, b) => a.busy - b.busy)[0];
+    if (job.osm && osmKey !== null) {
       if (!slot.osm.has(osmKey) && job.osm.raw) {
         slot.worker.postMessage({
           type: "osm",
@@ -84,7 +95,7 @@ export class TilePool {
           built: job.osm.built,
         });
         slot.osm.add(osmKey);
-        if (slot.osm.size > 80) slot.osm.delete(slot.osm.values().next().value!);
+        if (slot.osm.size > WORKER_OSM_CACHE) slot.osm.delete(slot.osm.values().next().value!);
       }
     }
     const id = this.nextId++;
