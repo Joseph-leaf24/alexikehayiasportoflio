@@ -37,6 +37,8 @@ export interface OsmMessage {
   y: number;
   layers: Record<OsmLayerName, ArrayBuffer>;
   labels: OsmLabel[];
+  full?: boolean;
+  built?: Uint8Array;
 }
 
 export interface RenderReply {
@@ -65,7 +67,7 @@ async function init(base: string) {
 function acceptOsm(m: OsmMessage) {
   const n = 2 ** m.z;
   const origin = { ox: m.x / n, oy: m.y / n, k: 1 / n };
-  const tile = { z: m.z, x: m.x, y: m.y, labels: m.labels } as OsmTile;
+  const tile = { z: m.z, x: m.x, y: m.y, labels: m.labels, full: m.full, built: m.built } as OsmTile;
   for (const name of OSM_LAYERS) tile[name] = parseLayer(m.layers[name], origin);
   osmTiles.set(m.key, tile);
   // Keep the cache bounded: the oldest go first
@@ -75,13 +77,16 @@ function acceptOsm(m: OsmMessage) {
 async function render(r: RenderRequest) {
   await ready;
   const d = data!;
-  await d.ensureLod(r.lod);
+  const tn = 2 ** r.z;
+  await d.ensureLod(r.lod, (r.x + 0.5) / tn, (r.y + 0.5) / tn);
   let sampler: ((x: number, y: number) => number) | null = null;
+  let px = 0;
   if (r.colourLevel && colour?.info) {
     const n = 2 ** r.z;
     // Wait (briefly) for the same 8K chunks the page has, so the tile matches what it expects
     const detail = r.colourLevel === 2 && (await colour.whenReady(r.x / n, r.y / n, (r.x + 1) / n, (r.y + 1) / n));
     sampler = colour.sampler(detail);
+    px = colour.pixelSize(detail);
   }
   const art = d.meta.art;
   const day = new Uint32Array(art * art);
@@ -98,7 +103,7 @@ async function render(r: RenderRequest) {
       style: r.style,
       places: r.towns,
       osm,
-      colour: sampler ? { at: sampler, px: 0 } : null,
+      colour: sampler ? { at: sampler, px } : null,
       relief: r.relief,
       winter: r.winter,
       month: r.month,

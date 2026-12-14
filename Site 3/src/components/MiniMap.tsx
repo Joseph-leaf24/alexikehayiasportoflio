@@ -15,7 +15,7 @@ const W = 168;
 const H = 132;
 
 /**
- * A small overview of Europe in the corner, the countries in pixel art, with a frame showing
+ * A small overview of the world in the corner, the countries in pixel art, with a frame showing
  * what the big map is looking at; click it to go somewhere.
  */
 export default function MiniMap({ data, view, tilePx, onPick }: Props) {

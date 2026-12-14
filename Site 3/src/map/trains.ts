@@ -6,6 +6,7 @@
  * an ICE, a TGV or a Nightjet from across the border.
  */
 import type { Layer } from "./geometry";
+import { REGIONS } from "./world";
 
 export type Service = "high-speed" | "intercity" | "regional" | "night" | "freight" | "tourist";
 
@@ -170,6 +171,11 @@ export const TRAINS: TrainType[] = [
   ]),
   T("cityjet", "Cityjet", "ÖBB", "AUT", "regional", ["#c8102e", "#ececec", "#5a5a5a"], 4, ["LIE"]),
   T("westbahn", "Westbahn", "Westbahn", "AUT", "intercity", ["#00a651", "#f2f2f2", "#00a651"], 6),
+  T("european-sleeper", "European Sleeper", "European Sleeper", "NLD", "night", ["#14234a", "#14234a", "#e2b33c"], 12, [
+    "BEL",
+    "DEU",
+    "CZE",
+  ]),
   T("nightjet", "Nightjet", "ÖBB", "AUT", "night", ["#14213d", "#14213d", "#c9a227"], 11, [
     "DEU",
     "ITA",
@@ -274,6 +280,8 @@ export const TRAINS: TrainType[] = [
   T("sncft", "SNCFT", "SNCFT", "TUN", "intercity", ["#c8102e", "#d6d9de", "#1d3f8c"], 5),
   T("enr", "Talgo", "Egyptian National Railways", "EGY", "intercity", ["#1d3f8c", "#c9ccd2", "#c8102e"], 10),
   T("enr-local", "Local train", "Egyptian National Railways", "EGY", "regional", ["#6a7480", "#9aa3ad", "#2a2c33"], 8),
+  // The rest of the world, region by region (see world/)
+  ...REGIONS.flatMap((r) => r.trains),
 ];
 
 /** Each type by its id. */

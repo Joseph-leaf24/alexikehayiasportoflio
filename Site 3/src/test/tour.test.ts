@@ -12,11 +12,10 @@ describe("wallpaper tour", () => {
 
   it("only visits places on the map, at zooms the map can show", () => {
     for (const s of SCENES) {
-      expect(s.lat).toBeGreaterThan(30);
-      expect(s.lat).toBeLessThan(72);
-      expect(s.lon).toBeGreaterThan(-25);
-      expect(s.lon).toBeLessThan(45);
-      expect(s.zoom).toBeGreaterThanOrEqual(3);
+      // The whole world, within the map's Mercator limits
+      expect(Math.abs(s.lat)).toBeLessThan(85);
+      expect(Math.abs(s.lon)).toBeLessThanOrEqual(180);
+      expect(s.zoom).toBeGreaterThanOrEqual(2);
       expect(s.zoom).toBeLessThanOrEqual(20);
     }
   });

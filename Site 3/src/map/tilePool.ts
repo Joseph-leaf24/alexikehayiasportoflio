@@ -14,7 +14,8 @@ interface Slot {
   osm: Set<string>;
 }
 
-export type TileJob = Omit<RenderRequest, "type" | "id" | "osmKey"> & { osm: OsmTile | null };
+/** osmLevel: how complete the OSM tile was when the job was made (it may fill in while drawing). */
+export type TileJob = Omit<RenderRequest, "type" | "id" | "osmKey"> & { osm: OsmTile | null; osmLevel: number };
 
 /** Tiles each worker may be drawing at once. */
 const PER_WORKER = 2;
@@ -69,7 +70,7 @@ export class TilePool {
     if (!slot) return null;
     let osmKey: string | null = null;
     if (job.osm) {
-      osmKey = `${job.osm.z}/${job.osm.x}/${job.osm.y}`;
+      osmKey = job.osm.key ?? `${job.osm.z}/${job.osm.x}/${job.osm.y}`;
       if (!slot.osm.has(osmKey) && job.osm.raw) {
         slot.worker.postMessage({
           type: "osm",
@@ -79,6 +80,8 @@ export class TilePool {
           y: job.osm.y,
           layers: job.osm.raw,
           labels: job.osm.labels,
+          full: job.osm.full,
+          built: job.osm.built,
         });
         slot.osm.add(osmKey);
         if (slot.osm.size > 80) slot.osm.delete(slot.osm.values().next().value!);

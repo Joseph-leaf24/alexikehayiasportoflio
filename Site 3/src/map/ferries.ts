@@ -7,6 +7,7 @@
 import { featureHits, fillFeature, type Grid, type Layer } from "./geometry";
 import { kmPerUnit, latToY, lonToX, yToLat } from "./mercator";
 import { DWELL, isWaypoint, type LaidRoute, type Timetabled } from "./railways";
+import { REGIONS } from "./world";
 
 export interface FerryLine extends Timetabled {
   operator: string;
@@ -456,6 +457,11 @@ export const FERRIES: FerryLine[] = [
     w(40.45, 50.65),
     ["Aktau", 43.6, 51.18],
   ]),
+
+  // ---- The rest of the world, region by region (see world/) ----
+  ...REGIONS.flatMap((r) =>
+    r.ferries.map(([name, operator, colours, speed, every, stops]) => F(name, operator, colours, speed, every, stops))
+  ),
 ];
 
 /**
@@ -521,8 +527,10 @@ export function seaPath(land: Layer, ax: number, ay: number, bx: number, by: num
     const dj = Math.abs(((c / size) | 0) - gj);
     return Math.max(di, dj) + 0.4142 * Math.min(di, dj);
   };
-  const cost = new Float32Array(size * size).fill(Infinity);
+  // Float64, like the sums: a Float32 cost rounded up would keep looking improvable, forever
+  const cost = new Float64Array(size * size).fill(Infinity);
   const from = new Int32Array(size * size).fill(-1);
+  const closed = new Uint8Array(size * size);
   const hk: number[] = [];
   const hv: number[] = [];
   const push = (k: number, v: number) => {
@@ -562,6 +570,8 @@ export function seaPath(land: Layer, ax: number, ay: number, bx: number, by: num
   let found = false;
   while (hk.length) {
     const c = pop();
+    if (closed[c]) continue;
+    closed[c] = 1;
     if (c === goal) {
       found = true;
       break;
@@ -575,7 +585,7 @@ export function seaPath(land: Layer, ax: number, ay: number, bx: number, by: num
         const nj = j + dj;
         if (ni < 0 || nj < 0 || ni >= size || nj >= size) continue;
         const n = nj * size + ni;
-        if (mask[n]) continue;
+        if (mask[n] || closed[n]) continue;
         // No squeezing diagonally between two land cells
         if (di && dj && (mask[j * size + ni] || mask[nj * size + i])) continue;
         const nc = cost[c] + (di && dj ? 1.4142 : 1);

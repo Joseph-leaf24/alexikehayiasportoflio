@@ -3,8 +3,8 @@
  * (Mapzen "terrarium" PNGs: SRTM, GMTED2010, ETOPO1 and EU-DEM, among others).
  *
  * The tiles are Web Mercator XYZ, the same tiling as the map, so the grid is simply a mosaic of
- * zoom-6 tiles over the map's bounds (plus a margin for tilted views), averaged down to GRID
- * columns. Heights are whole metres; the sea is stored as 0 (the 3D view keeps it flat).
+ * zoom-5 tiles over the whole world, averaged down to GRID columns (about 10 km a cell at the
+ * equator: from zoom 4 the map streams the fine tiles itself). Heights are whole metres; the sea is stored as 0 (the 3D view keeps it flat).
  *
  * Output, in public/data/:
  *   elevation.json   { x0, y0, x1, y1, w, h } — the grid's box in Mercator units and its size
@@ -25,10 +25,10 @@ const CACHE = path.join(ROOT, ".cache", "terrarium");
 const OUT = path.join(ROOT, "public", "data");
 const URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 
-/** Source zoom: 256 px per tile, about 1.5 km per pixel at 50°N. */
-const Z = 6;
+/** Source zoom: 256 px per tile, about 5 km per pixel at the equator. */
+const Z = 5;
 /** Grid columns written (rows follow the box's aspect). */
-const GRID = 3072;
+const GRID = 4096;
 /** Margin around the map's bounds, in Mercator units, so the edge of the view is shaded too. */
 const MARGIN = 0.01;
 
@@ -36,10 +36,10 @@ const meta = JSON.parse(fs.readFileSync(path.join(OUT, "meta.json"), "utf8"));
 const b = meta.bounds;
 const box = { x0: b.x0 - MARGIN, y0: b.y0 - MARGIN, x1: b.x1 + MARGIN, y1: b.y1 + MARGIN };
 const n = 2 ** Z;
-const tx0 = Math.floor(box.x0 * n);
-const tx1 = Math.floor(box.x1 * n);
-const ty0 = Math.floor(box.y0 * n);
-const ty1 = Math.floor(box.y1 * n);
+const tx0 = Math.max(0, Math.floor(box.x0 * n));
+const tx1 = Math.min(n - 1, Math.floor(box.x1 * n));
+const ty0 = Math.max(0, Math.floor(box.y0 * n));
+const ty1 = Math.min(n - 1, Math.floor(box.y1 * n));
 // Snap the box to whole tiles so source pixels map cleanly
 box.x0 = tx0 / n;
 box.x1 = (tx1 + 1) / n;

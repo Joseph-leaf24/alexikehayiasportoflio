@@ -1,4 +1,7 @@
-/** Loads map data on demand: meta and terrain up front, each level of detail when the zoom first needs it. */
+/**
+ * Loads map data on demand: meta and terrain up front, the whole world's coarsest level of detail,
+ * then the finer levels chunk by chunk under the view as the zoom first needs them.
+ */
 import { parseLayer, type Layer } from "./geometry";
 import { inflate, makeTerrain, type Terrain } from "./terrain";
 import { toPlace, type LabelRec, type Meta, type Place, type PlaceRec } from "./types";
@@ -23,6 +26,12 @@ export class MapData {
   version = 0;
   private layers = new Map<string, Layer>();
   private lodState: ("idle" | "loading" | "ready")[];
+  /** Chunks of the finer levels: "lod/cx-cy" → state; and which exist. */
+  private chunkState = new Map<string, "loading" | "ready" | Promise<void>>();
+  private chunkHave: Set<string>[];
+  private nets = new Map<string, Promise<Layer>>();
+  /** Where the data files are (set by `load`), for workers that fetch their own. */
+  base = "";
   onChange: () => void = () => {};
 
   /** Night lights on the terrain grid (0 dark – 255 brightest), and names of seas, rivers, regions… */
@@ -35,12 +44,93 @@ export class MapData {
     private fetcher: Fetcher
   ) {
     this.lodState = meta.lods.map(() => "idle");
+    this.chunkHave = meta.lods.map((_, i) => new Set(meta.chunks?.have[i] ?? []));
+  }
+
+  /** Whether level `lod` comes in chunks. */
+  private chunked(lod: number) {
+    return lod > 0 && !!this.meta.chunks;
+  }
+
+  /** The chunk ("cx-cy") of level `lod` a Mercator point lies in. */
+  chunkAt(lod: number, x: number, y: number) {
+    const n = 2 ** this.meta.chunks!.zoom[lod];
+    const cx = Math.max(0, Math.min(n - 1, Math.floor(x * n)));
+    const cy = Math.max(0, Math.min(n - 1, Math.floor(y * n)));
+    return `${cx}-${cy}`;
+  }
+
+  /** Whether the chunk of `lod` under a point is in (or there is none: open ocean). */
+  private chunkReady(lod: number, x: number, y: number) {
+    const k = this.chunkAt(lod, x, y);
+    return !this.chunkHave[lod].has(k) || this.chunkState.get(`${lod}/${k}`) === "ready";
+  }
+
+  /** Load the chunk of `lod` under a point (resolves at once if it is in or does not exist). */
+  private loadChunk(lod: number, x: number, y: number): Promise<void> {
+    const k = this.chunkAt(lod, x, y);
+    const id = `${lod}/${k}`;
+    const st = this.chunkState.get(id);
+    if (st === "ready" || !this.chunkHave[lod].has(k)) return Promise.resolve();
+    if (st instanceof Promise) return st;
+    const p = this.fetcher(`chunks/${id}.bin`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`chunks/${id}.bin: HTTP ${r.status}`))))
+      .then((buf) => {
+        const head = new Uint32Array(buf, 0, 1);
+        const n = head[0];
+        const dir = new Uint32Array(buf, 4, n * 2);
+        let o = 4 + n * 8;
+        for (let j = 0; j < n; j++) {
+          const name = LAYERS[dir[j * 2]];
+          const len = dir[j * 2 + 1];
+          this.layers.set(`${name}-${lod}-${k}`, parseLayer(buf.slice(o, o + len)));
+          o += len;
+        }
+        this.chunkState.set(id, "ready");
+        this.version++;
+        this.onChange();
+      })
+      .catch((e: unknown) => {
+        this.chunkState.delete(id);
+        throw e;
+      });
+    this.chunkState.set(id, p);
+    return p;
+  }
+
+  /** Load every chunk of `lod` under a Mercator box (the view). */
+  ensureView(lod: number, x0: number, y0: number, x1: number, y1: number) {
+    if (!this.chunked(lod)) return this.ensureLod(lod);
+    const n = 2 ** this.meta.chunks!.zoom[lod];
+    const jobs: Promise<void>[] = [];
+    for (let cy = Math.floor(Math.max(0, y0) * n); cy <= Math.floor(Math.min(0.999999, y1) * n); cy++)
+      for (let cx = Math.floor(Math.max(0, x0) * n); cx <= Math.floor(Math.min(0.999999, x1) * n); cx++)
+        jobs.push(this.loadChunk(lod, (cx + 0.5) / n, (cy + 0.5) / n));
+    return Promise.all(jobs).then(() => {});
+  }
+
+  /**
+   * A whole-world copy of a layer at one level (the railways and coasts the trains and ferries
+   * route on), loaded on first ask.
+   */
+  net(name: "rails" | "countries" | "lakes", lod: number): Promise<Layer> {
+    const key = `${name}-${lod}`;
+    let p = this.nets.get(key);
+    if (!p) {
+      p = this.fetcher(this.meta.chunks ? `net/${key}.bin` : `${key}.bin`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${key}: HTTP ${r.status}`))))
+        .then((buf) => parseLayer(buf));
+      p.catch(() => this.nets.delete(key));
+      this.nets.set(key, p);
+    }
+    return p;
   }
 
   static async load(base: string, fetcher: Fetcher = (p) => fetch(base + p)) {
     const meta = (await (await fetcher("meta.json")).json()) as Meta;
     const cells = await inflate(await (await fetcher("terrain.bin")).arrayBuffer());
     const data = new MapData(meta, makeTerrain(meta.terrain, cells), fetcher);
+    data.base = base;
     await data.ensureLod(0);
     // Lights and labels are extras: the map works without them while they load
     fetcher("lights.bin")
@@ -72,9 +162,10 @@ export class MapData {
     return best;
   }
 
-  /** The best level of detail at or below `lod` that has finished loading. */
-  readyLod(lod: number) {
-    for (let i = lod; i > 0; i--) if (this.lodState[i] === "ready") return i;
+  /** The best level of detail at or below `lod` that has finished loading (at a point, for chunks). */
+  readyLod(lod: number, x = 0.5, y = 0.5) {
+    for (let i = lod; i > 0; i--)
+      if (this.chunked(i) ? this.chunkReady(i, x, y) : this.lodState[i] === "ready") return i;
     return 0;
   }
 
@@ -83,11 +174,15 @@ export class MapData {
     return !only || only.includes(lod);
   }
 
-  layer(name: LayerName, lod: number): Layer | undefined {
+  /** A layer at a level of detail; for a chunked level, the chunk under the Mercator point given. */
+  layer(name: LayerName, lod: number, x = 0.5, y = 0.5): Layer | undefined {
+    if (this.chunked(lod)) return this.layers.get(`${name}-${lod}-${this.chunkAt(lod, x, y)}`);
     return this.layers.get(`${name}-${lod}`);
   }
 
-  async ensureLod(lod: number) {
+  /** Load a level of detail: the whole of it, or for a chunked level the chunk under a point. */
+  async ensureLod(lod: number, x = 0.5, y = 0.5) {
+    if (this.chunked(lod)) return this.loadChunk(lod, x, y);
     if (this.lodState[lod] !== "idle") return;
     this.lodState[lod] = "loading";
     try {

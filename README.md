@@ -12,8 +12,6 @@ My personal portfolio: projects across data science, data engineering and data a
 | `Site 2/` | An experimental edition |
 | `Projects/` | University project work |
 
-To run it on your own machine, see [LOCAL.md](LOCAL.md).
-
 ## License
 
 Copyright © 2025–2026 Alexi Kehayias. All rights reserved. See [LICENSE](LICENSE).

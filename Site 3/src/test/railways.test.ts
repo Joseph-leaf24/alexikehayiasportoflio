@@ -6,15 +6,27 @@ import { describe, expect, it } from "vitest";
 import { parseLayer } from "../map/geometry";
 import { latToY, lonToX } from "../map/mercator";
 import { SeaNet } from "../map/ferries";
-import { DWELL, positionAt, poseAt, RailNet, ROUTES, TIME_SCALE, trainsAt, type LaidRoute } from "../map/railways";
+import {
+  DWELL,
+  headway,
+  positionAt,
+  poseAt,
+  RailNet,
+  ROUTES,
+  runningAt,
+  TIME_SCALE,
+  timetableNow,
+  trainsAt,
+  type LaidRoute,
+} from "../map/railways";
 import { countryAt, fleetOf, pickTrain, TRAINS } from "../map/trains";
 import type { Meta } from "../map/types";
 
 const DIR = path.resolve(__dirname, "../../public/data");
 const read = (f: string) => new Uint8Array(fs.readFileSync(path.join(DIR, f))).buffer;
 const meta = JSON.parse(Buffer.from(read("meta.json")).toString()) as Meta;
-const rails = parseLayer(read("rails-2.bin"));
-const countries = parseLayer(read("countries-1.bin"));
+const rails = parseLayer(read("net/rails-2.bin"));
+const countries = parseLayer(read("net/countries-1.bin"));
 
 let laid: LaidRoute[] = [];
 const net = () => {
@@ -82,6 +94,48 @@ describe("railways", () => {
     const later = trainsAt([ice], now + 60000 / TIME_SCALE);
     expect(later.length).toBeGreaterThan(0);
   });
+
+  it("runs more trains when asked, but keeps daily ones daily", () => {
+    expect(headway(60, 1)).toBe(60);
+    expect(headway(60, 1.5)).toBe(40);
+    expect(headway(20, 2)).toBe(15);
+    expect(headway(1440, 1.5)).toBe(1440);
+    const all = net();
+    const now = Date.UTC(2026, 11, 13, 12);
+    expect(trainsAt(all, now, 1.5).length).toBeGreaterThan(trainsAt(all, now).length * 1.3);
+  });
+
+  it("follows one train from departure to arrival", () => {
+    const ice = net().find((l) => l.route.name === "ICE Hamburg–Munich")!;
+    const dep = Math.floor(timetableNow(Date.UTC(2026, 11, 13, 12)));
+    expect(runningAt(ice, 1, dep, dep - 1)).toBeNull();
+    const first = runningAt(ice, 1, dep, dep)!;
+    expect(first.s).toBe(0);
+    expect(first.standing).toBe(true);
+    // Halfway there it is between the ends, heading for a later stop; at the end it is gone
+    const mid = runningAt(ice, 1, dep, dep + ice.minutes / 2)!;
+    expect(mid.s).toBeGreaterThan(0);
+    expect(mid.next).toBeGreaterThan(0);
+    expect(runningAt(ice, 1, dep, dep + ice.minutes)).toBeNull();
+    // The other way it starts at the far end and heads back
+    const back = runningAt(ice, -1, dep, dep + 1)!;
+    expect(back.s).toBeGreaterThan(mid.s);
+    expect(back.next).toBeLessThan(ice.stopAt.length - 1);
+  });
+
+  it("crosses the continent: long runs join far-apart cities", () => {
+    const names = [
+      "Rail Cargo Hamburg–Budapest",
+      "European Sleeper Brussels–Prague",
+      "TGV Lille–Marseille",
+      "AVE Madrid–Seville",
+    ];
+    for (const n of names) {
+      const l = net().find((r) => r.route.name === n);
+      expect(l, n).toBeDefined();
+      expect(l!.cum[l!.cum.length - 1] * l!.kmPer, n).toBeGreaterThan(400);
+    }
+  });
 });
 
 describe("each country's trains", () => {
@@ -117,8 +171,8 @@ describe("each country's trains", () => {
 });
 
 describe("ferries", () => {
-  const countries2 = parseLayer(read("countries-2.bin"));
-  const lakes2 = parseLayer(read("lakes-2.bin"));
+  const countries2 = parseLayer(read("net/countries-2.bin"));
+  const lakes2 = parseLayer(read("net/lakes-2.bin"));
   it("sail on open water from port to port", () => {
     const bad: string[] = [];
     const t0 = performance.now();

@@ -1,8 +1,10 @@
 /**
  * What towns look like from above, region by region: terracotta tiles and white walls around the
  * Mediterranean, slate in Britain and northern France, red clay in central Europe, painted metal
- * and falu-red walls in the Nordics, grey and green tin roofs further east. Also where beaches are
- * pale and where forests turn to conifers.
+ * and falu-red walls in the Nordics, grey and green tin roofs further east; beyond Europe, shingle
+ * and metal in North America, terracotta in Latin America, grey and blue glazed tiles in East Asia,
+ * flat pale roofs from North Africa to India, corrugated tin across Africa and Oceania. Also where
+ * beaches are pale and where forests turn to conifers.
  */
 import { rgba } from "./palette";
 
@@ -30,11 +32,35 @@ export const TOWN_REGIONS = {
   nordic: set(["#9e2f2a", "#33363d", "#5f7368"], "#a8402f", "#f0ead8"),
   east: set(["#8a8f96", "#5d7a64", "#8a4a32"], "#e8e1cf"),
   central: set(["#a3432f", "#b85537", "#4b4d55"], "#e6dcc8"),
+  america: set(["#5b5550", "#7a6a5c", "#3f4a55"], "#e8e2d6", "#6b3a2a"),
+  latin: set(["#b85a34", "#c8714a", "#d9d2c3"], "#efe4cc", "#3e5f7d"),
+  eastAsia: set(["#4b5563", "#3d5a7a", "#8a2f2a"], "#e3ddd0", "#7a2a22"),
+  southAsia: set(["#c9b89a", "#a85a3c", "#ddd3c0"], "#efe7d6", "#2f6f6a"),
+  desert: set(["#d8c6a0", "#c9b48a", "#e6dbc4"], "#eadcc0", "#4a6a8a"),
+  africa: set(["#9aa1a8", "#a5532f", "#b9bec2"], "#d9c7a4", "#4a3226"),
+  oceania: set(["#a33e2c", "#6f7a84", "#b65a3a"], "#efe9dc", "#2f4f6f"),
 };
+
+/** The look of towns outside Europe, by broad region. */
+function worldColours(lon: number, lat: number): TownColours {
+  const R = TOWN_REGIONS;
+  if (lon < -30) return lat > 23 ? R.america : R.latin;
+  if (lon > 110 && lat < -8) return R.oceania;
+  if (lon > 165 || (lon > 110 && lat < 0)) return R.oceania;
+  if (lat > 50 && lon > 60) return R.east;
+  if (lon > 98 && lat > 18) return R.eastAsia;
+  if (lon > 92) return R.southAsia;
+  if (lon > 60 && lat > 36) return R.east;
+  if (lon > 66) return R.southAsia;
+  if (lat > 12 && lat < 38) return R.desert;
+  return lat < 16 ? R.africa : R.desert;
+}
 
 /** The look of towns at a point. */
 export function townColours(lon: number, lat: number): TownColours {
   const R = TOWN_REGIONS;
+  if (lon < -32 || lon > 66 || lat < 34 || lat > 82) return worldColours(lon, lat);
+  if (lat < 37.5 && lon > 35) return R.desert;
   if (lat < 42.5 && lon > 19) return R.aegean;
   if (lat < 43.8 && lon < 3.5) return R.iberia;
   if (lat < 45.5 && lon < 19) return R.italy;
@@ -50,7 +76,7 @@ export function townColours(lon: number, lat: number): TownColours {
 /** Dry sand: pale and warm in the south, greyer on the northern seas. */
 const SAND_SOUTH = rgba("#ecdcaa");
 const SAND_NORTH = rgba("#d8d0b6");
-export const sandAt = (lat: number) => (lat < 47 ? SAND_SOUTH : SAND_NORTH);
+export const sandAt = (lat: number) => (Math.abs(lat) < 47 ? SAND_SOUTH : SAND_NORTH);
 
 /**
  * Chance that a tree is a conifer: the boreal north and the mountains are spruce and pine, the
@@ -67,4 +93,4 @@ export const SHALLOWS = {
   warm: [rgba("#3fa9b8"), rgba("#62c4c6"), rgba("#9fe0d6")],
   cold: [rgba("#3f7f92"), rgba("#5c98a3"), rgba("#8fbcbc")],
 };
-export const shallowsAt = (lat: number) => (lat < 45.5 ? SHALLOWS.warm : SHALLOWS.cold);
+export const shallowsAt = (lat: number) => (Math.abs(lat) < 45.5 ? SHALLOWS.warm : SHALLOWS.cold);

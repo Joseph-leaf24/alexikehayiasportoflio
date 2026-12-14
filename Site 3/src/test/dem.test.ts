@@ -132,4 +132,21 @@ describe("seasons", () => {
     expect(seasonOf(6).harvest).toBe(1); // July
     expect(seasonOf(6).bare).toBe(0);
   });
+
+  it("turns the other way in the south and fades out across the tropics", async () => {
+    const { seasonAt } = await import("../map/render");
+    // July: summer in Europe, winter in New Zealand and Patagonia
+    expect(seasonAt(6, 48).winter).toBe(0);
+    expect(seasonAt(6, -45).winter).toBe(1);
+    expect(seasonAt(6, -45).season.bare).toBe(1);
+    // April: spring in the north, autumn in the south
+    expect(seasonAt(3, -38).season.autumn).toBeGreaterThan(0.5);
+    expect(seasonAt(3, -38).season.spring).toBe(0);
+    // January: winter in the north, none in the tropics, a little at their edge
+    expect(seasonAt(0, 50).winter).toBe(1);
+    expect(seasonAt(0, 5).winter).toBe(0);
+    expect(seasonAt(0, -5).season.bare).toBe(0);
+    expect(seasonAt(0, 25).winter).toBeGreaterThan(0);
+    expect(seasonAt(0, 25).winter).toBeLessThan(1);
+  });
 });

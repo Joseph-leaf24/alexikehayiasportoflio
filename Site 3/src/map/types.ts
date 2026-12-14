@@ -30,6 +30,12 @@ export interface Meta {
   searchShards: string[];
   /** Levels of detail each optional layer has; other layers have all of them. */
   layers: Record<string, number[]>;
+  /**
+   * The finer levels of detail come in chunks: Web Mercator tiles at zoom[lod], each holding every
+   * layer clipped to the chunk plus `margin` (a share of a chunk) all round; `have` lists the
+   * chunks that exist ("cx-cy"). Without it, each level is one file per layer.
+   */
+  chunks?: { zoom: number[]; margin: number; have: Record<string, string[]> };
 }
 
 /** A name that is not a settlement: [name, x, y, kind, minZoom]. */

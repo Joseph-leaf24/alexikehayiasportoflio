@@ -3,10 +3,10 @@ import { MAX_ZOOM, MapController, type Theme, type TimeMode } from "../map/contr
 import type { Elevation } from "../map/dem";
 import type { ColourStore } from "../map/colour";
 import { markerSprite, type MarkerKind } from "../map/labels";
-import { Life, type TrainInfo } from "../map/life";
+import { Life, type Filter, type FollowState, type TrainInfo } from "../map/life";
 import type { OsmStore } from "../map/osm";
 import type { TilePool } from "../map/tilePool";
-import { latToY, lonToX, xToLon, yToLat, type View } from "../map/mercator";
+import { latToY, lonToX, screenToWorld, wrapDx, xToLon, yToLat, type View } from "../map/mercator";
 import { Search, placeZoom, type Result } from "../map/search";
 import type { MapData, PlaceStore } from "../map/store";
 import { DRIFT_PX, HOLD_MS, SCENES, nextScene } from "../map/tour";
@@ -56,17 +56,43 @@ function loadTheme(): Theme {
   }
 }
 
+/** The filters for what moves, as the Filters panel lists them. */
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "trains", label: "Trains" },
+  { key: "ships", label: "Ships" },
+  { key: "planes", label: "Planes" },
+  { key: "traffic", label: "Cars" },
+  { key: "people", label: "People" },
+];
+
+/** Colour looks laid over the whole map (CSS filters, also used for the saved PNG). */
+const LOOKS = {
+  normal: { label: "Normal", css: "none" },
+  vintage: { label: "Vintage", css: "sepia(0.55) saturate(0.85) contrast(1.05)" },
+  noir: { label: "Noir", css: "grayscale(1) contrast(1.15)" },
+  vivid: { label: "Vivid", css: "saturate(1.4) contrast(1.05)" },
+  pastel: { label: "Pastel", css: "saturate(0.6) brightness(1.08)" },
+  blueprint: { label: "Blueprint", css: "grayscale(1) sepia(1) hue-rotate(180deg) saturate(2.4) brightness(0.85)" },
+} as const;
+type LookName = keyof typeof LOOKS;
+
 interface Prefs {
   names: boolean;
   minimap: boolean;
   clock: boolean;
   tour: boolean;
+  /** The moving things filtered out, and the colour look. */
+  off: Filter[];
+  look: LookName;
 }
 
 function loadPrefs(): Prefs {
-  const fallback: Prefs = { names: true, minimap: true, clock: true, tour: true };
+  const fallback: Prefs = { names: true, minimap: true, clock: true, tour: true, off: [], look: "normal" };
   try {
-    return { ...fallback, ...(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>) };
+    const p = { ...fallback, ...(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>) };
+    if (!(p.look in LOOKS)) p.look = "normal";
+    if (!Array.isArray(p.off)) p.off = [];
+    return p;
   } catch {
     return fallback;
   }
@@ -80,8 +106,8 @@ const save = (key: string, value: string) => {
   }
 };
 
+// In the visitor's own time zone
 const liveClock = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Brussels",
   weekday: "short",
   hour: "2-digit",
   minute: "2-digit",
@@ -112,6 +138,9 @@ const ICONS = {
   fullscreen: "M0 0h3v1H1v2H0zM4 0h3v3H6V1H4zM0 4h1v2h2v1H0zM6 4h1v3H4V6h2z",
   help: "M2 0h3v1h1v2H5v1H4v1H3V3h1V2h1V1H2v1H1V1h1zM3 6h1v1H3z",
   minimap: "M0 0h7v7H0zM1 1v5h5V1zM2 2h2v2H2z",
+  camera: "M2 0h3v1h2v6H0V1h2zM2 2v3h3V2zM3 3h1v1H3z",
+  follow: "M1 0h5v1h1v4H6v1h1v1H5V6H2v1H0V6h1V5H0V1h1zM1 2v2h5V2z",
+  filters: "M0 0h7v1H6v1H5v1H4v4H3V3H2V2H1V1H0z",
   home: "M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM1 4h5v3H4V5H3v2H1z",
 };
 
@@ -138,12 +167,15 @@ const LEGEND: { kind: MarkerKind; label: string }[] = [
 const SHORTCUTS: [string, string][] = [
   ["Drag · arrows", "Pan"],
   ["Scroll · + −", "Zoom"],
-  ["0 · Home", "All of Europe"],
+  ["0 · Home", "The whole world"],
   ["W", "Wallpaper mode"],
   ["F", "Full screen"],
   ["N", "Names on or off"],
   ["L / K", "Life / sky on or off"],
   ["M", "Overview map"],
+  ["P", "Save the view as a PNG"],
+  ["T · click a train", "Follow a train across the world"],
+  ["Mouse on the map", "Height and land under it"],
   ["Mouse on a train", "Its route and next stop"],
   ["?", "This help"],
   ["Esc", "Leave wallpaper or help"],
@@ -190,6 +222,12 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
   /** The train under the mouse pointer, and where to show its card. */
   const [tip, setTip] = useState<{ info: TrainInfo; x: number; y: number } | null>(null);
   const tipFrame = useRef(0);
+  /** The train being followed (its card), the Filters panel, and where a press on the map began. */
+  const [follow, setFollow] = useState<FollowState | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
+  const pressed = useRef<{ x: number; y: number } | null>(null);
+  /** What lies under the mouse: shown in the status line. */
+  const [hover, setHover] = useState<ReturnType<MapController["describeAt"]> | null>(null);
   const search = useMemo(() => new Search(data.meta, (p) => fetch(DATA_BASE + p)), [data]);
   /** When the user last touched the map: the tour waits a while after that. */
   const touched = useRef(-Infinity);
@@ -209,12 +247,20 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     c.setTheme(loadTheme());
     c.attach();
     let pending = 0;
+    let hashTimer = 0;
+    let hashAt = 0;
+    const writeHash = () => {
+      hashTimer = 0;
+      hashAt = performance.now();
+      history.replaceState(null, "", location.search + formatHash(c.view));
+    };
     const publish = () => {
       if (pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
         setView(c.view);
-        history.replaceState(null, "", location.search + formatHash(c.view));
+        // The address at most every 300 ms: rewriting it every frame stalls zooming
+        if (!hashTimer) hashTimer = window.setTimeout(writeHash, Math.max(0, 300 - (performance.now() - hashAt)));
       });
     };
     c.onView = publish;
@@ -230,6 +276,19 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     const l = new Life(lifeRef.current!, c);
     life.current = l;
     l.skyOn = loadSky();
+    l.setFilters(loadPrefs().off);
+    // Following a train: the view glides after it, the card updates a few times a second
+    let cardAt = 0;
+    l.onFollow = (f) => {
+      if (!f) return setFollow(null);
+      const v = c.view;
+      c.setView({ cx: v.cx + wrapDx(f.x - v.cx) * 0.2, cy: v.cy + (f.y - v.cy) * 0.2 });
+      const t = performance.now();
+      if (t - cardAt > 250) {
+        cardAt = t;
+        setFollow(f);
+      }
+    };
     l.setEnabled(loadLife());
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
@@ -256,6 +315,11 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       return merged;
     });
   }, []);
+
+  // Filters for what moves
+  useEffect(() => {
+    life.current?.setFilters(prefs.off);
+  }, [ctrl, prefs.off]);
 
   // Names on or off
   useEffect(() => {
@@ -289,6 +353,45 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     save(THEME_KEY, JSON.stringify({ style: t.style, time: t.time }));
   };
 
+  /** Follow a train across the continent (a long run, picked at random), or stop following. */
+  const followTrain = useCallback(() => {
+    const l = life.current;
+    if (!l) return;
+    if (l.following) {
+      l.follow(false);
+      return;
+    }
+    if (!l.enabled) toggleLife();
+    l.follow(true);
+    // The timetabled trains show from zoom 5 to 10: somewhere in between the route reads well
+    if (ctrl && (ctrl.view.zoom < 6 || ctrl.view.zoom > 9.5)) ctrl.setView({ zoom: 7.5 });
+  }, [ctrl, toggleLife]);
+
+  /** Download what the map shows (tiles, names and everything moving) as a PNG, e.g. for a wallpaper. */
+  const savePng = useCallback(() => {
+    const map = canvasRef.current;
+    const v = ctrl?.view;
+    if (!map || !v) return;
+    const out = document.createElement("canvas");
+    out.width = map.width;
+    out.height = map.height;
+    const g = out.getContext("2d");
+    if (!g) return;
+    g.imageSmoothingEnabled = false;
+    g.filter = LOOKS[prefs.look].css;
+    g.drawImage(map, 0, 0);
+    if (lifeRef.current) g.drawImage(lifeRef.current, 0, 0, out.width, out.height);
+    const name = `pixel-europe_z${v.zoom.toFixed(1)}_${yToLat(v.cy).toFixed(3)}_${xToLon(v.cx).toFixed(3)}.png`;
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, "image/png");
+  }, [ctrl, prefs.look]);
+
   const fullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
     else void document.documentElement.requestFullscreen?.().catch(() => {});
@@ -307,16 +410,19 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       else if (k === "l") toggleLife();
       else if (k === "k") toggleSky();
       else if (k === "m") setPrefs({ minimap: !prefs.minimap });
+      else if (k === "p") savePng();
+      else if (k === "t") followTrain();
       else if (k === "?") setHelp((h) => !h);
       else if (k === "escape") {
         setWallpaper(false);
         setHelp(false);
+        life.current?.follow(false);
       } else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen, prefs.names, prefs.minimap, setPrefs, toggleLife, toggleSky]);
+  }, [fullscreen, savePng, followTrain, prefs.names, prefs.minimap, setPrefs, toggleLife, toggleSky]);
 
   // The clock (wallpaper and live mode) and the live sky: tick every few seconds
   useEffect(() => {
@@ -340,7 +446,8 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       raf = requestAnimationFrame(step);
       const dt = Math.min(100, t - last);
       last = t;
-      if (t - touched.current < 60000) return;
+      // A followed train leads the way instead of the tour
+      if (t - touched.current < 60000 || life.current?.following) return;
       if (t >= nextAt) {
         index = nextScene(index);
         const s = SCENES[index];
@@ -394,12 +501,18 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
         ref={canvasRef}
         className="map-canvas"
         tabIndex={0}
-        aria-label="Pixel map of Europe. Drag to pan, scroll or pinch to zoom, arrow keys and plus or minus also work. Press question mark for help."
+        aria-label="Pixel map of the world. Drag to pan, scroll or pinch to zoom, arrow keys and plus or minus also work. Press question mark for help."
         role="application"
+        style={{ filter: LOOKS[prefs.look].css }}
         onPointerMove={(e) => {
+          // Dragging the map lets go of a followed train
+          const at = pressed.current;
+          if (e.buttons && at && life.current?.following && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 6)
+            life.current.follow(false);
           // Only a mouse resting or gliding over the map, not a drag or a touch
           if (e.pointerType !== "mouse" || e.buttons) {
             if (tip) setTip(null);
+            if (hover) setHover(null);
             return;
           }
           const r = e.currentTarget.getBoundingClientRect();
@@ -409,10 +522,27 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
           tipFrame.current = requestAnimationFrame(() => {
             const info = life.current?.enabled ? life.current.trainAt(x, y) : null;
             setTip(info ? { info, x, y } : null);
+            if (ctrl) {
+              const w = screenToWorld(ctrl.view, data.meta.tilePx, x, y);
+              setHover(ctrl.describeAt(w.x, w.y));
+            }
           });
         }}
-        onPointerLeave={() => setTip(null)}
-        onPointerDown={() => setTip(null)}
+        onPointerLeave={() => {
+          setTip(null);
+          setHover(null);
+        }}
+        onPointerDown={(e) => {
+          pressed.current = { x: e.clientX, y: e.clientY };
+          setTip(null);
+        }}
+        onClick={(e) => {
+          // A click (not a drag) on a timetabled train follows it
+          const at = pressed.current;
+          if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) > 5) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          if (life.current?.followAt(e.clientX - r.left, e.clientY - r.top)) setTip(null);
+        }}
       />
       {tip && !wallpaper && (
         <div className="panel train-tip" style={{ left: tip.x + 16, top: tip.y + 16 }} role="status">
@@ -432,15 +562,48 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
               {tip.info.standing ? `At ${tip.info.next}` : `Next: ${tip.info.next}`} · to {tip.info.to}
             </span>
           )}
+          {tip.info.route && tip.info.service !== "ferry" && <span className="train-hint">Click to follow</span>}
         </div>
       )}
-      <canvas ref={lifeRef} className="map-life" aria-hidden="true" />
+      <canvas ref={lifeRef} className="map-life" aria-hidden="true" style={{ filter: LOOKS[prefs.look].css }} />
+      {follow && !wallpaper && (
+        <section className="panel follow" aria-label="Following a train">
+          <span className="train-livery" aria-hidden="true">
+            {follow.info.colours.map((c, i) => (
+              <i key={i} style={{ background: c }} />
+            ))}
+          </span>
+          <strong>{follow.info.route}</strong>
+          <span className="train-meta">
+            {follow.info.name} · {follow.info.operator}
+          </span>
+          <span className="train-meta">
+            {follow.inTunnel
+              ? "In a tunnel or on a train ferry"
+              : follow.info.standing
+                ? `At ${follow.info.next}`
+                : `Next: ${follow.info.next}`}{" "}
+            · to {follow.info.to}
+          </span>
+          <span className="follow-bar" aria-hidden="true">
+            <i style={{ width: `${Math.round(follow.progress * 100)}%` }} />
+          </span>
+          <div className="seg">
+            <button type="button" onClick={() => life.current?.nextTrain()} title="Change to a train leaving nearby">
+              Change train
+            </button>
+            <button type="button" onClick={() => life.current?.follow(false)} title="Stop following (Esc)">
+              Stop
+            </button>
+          </div>
+        </section>
+      )}
 
       {!wallpaper && (
         <>
           <header className="panel title">
             {/* The heading stays for screen readers; on screen the search box stands alone */}
-            <h1 className="sr-only">Pixel Europe</h1>
+            <h1 className="sr-only">Pixel World</h1>
             <SearchBox search={search} onPick={onPick} />
           </header>
 
@@ -464,8 +627,8 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
             <button
               type="button"
               onClick={() => ctrl?.home()}
-              aria-label="Show all of Europe"
-              title="All of Europe (Home)"
+              aria-label="Show the whole world"
+              title="The whole world (Home)"
               className="home"
             >
               <Icon d={ICONS.home} />
@@ -515,6 +678,62 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
                 />
               </label>
             )}
+            <div className="seg" role="group" aria-label="Trains and filters">
+              <button
+                type="button"
+                aria-pressed={follow !== null}
+                onClick={followTrain}
+                title="Follow a train across the world (T), or click any train"
+              >
+                <Icon d={ICONS.follow} />
+                Follow
+              </button>
+              <button
+                type="button"
+                aria-pressed={showFilters}
+                aria-expanded={showFilters}
+                onClick={() => setShowFilters(!showFilters)}
+                title="Filters: what moves, and the colour look"
+              >
+                <Icon d={ICONS.filters} />
+                Filters
+              </button>
+            </div>
+            {showFilters && (
+              <>
+                <div className="seg wrap" role="group" aria-label="What moves">
+                  {FILTERS.map((fl) => (
+                    <button
+                      key={fl.key}
+                      type="button"
+                      aria-pressed={!prefs.off.includes(fl.key)}
+                      onClick={() =>
+                        setPrefs({
+                          off: prefs.off.includes(fl.key)
+                            ? prefs.off.filter((k) => k !== fl.key)
+                            : [...prefs.off, fl.key],
+                        })
+                      }
+                    >
+                      {fl.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="seg wrap" role="radiogroup" aria-label="Look">
+                  {(Object.keys(LOOKS) as LookName[]).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="radio"
+                      aria-checked={prefs.look === k}
+                      onClick={() => setPrefs({ look: k })}
+                    >
+                      {LOOKS[k].label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="seg" role="group" aria-label="What shows">
               <button
                 type="button"
@@ -559,6 +778,14 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
               </button>
               <button
                 type="button"
+                onClick={savePng}
+                aria-label="Save the view as a PNG"
+                title="Save the view as a PNG (P)"
+              >
+                <Icon d={ICONS.camera} />
+              </button>
+              <button
+                type="button"
                 aria-pressed={prefs.minimap}
                 onClick={() => setPrefs({ minimap: !prefs.minimap })}
                 aria-label="Overview map"
@@ -595,6 +822,13 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
                 Zoom {view.zoom.toFixed(1)} · {Math.abs(yToLat(view.cy)).toFixed(3)}°{yToLat(view.cy) >= 0 ? "N" : "S"}{" "}
                 {Math.abs(xToLon(view.cx)).toFixed(3)}°{xToLon(view.cx) >= 0 ? "E" : "W"}
               </div>
+              {hover && (hover.water !== null || hover.metres !== null) && (
+                <div className="coords hover">
+                  {hover.water
+                    ? "Water"
+                    : [hover.metres !== null ? `${hover.metres} m` : null, hover.biome].filter(Boolean).join(" · ")}
+                </div>
+              )}
             </div>
           )}
 
@@ -625,7 +859,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
                 </ul>
               </div>
               <p className="help-note">
-                Wallpaper mode hides everything but the map and tours Europe slowly; open the page with
+                Wallpaper mode hides everything but the map and tours the world slowly; open the page with
                 <code>?wallpaper</code> to start in it. Live time shows the real sun, season and snow.
               </p>
             </section>
@@ -692,7 +926,11 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
               OpenStreetMap
             </a>{" "}
-            contributors · Pixel art drawn in your browser
+            contributors · Built-up areas:{" "}
+            <a href="https://geoservice.dlr.de/web/maps/eoc:wsf2019" target="_blank" rel="noreferrer">
+              World Settlement Footprint 2019
+            </a>{" "}
+            © DLR (CC BY 4.0) · Pixel art drawn in your browser
           </span>
         ) : (
           <span className="credits-short">
@@ -700,7 +938,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
               OpenStreetMap
             </a>{" "}
-            · OpenMapTiles · NASA · Natural Earth · GeoNames
+            · OpenMapTiles · NASA · Natural Earth · GeoNames · DLR
           </span>
         )}
         <button

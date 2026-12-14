@@ -36,6 +36,7 @@ export default function App() {
       const colour = await colours;
       // Tiles are drawn by background workers where the browser has them (on the page otherwise)
       const pool = typeof Worker !== "undefined" ? new TilePool(DATA_BASE) : null;
+      if (pool) colour.light = true;
       if (live) setState({ status: "ready", data, places, elevation, colour, osm: new OsmStore(), pool });
     })().catch((e: unknown) => live && setState({ status: "error", message: String(e) }));
     return () => {
@@ -56,7 +57,7 @@ export default function App() {
         />
       ) : (
         <div className="splash" role="status">
-          {state.status === "loading" ? "Drawing Europe…" : `Could not load the map data: ${state.message}`}
+          {state.status === "loading" ? "Drawing the world…" : `Could not load the map data: ${state.message}`}
         </div>
       )}
     </main>

@@ -249,7 +249,11 @@ function eachSegment(
     if (!boxHits(layer.ringBox, r, g)) continue;
     const n = layer.ringPoints[r];
     const o = layer.ringOffset[r];
-    for (let k = 1; k < n; k++)
+    for (let k = 1; k < n; k++) {
+      // Outlines cut at 180° run along the edge of the world there: no real line, the world wraps on
+      const wa = layer.ox + c[o + k * 2 - 2] * layer.k;
+      const wb = layer.ox + c[o + k * 2] * layer.k;
+      if ((wa < 1e-7 && wb < 1e-7) || (wa > 1 - 1e-7 && wb > 1 - 1e-7)) continue;
       fn(
         c[o + k * 2 - 2] * scale - ox,
         c[o + k * 2 - 1] * scale - oy,
@@ -257,6 +261,7 @@ function eachSegment(
         c[o + k * 2 + 1] * scale - oy,
         k === 1
       );
+    }
   }
 }
 

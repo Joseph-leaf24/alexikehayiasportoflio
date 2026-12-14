@@ -32,9 +32,12 @@ import {
   WATERWAY,
   from565,
 } from "./osmCodes";
-import { LIGHTS, STYLES, darken, mix, night, rgba, shade, type StyleName } from "./palette";
-import { coniferShare, sandAt, shallowsAt, townColours } from "./regional";
-import { reliefExaggeration, shadeAt, shadeStep } from "./relief";
+import { LIGHTS, STYLES, darken, mix, night, rgba, type StyleName } from "./palette";
+import { coniferShare, sandAt, townColours } from "./regional";
+import { hash } from "./hash";
+import { FOAM, crest, seaColour, seaGlint } from "./sea";
+import { reliefExaggeration, shadeAt } from "./relief";
+import { BIOME, NO_BIOME, biomeColour, lightLevel, lit, paintBiomes, terraceAt, terraceStep } from "./biome";
 import type { MapData } from "./store";
 import { sampleGrid, terrainAt } from "./terrain";
 import type { Place } from "./types";
@@ -48,11 +51,7 @@ const marginFor = (z: number) => (z >= 19 ? 40 : z >= 15 ? 24 : 3);
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16);
 export const bayer = (gx: number, gy: number) => BAYER4[(gy & 3) * 4 + (gx & 3)];
 
-export function hash(x: number, y: number) {
-  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return (h ^ (h >>> 16)) >>> 0;
-}
+export { hash };
 
 /** Field type at a global art pixel, or -1 for meadow and woodland (two fields in five). */
 export function fieldAt(gx: number, gy: number) {
@@ -190,6 +189,9 @@ function treeAt(gx: number, gy: number, cell: number, prob: number, rMin: number
   return best >= 0 ? 1 : shadow ? 2 : 0;
 }
 
+/** A wood's canopy from zoom 11 to 15: crowns of 1.2 – 2.1 pixels on a 3.4-pixel jittered grid. */
+const canopyAt = (gx: number, gy: number, prob: number, seed: number) => treeAt(gx, gy, 3.4, prob, 1.2, 2.1, seed);
+
 /** A crown pixel at (treeU, treeV): lit to the north-west, shaded to the south-east, a dark rim. */
 function crown(dark: number, light: number, h: number) {
   const u = treeU;
@@ -251,10 +253,51 @@ const SNOW = [rgba("#f2f5f8"), rgba("#dfe6ee")];
 /**
  * Where winter snow lies (metres): about 1000 m in the Alps, falling to sea level in Scandinavia
  * and the continental east, higher on the mild Atlantic side; higher still in half-winter months.
+ * Elsewhere it follows the latitude alone (either hemisphere): the plains of Canada and Siberia
+ * lie under snow, Patagonia's mountains carry it.
  */
 export function snowLine(lat: number, lon: number, winter: number) {
-  const atlantic = lon < 10 ? (10 - lon) * 40 : -(lon - 10) * 25;
-  return (1650 - (lat - 40) * 95 + atlantic) / Math.max(0.01, winter);
+  const europe = lon > -32 && lon < 66 && lat > 25;
+  const atlantic = !europe ? 0 : lon < 10 ? (10 - lon) * 40 : -(lon - 10) * 25;
+  // Continental interiors (the Prairies, Siberia) are colder than their latitude
+  const inland = !europe && lat > 40 && ((lon > -120 && lon < -70) || lon > 66) ? 600 : 0;
+  return (1650 - (Math.abs(lat) - 40) * 95 + atlantic - inland) / Math.max(0.01, winter);
+}
+
+/** How wintry a month is (0 – 1) in the northern hemisphere: Dec – Feb full, Nov and Mar half. */
+export const winterOfMonth = (m: number) => (m < 0 ? 0 : m === 11 || m <= 1 ? 1 : m === 10 || m === 2 ? 0.5 : 0);
+
+/** How much the seasons show at a latitude: none in the tropics, fully from 32° north or south. */
+export const seasonFade = (lat: number) => Math.max(0, Math.min(1, (Math.abs(lat) - 18) / 14));
+
+const SEASONS = new Map<number, { winter: number; season: ReturnType<typeof seasonOf>; id: number }>();
+/**
+ * The season at a latitude in a month (0 – 11, as in the north): the southern hemisphere six
+ * months on, everything scaled by seasonFade (looked up in steps of a twentieth).
+ */
+export function seasonAt(month: number, lat: number) {
+  const south = lat < 0;
+  const f = Math.round(seasonFade(lat) * 20);
+  const key = (month * 2 + (south ? 1 : 0)) * 32 + f;
+  let s = SEASONS.get(key);
+  if (!s) {
+    const m = south ? (month + 6) % 12 : month;
+    const base = seasonOf(m);
+    const k = f / 20;
+    s = {
+      id: key + 1,
+      winter: winterOfMonth(m) * k,
+      season: {
+        autumn: base.autumn * k,
+        bare: base.bare * k,
+        spring: base.spring * k,
+        harvest: base.harvest * k,
+        ploughed: base.ploughed * k,
+      },
+    };
+    SEASONS.set(key, s);
+  }
+  return s;
 }
 /** Storage tanks, helipads (pad and H), moored boats (hull, deck), beach parasols. */
 const TANK = rgba("#dcdcd6");
@@ -297,90 +340,27 @@ function trackColour(v: number, h: number) {
   return v === R_BED ? BALLAST[h % 3] : v === R_SLEEPER ? SLEEPER : v === R_RAIL ? STEEL : TRAM_RAIL;
 }
 
-/** Surf on the shore, and the crests of waves out at sea. */
-const FOAM = rgba("#eef7f2");
 /** Tree tints laid over the true colour: dark spruce and pine, brighter oak and beech. */
 const CONIFER = [rgba("#173528"), rgba("#2c5a3e")];
 const BROADLEAF = [rgba("#35561c"), rgba("#77a33a")];
 
-/**
- * Wave crests: a short arc of lighter water in some cells of a staggered grid. 0 for none, 1 for
- * the arc's foot, 2 for its top.
- */
-function crest(gx: number, gy: number) {
-  const cy = Math.floor(gy / 7);
-  const cx = Math.floor((gx + (cy & 1) * 6) / 12);
-  const wh = hash(cx + 501, cy + 907);
-  if ((wh >> 5) % 3 !== 0) return 0;
-  const wx = (gx + (cy & 1) * 6) % 12;
-  const wy = gy % 7;
-  const ox = 2 + (wh & 7);
-  const oy = 2 + ((wh >> 3) & 3);
-  return wy === oy && wx >= ox && wx <= ox + 2 ? 1 : wy === oy - 1 && wx === ox + 1 ? 2 : 0;
+/** Biomes that are farmed (fields are drawn on them); NO_BIOME leaves it to the terrain class. */
+const farmable = (b: number) =>
+  b === NO_BIOME || b === BIOME.Farmland || b === BIOME.Pasture || b === BIOME.Scrub || b === BIOME.Steppe;
+
+let shores = new Uint8Array(0);
+function shoreScratch(n: number) {
+  if (shores.length !== n) shores = new Uint8Array(n);
+  return shores;
 }
 
-/** The average of four packed colours (zeros skipped). */
-function average4(a: number, b: number, c: number, d: number) {
-  let r = 0;
-  let g = 0;
-  let bl = 0;
-  let n = 0;
-  for (const v of [a, b, c, d])
-    if (v) {
-      r += v & 255;
-      g += (v >> 8) & 255;
-      bl += (v >> 16) & 255;
-      n++;
-    }
-  return n ? ((255 << 24) | (Math.round(bl / n) << 16) | (Math.round(g / n) << 8) | Math.round(r / n)) >>> 0 : 0;
+let biomes = new Uint8Array(0);
+function biomeScratch(art: number) {
+  if (biomes.length !== art * art) biomes = new Uint8Array(art * art);
+  return biomes;
 }
 
-const calmCache = new Map<number, number>();
-/**
- * Satellite colour graded to sit back as a base map: a little less saturated, a little lighter,
- * and posterised to steps so broad areas read as flat colour rather than per-pixel noise.
- */
-function calm(c: number) {
-  let out = calmCache.get(c);
-  if (out === undefined) {
-    const r = c & 255;
-    const g = (c >> 8) & 255;
-    const b = (c >> 16) & 255;
-    const l = r * 0.3 + g * 0.55 + b * 0.15;
-    const step = (v: number) => {
-      const s = l + (v - l) * 0.82;
-      const lifted = s + (255 - s) * 0.07;
-      return Math.max(0, Math.min(255, Math.round(lifted / 9) * 9));
-    };
-    out = ((255 << 24) | (step(b) << 16) | (step(g) << 8) | step(r)) >>> 0;
-    if (calmCache.size > 1 << 17) calmCache.clear();
-    calmCache.set(c, out);
-  }
-  return out;
-}
-
-/** Whether a satellite colour is open water (the true colour is only used at sea where it is). */
-function watery(c: number) {
-  const r = c & 255;
-  const g = (c >> 8) & 255;
-  const b = (c >> 16) & 255;
-  return b > r + 12 && b + 6 >= g;
-}
-
-/**
- * How much a satellite colour looks like woodland, 0 – 1: forests show far darker than fields
- * and pasture in Blue Marble (sampled over the Ardennes, Black Forest, Landes and the taiga).
- */
-function woody(c: number) {
-  const r = c & 255;
-  const g = (c >> 8) & 255;
-  const b = (c >> 16) & 255;
-  const sum = r + g + b;
-  if (r > 48 || g < r + 12 || sum >= 140) return 0;
-  return Math.min(1, (140 - sum) / 50);
-}
-
-/** Field tints laid over true-colour land: ripe grain, ploughed earth, young crops. */
+/** Field tints laid over the painted land: ripe grain, ploughed earth, young crops. */
 const FIELD_TINTS = ["#dcc35c", "#8f6a45", "#a6dc72"].map((h) => rgba(h));
 /** Buildings rise this much more than their real height in the 3D view, so streets read. */
 const BUILDING_EXAG = 1.6;
@@ -398,6 +378,82 @@ const T_ROOF = 3;
 const T_WALL = 4;
 const T_DOOR = 5;
 const T_PARK = 6;
+/** A village church (zoom 10 – 12): nave roof lit and shaded, the tower, its gold cross, the shadow. */
+const T_NAVE_LIT = 7;
+const T_NAVE = 8;
+const T_TOWER = 9;
+const T_CROSS = 10;
+const T_CHURCH_SHADOW = 11;
+const NAVE = [rgba("#a3a9b3"), rgba("#68707c")];
+/** Spires in slate or in copper gone green. */
+const SPIRE = [rgba("#545b66"), rgba("#4f8f7a")];
+const CROSS_GOLD = rgba("#f2c94c");
+
+/**
+ * A church at the heart of every village and town (zoom 10 – 12, before the real buildings come
+ * in): a nave running east from a tower at the west end, its spire and a gold cross, and a shadow
+ * to the south-east. Cities have many; they get none here.
+ */
+function drawChurches(places: Place[], g: Grid, town: Uint8Array, z: number) {
+  const S = g.size;
+  const big = z >= 12 ? 1 : 0;
+  const len = 4 + big * 2;
+  const tall = 2 + big;
+  const tw = 2 + big;
+  for (const pl of places) {
+    if (pl.pop >= 100000) continue;
+    const cx = Math.round(pl.x * g.scale - g.ox);
+    const cy = Math.round(pl.y * g.scale - g.oy);
+    const x0 = cx - Math.floor((len + tw) / 2);
+    const y0 = cy - 1;
+    if (x0 < -12 || y0 < -12 || x0 > S + 12 || y0 > S + 12) continue;
+    const set = (x: number, y: number, v: number) => {
+      if (x >= 0 && y >= 0 && x < S && y < S) town[y * S + x] = v;
+    };
+    // Shadow first, so the church covers its own part of it
+    for (let i = 1; i <= tw + len; i++) set(x0 + i, y0 + tall, T_CHURCH_SHADOW);
+    for (let j = 1; j <= tall; j++) set(x0 + tw + len, y0 + j, T_CHURCH_SHADOW);
+    for (let j = 0; j < tall; j++)
+      for (let i = 0; i < len; i++) set(x0 + tw + i, y0 + j, j < tall / 2 ? T_NAVE_LIT : T_NAVE);
+    for (let j = -1; j < tall; j++) for (let i = 0; i < tw; i++) set(x0 + i, y0 + j - big, T_TOWER);
+    set(x0 + Math.floor(tw / 2), y0 - 1 - big, T_CROSS);
+  }
+}
+
+/** Set by houseAt: which of the region's roof colours the house has, and the plot's own hash. */
+let houseRoof = 0;
+let houseHash = 0;
+/**
+ * A little house of a village or suburb before the real footprints arrive (zoom 10 – 12), on a
+ * jittered grid of 4 – 6 pixel plots: 0 garden, 1 lit roof, 2 shaded roof, 3 wall, 4 its shadow,
+ * 5 a tree in the garden. Gabled roofs run either way, lit from the north-west.
+ */
+function houseAt(gx: number, gy: number, z: number) {
+  const cell = z >= 12 ? 6 : z >= 11 ? 5 : 4;
+  const cx = Math.floor(gx / cell);
+  const cy = Math.floor(gy / cell);
+  const hh = hash(cx + 4409, cy + 2203);
+  const lx = gx - cx * cell;
+  const ly = gy - cy * cell;
+  houseRoof = hh % 3;
+  houseHash = (hh >>> 12) & 255;
+  // Some plots are gardens, with a tree in some of those
+  if (((hh >> 2) & 7) < 2) return (hh >> 5) & 1 && lx >= 1 && lx <= 2 && ly >= 1 && ly <= 2 ? 5 : 0;
+  const w = cell - 1 - ((hh >> 8) & 1);
+  const h = cell - 2;
+  const ox = w < cell - 1 ? (hh >> 9) & 1 : 0;
+  const ux = lx - ox;
+  if (ux >= 0 && ux < w && ly < h) {
+    const walled = z >= 11;
+    if (walled && ly === h - 1) return 3;
+    const rows = walled ? h - 1 : h;
+    // Ridge along the plot or across it
+    const lit = (hh >> 10) & 1 ? ly < rows / 2 : ux < w / 2;
+    return lit ? 1 : 2;
+  }
+  if ((ux === w && ly >= 1 && ly <= h) || (ly === h && ux >= 1 && ux <= w)) return 4;
+  return 0;
+}
 /**
  * What stands on each pixel, for the 3D view: the kind in the low four bits, and how tall it is in
  * half art pixels above them (houses, buildings, city blocks, trees and hedges rise; the rest is
@@ -487,7 +543,8 @@ export function osmRoadWidth(cls: number, z: number, ramp = false) {
 }
 
 /** Zoom from which each OpenStreetMap road class is drawn. */
-const ROAD_FROM = [0, 0, 0, 12, 0, 9, 11, 14, 14, 14];
+// Side streets from zoom 13: at 12 a city's streets would cover every pixel and hide its houses
+const ROAD_FROM = [0, 0, 0, 13, 0, 9, 11, 14, 14, 14];
 
 /** Road width in pixels by class and zoom. */
 export function roadWidth(cls: number, z: number) {
@@ -591,6 +648,9 @@ export function renderTile(
   const M = marginFor(z);
   const S = art + M * 2;
   const g: Grid = { size: S, scale: art * 2 ** z, ox: tx * art - M, oy: ty * art - M };
+  // The tile centre picks the chunk of a finer level of detail
+  const cxm = (tx + 0.5) / 2 ** z;
+  const cym = (ty + 0.5) / 2 ** z;
   const s = getScratch(S);
   const { id, lake, ice, urban, line, water, town, depth, road, rail, tall, osmWater, lu, bld, bh, off } = s;
   const { walk, mark, lamp, car, shadowH, pitch, stree, poleShadow, brg, boat, plane, wagon } = s;
@@ -790,8 +850,17 @@ export function renderTile(
   const hasOsmWater = !!osm && z >= 8 && osm.water.attrs.length > 0;
 
   // Land, by country
-  const cl = data.layer("countries", lod);
+  const cl = data.layer("countries", lod, cxm, cym);
   if (cl) for (let f = 0; f < cl.attrs.length; f++) if (featureHits(cl, f, g)) fillFeature(cl, f, g, id, cl.attrs[f]);
+  // At 180° the margin is the other end of the world: its land too, so no false coast runs down
+  // the date line (Chukotka, Fiji, the Aleutians)
+  for (const side of tx === 0 ? [1] : tx === 2 ** z - 1 ? [-1] : []) {
+    const ex = side > 0 ? 1 - 1e-9 : 1e-9;
+    const ce = data.layer("countries", data.readyLod(lod, ex, cym), ex, cym);
+    const ge: Grid = { ...g, ox: g.ox + side * g.scale };
+    if (ce)
+      for (let f = 0; f < ce.attrs.length; f++) if (featureHits(ce, f, ge)) fillFeature(ce, f, ge, id, ce.attrs[f]);
+  }
   // Close one-pixel gaps that simplification leaves between neighbouring countries
   let seaPixels = 0;
   const idCount = new Map<number, number>();
@@ -812,7 +881,7 @@ export function renderTile(
       else seaPixels++;
     }
 
-  const dl = seaPixels ? data.layer("depth", lod) : undefined;
+  const dl = seaPixels ? data.layer("depth", lod, cxm, cym) : undefined;
   if (dl)
     for (let f = 0; f < dl.attrs.length; f++)
       if (featureHits(dl, f, g)) {
@@ -823,31 +892,31 @@ export function renderTile(
           fillFeature(dl, f, g, off, 1);
         } else fillFeature(dl, f, g, depth, a);
       }
-  const ll = data.layer("lakes", lod);
+  const ll = data.layer("lakes", lod, cxm, cym);
   if (ll)
     for (let f = 0; f < ll.attrs.length; f++)
       if (ll.attrs[f] / 10 <= z + 1.5 && featureHits(ll, f, g)) fillFeature(ll, f, g, lake, 1);
-  const gl = data.layer("glaciers", lod);
+  const gl = data.layer("glaciers", lod, cxm, cym);
   if (gl && z >= 3) for (let f = 0; f < gl.attrs.length; f++) if (featureHits(gl, f, g)) fillFeature(gl, f, g, ice, 1);
-  const ul = z >= 8 && z <= TOWN_ZOOM && !osm ? data.layer("urban", lod) : undefined;
+  const ul = z >= 8 && z <= TOWN_ZOOM && !osm ? data.layer("urban", lod, cxm, cym) : undefined;
   if (ul) for (let f = 0; f < ul.attrs.length; f++) if (featureHits(ul, f, g)) fillFeature(ul, f, g, urban, 1);
-  const rl = z >= 6 ? data.layer("regions", lod) : undefined;
+  const rl = z >= 6 ? data.layer("regions", lod, cxm, cym) : undefined;
   if (rl)
     for (let f = 0; f < rl.attrs.length; f++)
       if (rl.attrs[f] / 10 <= z + 1 && featureHits(rl, f, g)) strokeFeature(rl, f, g, line, LINE_REGION);
-  const rv = osm && z >= 9 ? undefined : data.layer("rivers", lod);
+  const rv = osm && z >= 9 ? undefined : data.layer("rivers", lod, cxm, cym);
   if (rv)
     for (let f = 0; f < rv.attrs.length; f++) {
       const minZ = (rv.attrs[f] & 255) / 10;
       const wide = rv.attrs[f] >> 8;
       if (minZ <= z + 1 && featureHits(rv, f, g)) strokeFeature(rv, f, g, line, LINE_RIVER, wide && z >= 7 ? 2 : 1);
     }
-  const rw = z >= 6 && !osm ? data.layer("rails", lod) : undefined;
+  const rw = z >= 6 && !osm ? data.layer("rails", lod, cxm, cym) : undefined;
   if (rw)
     for (let f = 0; f < rw.attrs.length; f++)
       if (rw.attrs[f] / 10 <= z && featureHits(rw, f, g)) strokeFeature(rw, f, g, rail, 1);
   // Roads are stored minor first, so bigger roads are drawn over smaller ones
-  const rd = osm ? undefined : data.layer("roads", lod);
+  const rd = osm ? undefined : data.layer("roads", lod, cxm, cym);
   if (rd)
     for (let f = 0; f < rd.attrs.length; f++) {
       const cls = rd.attrs[f] & 255;
@@ -858,6 +927,14 @@ export function renderTile(
         strokeFeature(rd, f, g, road, cls + 1, roadWidth(cls, z));
     }
   if (z >= TOWN_ZOOM && opts.places && !osm) drawTowns(opts.places, g, town, tall);
+  if (z >= TOWN_ZOOM && z < 13 && opts.places && terrain) drawChurches(opts.places, g, town, z);
+
+  // The real built-up area (zoom 10 – 12, where the tiles have no buildings): housing wherever the
+  // settlement footprint says a pixel is at least a quarter built over and OSM names no other use
+  const built = osm?.built && osm.z === z ? osm.built : null;
+  const builtAt = (p: number) =>
+    built![Math.min(art - 1, Math.max(0, Math.floor(p / S) - M)) * art + Math.min(art - 1, Math.max(0, (p % S) - M))];
+  if (built) for (let p = 0; p < S * S; p++) if (!lu[p] && builtAt(p) >= 64) lu[p] = LAND.Residential;
 
   if (osm) {
     // Land cover and use, then airports (runway and taxiway lines are stroked)
@@ -1058,9 +1135,21 @@ export function renderTile(
       const order: number[] = [];
       each(osm.building, g, (f) => order.push(f));
       order.sort((a, c) => (osm.building.attrs[a] & 0xffff) - (osm.building.attrs[c] & 0xffff));
+      const fb = osm.building.featBox;
       for (const f of order) {
         fillFeature(osm.building, f, g, bld, (f % 65535) + 1);
         fillFeature(osm.building, f, g, bh, osm.building.attrs[f] & 0xffff);
+        // Zoomed out a house is smaller than a pixel and its outline covers no pixel centre: give
+        // it the pixel it stands in, so a village still reads as a cluster of roofs
+        const k = f * 4;
+        if (z < 15 && (fb[k + 2] - fb[k]) * g.scale < 1.5 && (fb[k + 3] - fb[k + 1]) * g.scale < 1.5) {
+          const i = Math.floor(((fb[k] + fb[k + 2]) / 2) * g.scale - g.ox);
+          const j = Math.floor(((fb[k + 1] + fb[k + 3]) / 2) * g.scale - g.oy);
+          if (i >= 0 && j >= 0 && i < S && j < S && !bld[j * S + i]) {
+            bld[j * S + i] = (f % 65535) + 1;
+            bh[j * S + i] = osm.building.attrs[f] & 0xffff;
+          }
+        }
       }
     }
     if (z >= 15 && terrain && osm.building.attrs.length) {
@@ -1202,8 +1291,17 @@ export function renderTile(
   const pz = z > 13 ? z - 13 : 0;
   const buildings = !!osm && z >= 13 && osm.building.attrs.length > 0;
   const relief = opts.relief ?? null;
-  const winter = opts.winter ?? 0;
-  const season = seasonOf(opts.month ?? -1);
+  // The seasons turn the other way south of the equator and fade out across the tropics: set for
+  // each row of pixels (see seasonAt), so a tile spanning the equator turns both ways
+  const month = opts.month ?? -1;
+  let winter = month < 0 ? (opts.winter ?? 0) : 0;
+  let season = seasonOf(-1);
+  /** Which season (see seasonAt), for the tree colours remembered below. */
+  let seasonId = 0;
+  const treeMemo = new Int32Array(1024).fill(-1);
+  let memoSeason = -1;
+  const memoDark: number[] = [];
+  const memoLight: number[] = [];
   const ex = reliefExaggeration(z);
   /** Roofs and walls of the region (one look per tile). */
   const look = townColours(((tx + 0.5) / 2 ** z) * 360 - 180, yToLat((ty + 0.5) / 2 ** z));
@@ -1231,7 +1329,7 @@ export function renderTile(
     const k = Math.min(M, Math.max(1, Math.round(110 / mPerPx)));
     return !!(water[p + k] || water[p - k] || water[p + k * S] || water[p - k * S]);
   };
-  const roofDetail = buildings && terrain && z >= 16 && osm!.building.attrs.length < 65535;
+  const roofDetail = buildings && terrain && z >= 15 && osm!.building.attrs.length < 65535;
   const frames = new Map<number, Frame>();
   const frameOf = (id: number) => {
     let fr = frames.get(id);
@@ -1476,6 +1574,28 @@ export function renderTile(
     return c;
   };
 
+  // The painted land: one biome per pixel from the satellite colour, climate and height
+  const bio = colour && terrain ? biomeScratch(art) : null;
+  if (bio) paintBiomes(colour!.at, colour!.px, z, tx, ty, art, relief, bio);
+  /** Terraces for the hills (0: none, close up). */
+  const tStep = bio && relief ? terraceStep(z) : 0;
+  // Each water pixel's distance to land (Chebyshev, capped at 4): two passes over the buffer
+  // instead of searching around every pixel of open sea
+  const shore = shoreScratch(S * S);
+  for (let q = 0; q < S * S; q++) shore[q] = water[q] ? 4 : 0;
+  for (let y = 1; y < S; y++)
+    for (let x = 1, q = y * S + 1; x < S - 1; x++, q++)
+      if (shore[q]) {
+        const m = Math.min(shore[q - 1], shore[q - S - 1], shore[q - S], shore[q - S + 1]) + 1;
+        if (m < shore[q]) shore[q] = m;
+      }
+  for (let y = S - 2; y >= 0; y--)
+    for (let x = S - 2, q = y * S + S - 2; x > 0; x--, q--)
+      if (shore[q]) {
+        const m = Math.min(shore[q + 1], shore[q + S + 1], shore[q + S], shore[q + S - 1]) + 1;
+        if (m < shore[q]) shore[q] = m;
+      }
+
   for (let j = 0; j < art; j++) {
     const bj = j + M;
     const gy = ty * art + j;
@@ -1483,6 +1603,7 @@ export function renderTile(
     const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
     const row = (t.north - lat) * t.res;
     const outRow = lat > t.north || lat < south;
+    if (month >= 0) ({ winter, season, id: seasonId } = seasonAt(month, lat));
     for (let i = 0; i < art; i++) {
       const bi = i + M;
       const p = bj * S + bi;
@@ -1513,14 +1634,7 @@ export function renderTile(
         f = lake[p] && id[p] ? FEAT.Lake : FEAT.Sea;
         const offMap = off[p] === 1;
         // Distance to the nearest land, up to 3 pixels
-        let near = 4;
-        for (let r = 1; r <= 3 && near > 3; r++)
-          for (let dj = -r; dj <= r && near > 3; dj++)
-            for (let di = -r; di <= r; di++)
-              if (!water[p + dj * S + di]) {
-                near = r;
-                break;
-              }
+        const near = shore[p];
         // Nothing OpenStreetMap has on other continents is drawn
         if (!offMap && boat[p]) {
           // A moored boat
@@ -1556,28 +1670,12 @@ export function renderTile(
           if (near > 2 && z >= 16 && crest(gx, gy)) c = mix(c, FOAM, 0.12);
         } else if (lake[p] && id[p]) c = near === 1 ? st.lakeShore : st.lake;
         else if (terrain) {
-          // Depth bands (dithered where two meet) tinted by the satellite's sea, turquoise shallows
-          // in warm seas, surf on the shore and wave crests out at sea
+          // The painted sea (sea.ts): depth bands with contours, shallows, surf and crests
           const d = depth[p];
-          let base = st.depth[d];
-          const ss = colour && !offMap ? colour.at((gx + 0.5) / scale, y) : 0;
-          if (ss && watery(ss)) base = mix(base, ss, 0.4);
-          const sh = shallowsAt(lat);
-          const h = hash(gx, gy);
-          // The shallows are a few pixels wide close up and one when the whole continent shows
-          if (near === 1) c = z >= 8 && (gx * 3 + gy * 5 + (h & 7)) % 6 === 0 ? FOAM : z >= 6 ? sh[2] : sh[1];
-          else if (near === 2 && z >= 6) c = (h & 7) === 0 ? sh[2] : sh[1];
-          else if (near === 3 && z >= 6) c = mix(sh[0], base, 0.5);
-          else if (d === 0 && !offMap) c = mix(base, sh[0], 0.16);
-          else c = base;
-          if (near > 3 && z >= 8) {
-            const cr = crest(gx, gy);
-            if (cr) c = mix(c, FOAM, cr === 1 ? 0.1 : 0.18);
-            else if ((h & 2047) === 0) {
-              c = st.glint;
-              n = LIGHTS.moon;
-            }
-          }
+          const stepDown =
+            d > 0 && !offMap && (depth[p - 1] < d || depth[p - S] < d || depth[p + 1] < d || depth[p + S] < d);
+          c = seaColour(st, d, stepDown, near, z, gx, gy, lat, offMap);
+          if (seaGlint) n = LIGHTS.moon;
         } else if (near === 1) c = st.shallow;
         else {
           // Depth bands, dithered one pixel where two bands meet
@@ -1606,49 +1704,58 @@ export function renderTile(
         const cell = relief ? cls * 3 + 1 : tcell;
         /** Height of the ground in metres (0 without the elevation data). */
         const hgt = relief ? relief[(j + 1) * (art + 2) + i + 1] : 0;
-        // True colour where there is some (terrain style)
-        // Smoothed when zoomed out (patchwork becomes broad areas), graded calmer, no dither jitter
-        let sat = 0;
-        if (colour) {
-          if (z < 9) {
-            const k = 0.5 / scale;
-            sat = average4(
-              colour.at((gx + 0.5) / scale - k, y - k),
-              colour.at((gx + 0.5) / scale + k, y - k),
-              colour.at((gx + 0.5) / scale - k, y + k),
-              colour.at((gx + 0.5) / scale + k, y + k)
-            );
-          } else sat = colour.at((gx + 0.5) / scale, y);
-          if (sat) sat = calm(sat);
-        }
-        let lb: number;
-        if (sat) {
-          const sh = cell % 3;
-          lb = sh === 0 ? darken(sat, 0.88) : sh === 2 ? mix(sat, 0xffffffff, 0.07) : sat;
-        } else lb = st.land[cell];
-        const landDark = sat ? darken(lb, 0.84) : st.landDark[cell];
-        let treeDark = sat ? darken(lb, 0.58) : st.treeDark;
-        let treeLight = sat ? darken(lb, 0.75) : st.treeLight;
+        // The painted biome colour where the satellite says what grows (terrain style), paler on
+        // higher terraces; `paint` is 0 where the old terrain classes paint the land instead
+        const bv = bio ? bio[j * art + i] : NO_BIOME;
+        const tr = tStep ? terraceAt(relief!, art, i, j, tStep) : 1;
+        const paint = bv !== NO_BIOME ? biomeColour(bv, tr >> 2) : 0;
+        const lb = paint || st.land[cell];
+        const landDark = paint ? darken(lb, 0.84) : st.landDark[cell];
+        let treeDark = paint ? darken(lb, 0.58) : st.treeDark;
+        let treeLight = paint ? darken(lb, 0.75) : st.treeLight;
         const h = hash(gx, gy);
         if (terrain) {
           // Spruce and pine in the north and the mountains, oak and beech below: one or the other
           // per crown, so mixed woods show both
-          const con = (hash(Math.floor(gx / 3) + 71, Math.floor(gy / 3) + 13) & 255) / 256 < coniferShare(lat, hgt);
-          const tint = con ? CONIFER : BROADLEAF;
-          treeDark = mix(treeDark, tint[0], con ? 0.4 : 0.28);
-          treeLight = mix(treeLight, tint[1], con ? 0.3 : 0.32);
-          if (!con && season.autumn) {
-            // Autumn: oak, beech and birch turn orange, red and gold, each crown its own
-            const leaf = AUTUMN[hash(Math.floor(gx / 3) + 17, Math.floor(gy / 3) + 29) % AUTUMN.length];
-            treeDark = mix(treeDark, darken(leaf, 0.7), season.autumn * 0.55);
-            treeLight = mix(treeLight, leaf, season.autumn * 0.6);
-          } else if (!con && season.bare) {
-            // Winter: bare branches, grey-brown
-            treeDark = mix(treeDark, BARE[0], season.bare * 0.6);
-            treeLight = mix(treeLight, BARE[1], season.bare * 0.6);
-          } else if (!con && season.spring) {
-            // Spring: fresh, light leaves
-            treeLight = mix(treeLight, SPRING_LEAF, season.spring * 0.4);
+          const con =
+            bv === BIOME.Conifer ||
+            (bv !== BIOME.Broadleaf &&
+              bv !== BIOME.Jungle &&
+              bv !== BIOME.Savanna &&
+              (hash(Math.floor(gx / 3) + 71, Math.floor(gy / 3) + 13) & 255) / 256 < coniferShare(lat, hgt));
+          const leafI =
+            !con && season.autumn ? hash(Math.floor(gx / 3) + 17, Math.floor(gy / 3) + 29) % AUTUMN.length : 0;
+          // The same few colours over and over (one per biome colour, kind of tree and leaf): once
+          // each, forgotten when the season changes from one row to the next
+          if (seasonId !== memoSeason) {
+            memoSeason = seasonId;
+            treeMemo.fill(-1);
+          }
+          const key = (((paint ? bv * 7 + Math.min(6, tr >> 2) + 1 : 0) * 2 + (con ? 1 : 0)) << 2) + leafI;
+          const known = treeMemo[key];
+          if (known >= 0) {
+            treeDark = memoDark[known];
+            treeLight = memoLight[known];
+          } else {
+            const tint = con ? CONIFER : BROADLEAF;
+            treeDark = mix(treeDark, tint[0], con ? 0.4 : 0.28);
+            treeLight = mix(treeLight, tint[1], con ? 0.3 : 0.32);
+            if (!con && season.autumn) {
+              // Autumn: oak, beech and birch turn orange, red and gold, each crown its own
+              const leaf = AUTUMN[leafI];
+              treeDark = mix(treeDark, darken(leaf, 0.7), season.autumn * 0.55);
+              treeLight = mix(treeLight, leaf, season.autumn * 0.6);
+            } else if (!con && season.bare) {
+              // Winter: bare branches, grey-brown
+              treeDark = mix(treeDark, BARE[0], season.bare * 0.6);
+              treeLight = mix(treeLight, BARE[1], season.bare * 0.6);
+            } else if (!con && season.spring) {
+              // Spring: fresh, light leaves
+              treeLight = mix(treeLight, SPRING_LEAF, season.spring * 0.4);
+            }
+            treeMemo[key] = memoDark.length;
+            memoDark.push(treeDark);
+            memoLight.push(treeLight);
           }
         }
         const tv = town[p];
@@ -1798,6 +1905,22 @@ export function renderTile(
         } else if (line[p] === LINE_RIVER) {
           c = terrain && z >= 14 ? INLAND_WATER[0] : st.river;
           f = FEAT.River;
+        } else if (tv >= T_NAVE_LIT) {
+          // A village church
+          const ch = hash(Math.floor(gx / 16), Math.floor(gy / 16));
+          c =
+            tv === T_NAVE_LIT
+              ? NAVE[0]
+              : tv === T_NAVE
+                ? NAVE[1]
+                : tv === T_TOWER
+                  ? SPIRE[ch & 1]
+                  : tv === T_CROSS
+                    ? CROSS_GOLD
+                    : darken(lb, 0.7);
+          if (tv !== T_CHURCH_SHADOW) f = feat(FEAT.Roof, tv === T_TOWER || tv === T_CROSS ? HOUSE_H * 3 : HOUSE_H + 2);
+          // Floodlit at night
+          n = tv === T_CROSS ? LIGHTS.bright : tv === T_TOWER ? mix(night(c), LAMPLIGHT, 0.55) : night(c);
         } else if (bld[p]) {
           // A real building: roof by its height and use, the south and east edges in shadow
           const id8 = bld[p];
@@ -1815,9 +1938,9 @@ export function renderTile(
           c = flat
             ? st.roofFlat[hb & 1]
             : terrain
-              ? z >= 16
+              ? z >= 14
                 ? look.roofs[hb % 3]
-                : mix(look.roofs[0], look.roofs[hb % 3], 0.25)
+                : mix(look.roofs[0], look.roofs[hb % 3], 0.6)
               : hb % 3 === 0
                 ? st.roofLight
                 : st.roof;
@@ -1838,8 +1961,17 @@ export function renderTile(
             c = gx % pane === 0 || gy % (pane * 2) === 0 ? GLASS_FRAME : glare ? GLASS_GLARE : GLASS_PANE;
             if (bld[p + 1] !== id8 || bld[p + S] !== id8) c = darken(c, 0.8);
           } else if (roofDetail) c = roofAt(id8, hb, flat, c, bi, bj, p, gx, gy, h);
-          else if (bld[p + 1] !== id8 || bld[p + S] !== id8) c = darken(c, 0.8);
-          else if (bld[p - 1] !== id8 || bld[p - S] !== id8) c = mix(c, 0xffffffff, 0.12);
+          else {
+            // Further out a roof is a few pixels: lit on its north-west side and shaded on the
+            // south-east, so even a house two pixels wide reads as a little gable (one pixel
+            // wide keeps its plain colour rather than turning grey)
+            const e = bld[p + 1] !== id8;
+            const w = bld[p - 1] !== id8;
+            const s2 = bld[p + S] !== id8;
+            const nn = bld[p - S] !== id8;
+            if ((e && !w) || (s2 && !nn)) c = darken(c, flat ? 0.86 : 0.8);
+            else if ((w && !e) || (nn && !s2)) c = mix(c, 0xffffffff, flat ? 0.1 : 0.16);
+          }
           f = feat(FEAT.Roof, Math.max(1, Math.round((2 * hm * BUILDING_EXAG) / mPerPx)));
           // At night: further out a scatter of lit windows; close up the light shows where the
           // windows are, at the walls (the building's edge) and in skylights, not across the roof
@@ -1862,7 +1994,7 @@ export function renderTile(
           if (trees && (use === LAND.Wood || use === LAND.Park)) {
             // Close up, every tree its own crown: a closed canopy in woods, scattered over a lawn in parks
             const dense = use === LAND.Wood;
-            const ground = dense ? darken(lb, 0.6) : lawn(sat ? mix(lb, lc, 0.45) : lc, gx, gy);
+            const ground = dense ? darken(lb, 0.6) : lawn(paint ? mix(lb, lc, 0.45) : lc, gx, gy);
             const t = dense
               ? treeAt(gx, gy, 6.5 / mRef, 0.93, 2.1 / mRef, 3.4 / mRef, 11)
               : treeAt(gx, gy, 16 / mRef, 0.55, 3 / mRef, 5.5 / mRef, 23);
@@ -1872,25 +2004,17 @@ export function renderTile(
             } else c = t === 2 ? darken(ground, 0.72) : ground;
           } else if ((use === LAND.Wood || use === LAND.Park) && z < 12) {
             // Further out, woods and parks are flat colour: the satellite already shows their shape
-            c = use === LAND.Wood ? mix(treeDark, lb, 0.55) : sat ? mix(lb, lc, 0.4) : lc;
+            c = use === LAND.Wood ? mix(treeDark, lb, 0.55) : paint ? mix(lb, lc, 0.4) : lc;
           } else if (use === LAND.Wood || use === LAND.Park) {
-            // Woods: a canopy of crowns; parks: lawns with trees here and there
-            const cx = Math.floor(gx / 3);
-            const cy = Math.floor(gy / 3);
-            const th = hash(cx + 4001, cy + 77);
+            // Woods: a canopy of round crowns of every size, each with its shadow; parks: lawns
+            // with trees here and there
             const dense = use === LAND.Wood;
-            const ground = dense ? darken(sat ? lb : lc, 0.8) : sat ? mix(lb, lc, 0.45) : lc;
-            const dx = (gx % 3) - (th & 1);
-            const dy = (gy % 3) - ((th >> 1) & 1);
-            const crown = (dense ? (th & 7) !== 0 : (th & 7) < 2) && dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1;
-            if (crown) {
-              // Gentle contrast: a canopy, not a pattern
-              c = mix(dx === 0 && dy === 0 ? treeLight : treeDark, ground, 0.3);
-              if (!sat && dense) c = dx === 0 && dy === 0 ? st.treeLight : st.treeDark;
-              f = feat(FEAT.Tree, 3 + ((th >> 3) & 3));
-            } else if (dense && terrain && ((dx === 2 && dy >= 0 && dy <= 1) || (dy === 2 && dx >= 0 && dx <= 2)))
-              c = darken(ground, 0.8); // the crown's shadow, to the south-east
-            else c = ground;
+            const ground = dense ? darken(paint ? lb : lc, 0.8) : paint ? mix(lb, lc, 0.45) : lc;
+            const t = canopyAt(gx, gy, dense ? 0.92 : 0.22, 5);
+            if (t === 1) {
+              c = crown(treeDark, treeLight, h);
+              f = feat(FEAT.Tree, 3 + (h & 3));
+            } else c = t === 2 && terrain ? darken(ground, 0.78) : ground;
           } else if (use === LAND.Farmland) {
             // Brick-laid fields with hedges and furrows, a real field's size at every zoom
             const qx = gx >> pz;
@@ -1901,7 +2025,7 @@ export function renderTile(
             const type = fh % 3;
             const lx = sx % 16;
             const ly = qy % 12;
-            let fill = sat ? mix(lb, FIELD_TINTS[type], z < 12 ? 0.1 : 0.16) : st.fields.fill[type][cell];
+            let fill = paint ? mix(lb, FIELD_TINTS[type], z < 12 ? 0.1 : 0.16) : st.fields.fill[type][cell];
             // The farming year: gold grain at harvest, bare brown earth through the winter
             if (season.harvest && type === 0) fill = mix(fill, FIELD_TINTS[0], season.harvest * 0.3);
             if (season.ploughed && type !== 1) fill = mix(fill, FIELD_TINTS[1], season.ploughed * 0.35);
@@ -1928,10 +2052,34 @@ export function renderTile(
               f = feat(FEAT.Hedge, 1);
             } else if (z >= 14 && type !== 2 && ((fh >> 4) & 1 ? lx : ly) % 2 === 0) c = darken(fill, 0.96);
             else c = fill;
+          } else if (use === LAND.Residential && !buildings && terrain && z >= TOWN_ZOOM) {
+            // Villages and suburbs before the real footprints arrive: little gabled houses in the
+            // region's roof colours, a wall with its windows, gardens and trees, fronting the streets
+            const garden = paint ? mix(lb, GARDEN, 0.4) : mix(lc, GARDEN, 0.3);
+            let v = houseAt(gx, gy, z);
+            // As densely as the footprint says the ground is built over (OSM's housing areas take in
+            // gardens and fields too)
+            if (built && v !== 0 && v !== 5 && houseHash > Math.max(70, builtAt(p))) v = 0;
+            const rt = look.roofs[houseRoof];
+            if (v === 1 || v === 2) {
+              c = v === 1 ? mix(rt, 0xffffffff, 0.16) : darken(rt, 0.78);
+              f = feat(FEAT.Roof, HOUSE_H);
+              n = night(c);
+            } else if (v === 3) {
+              c = look.walls;
+              f = feat(FEAT.Facade, HOUSE_H);
+              n = (h & 1) === 0 ? LIGHTS.window : night(c);
+            } else if (v === 5) {
+              c = (h & 3) === 0 ? treeLight : treeDark;
+              f = feat(FEAT.Tree, 3);
+            } else {
+              c = v === 4 ? darken(garden, 0.72) : lawn(garden, gx, gy);
+              n = (h & 63) === 0 ? LIGHTS.lamp : night(c);
+            }
           } else if (use === LAND.Residential && !buildings) {
-            // Housing before the real footprints arrive: a calm built-up tint, with blocks of roofs
-            // just hinted at closer in (no house-by-house speckle)
-            const ground = sat ? mix(lb, lc, 0.6) : lc;
+            // Housing before the real footprints arrive (map style, or zoomed out): a calm
+            // built-up tint, with blocks of roofs just hinted at closer in
+            const ground = paint ? mix(lb, lc, 0.6) : lc;
             const roofTint = mix(ground, terrain ? look.roofs[0] : st.roof, 0.3);
             const block =
               z >= 11 && (gx & 3) !== 3 && (gy & 3) !== 3 && (hash((gx >> 2) + 911, (gy >> 2) + 353) & 255) < 150;
@@ -1967,7 +2115,7 @@ export function renderTile(
               c = darken(ground, 0.85); // a planted grave
             else c = t === 2 ? darken(ground, 0.75) : ground;
           } else if (use === LAND.Cemetery) {
-            c = gx % 3 === 0 && gy % 2 === 0 ? st.roofFlat[1] : sat ? mix(lb, lc, 0.5) : lc;
+            c = gx % 3 === 0 && gy % 2 === 0 ? st.roofFlat[1] : paint ? mix(lb, lc, 0.5) : lc;
           } else if (use === LAND.Sport) {
             const edge = lu[p - 1] !== use || lu[p + 1] !== use || lu[p - S] !== use || lu[p + S] !== use;
             // Close up: mown stripes and the pitch's own lines; further out just its edge
@@ -1985,7 +2133,7 @@ export function renderTile(
                         ? darken(lc, 0.93)
                         : lc;
           } else if (use === LAND.Wetland) {
-            c = (h & 7) === 0 ? st.river : sat ? mix(lb, lc, 0.5) : lc;
+            c = (h & 7) === 0 ? st.river : paint ? mix(lb, lc, 0.5) : lc;
           } else if (use === LAND.Military) {
             c = (gx + gy) % 6 === 0 ? darken(lc, 0.85) : lc;
           } else if (use === LAND.Quarry || use === LAND.Rock) {
@@ -2090,7 +2238,7 @@ export function renderTile(
           } else if (use === LAND.Golf) {
             // A golf course: mown fairways winding through darker rough, round greens, sand bunkers
             const fair = Math.sin(gx * 0.045 + Math.sin(gy * 0.03) * 2) + Math.sin(gy * 0.052 + gx * 0.012);
-            const rough = sat ? mix(lb, lc, 0.4) : darken(lc, 0.85);
+            const rough = paint ? mix(lb, lc, 0.4) : darken(lc, 0.85);
             const cell = Math.max(6, 60 / mRef);
             const cx = Math.floor(gx / cell);
             const cy = Math.floor(gy / cell);
@@ -2172,14 +2320,14 @@ export function renderTile(
             }
           } else if (trees && (use === LAND.Grass || use === LAND.Residential || use === LAND.Cemetery)) {
             // Lawns and gardens, with trees
-            const ground = lawn(mix(use === LAND.Grass ? GRASS : GARDEN, sat ? lb : lc, 0.35), gx, gy);
+            const ground = lawn(mix(use === LAND.Grass ? GRASS : GARDEN, paint ? lb : lc, 0.35), gx, gy);
             const t =
               use === LAND.Grass
                 ? treeAt(gx, gy, 28 / mRef, 0.25, 2.5 / mRef, 4.5 / mRef, 57)
                 : treeAt(gx, gy, 12 / mRef, 0.4, 1.8 / mRef, 3.4 / mRef, 61);
             c = t === 1 ? crown(treeDark, treeLight, h) : t === 2 ? darken(ground, 0.72) : ground;
             if (t === 1) f = feat(FEAT.Tree, 4);
-          } else if (use === LAND.Grass) c = sat ? mix(lb, lc, 0.35) : lc;
+          } else if (use === LAND.Grass) c = paint ? mix(lb, lc, 0.35) : lc;
           else if (use === LAND.Civic && trees) {
             // School and hospital grounds: asphalt yards with a painted court here and there, lawns
             const cell = Math.max(8, 30 / mRef);
@@ -2212,7 +2360,42 @@ export function renderTile(
             const ch = hash(Math.floor(gx / boxW) + row * 31, row);
             c = aisle || (ch & 7) === 0 ? mix(lc, lb, 0.3) : CONTAINERS[ch % CONTAINERS.length];
             if (!aisle && (gy % rowH === 0 || gx % Math.round(boxW) === 0)) c = darken(c, 0.78);
-          } else c = sat ? mix(lb, lc, 0.7) : lc;
+          } else if (use === LAND.Residential && terrain && z >= 13) {
+            // Gardens between the houses: green, with a tree here and there (not against a wall)
+            const garden = lawn(mix(GARDEN, paint ? lb : lc, 0.4), gx, gy);
+            const walled = bld[p - 1] || bld[p + 1] || bld[p - S] || bld[p + S];
+            // OSM's zoom-13 tiles keep only about one building in six: the rest come back as
+            // roofs of a pixel or two, one to a jittered 3-pixel plot, each with its shadow
+            let roof = -1;
+            if (z < 14 && !walled && !osm?.full) {
+              const hx = Math.floor(gx / 3);
+              const hy = Math.floor(gy / 3);
+              const hp = hash(hx + 613, hy + 827);
+              if ((hp & 7) < 5) {
+                const ox = hx * 3 + ((hp >> 3) & 1);
+                const oy = hy * 3 + ((hp >> 4) & 1);
+                const wide = (hp >> 5) & 1;
+                if (gy === oy && (gx === ox || (wide && gx === ox + 1))) roof = (hp >> 6) % 3;
+                else if (gy === oy + 1 && gx >= ox && gx <= ox + wide) roof = 3;
+              }
+            }
+            if (roof >= 0 && roof < 3) {
+              c = look.roofs[roof];
+              f = feat(FEAT.Roof, HOUSE_H);
+              n = (h & 3) === 0 ? LIGHTS.window : night(c);
+            } else {
+              const t = walled || roof === 3 ? 0 : canopyAt(gx, gy, 0.2, 23);
+              c =
+                roof === 3
+                  ? darken(garden, 0.72)
+                  : t === 1
+                    ? crown(treeDark, treeLight, h)
+                    : t === 2
+                      ? darken(garden, 0.75)
+                      : garden;
+              if (t === 1) f = feat(FEAT.Tree, 3);
+            }
+          } else c = paint ? mix(lb, lc, 0.7) : lc;
         } else if (tv === T_PARK) {
           c = lb;
           if ((hash(gx >> 1, gy >> 1) & 3) === 0) {
@@ -2257,7 +2440,7 @@ export function renderTile(
           f = FEAT.Ice;
         } else if (urban[p]) {
           const street = gx % 5 === 0 || gy % 4 === 0;
-          const ground = sat ? mix(st.urban, sat, 0.3) : st.urban;
+          const ground = paint ? mix(st.urban, paint, 0.3) : st.urban;
           c = street
             ? darken(ground, 0.8)
             : z >= 10 && (h & 3) === 0
@@ -2271,7 +2454,7 @@ export function renderTile(
         } else if (line[p] === LINE_REGION) {
           c = lb;
           if (((gx + gy) & 1) === 0) c = darken(c, st.regionDarken);
-        } else if (farms && !osm && cls <= 3 && fieldAt(gx >> pz, gy >> pz) >= 0) {
+        } else if (farms && !osm && cls <= 3 && farmable(bv) && fieldAt(gx >> pz, gy >> pz) >= 0) {
           // Farmland: brick-laid 16×12 fields with hedges and furrows
           const qx = gx >> pz;
           const qy = gy >> pz;
@@ -2282,23 +2465,21 @@ export function renderTile(
           const lx = sx % 16;
           const ly = qy % 12;
           const set = st.fields;
-          const fill = sat ? mix(lb, FIELD_TINTS[type], 0.24) : set.fill[type][cell];
+          const fill = paint ? mix(lb, FIELD_TINTS[type], 0.24) : set.fill[type][cell];
           if (lx === 0 || ly === 0) {
             c = landDark;
             f = feat(FEAT.Hedge, 1);
           } else if (type !== 2 && ((fh >> 4) & 1 ? lx : ly) % 2 === 0)
-            c = sat ? darken(fill, 0.93) : set.furrow[type][cell];
+            c = paint ? darken(fill, 0.93) : set.furrow[type][cell];
           else c = fill;
-        } else if (terrain && sat && z >= 11 && woody(sat) > 0) {
-          // Woodland the satellite sees: a canopy of small crowns, denser the darker the forest
-          const th = hash((gx >> 1) + 313, (gy >> 1) + 71);
-          const lx = gx & 1;
-          const ly = gy & 1;
-          if ((th & 255) / 256 < 0.3 + woody(sat) * 0.6) {
-            c = mix(lx === 0 && ly === 0 ? treeLight : treeDark, lb, 0.35);
+        } else if (z >= 11 && (bv === BIOME.Broadleaf || bv === BIOME.Conifer || bv === BIOME.Jungle)) {
+          // Woodland: a canopy of round crowns, denser in the conifer forests, closed in the rainforest
+          const t = canopyAt(gx, gy, bv === BIOME.Conifer ? 0.96 : bv === BIOME.Jungle ? 0.99 : 0.86, 9);
+          if (t === 1) {
+            c = crown(treeDark, treeLight, h);
             f = feat(FEAT.Tree, 3);
-          } else c = darken(lb, 0.9);
-        } else if (trees && cls <= 4) {
+          } else c = darken(lb, t === 2 ? 0.74 : 0.88);
+        } else if (trees && cls <= 4 && bv !== BIOME.Desert && bv !== BIOME.Rock && bv !== BIOME.Snow) {
           // Open country close up: grass and scattered trees
           const ground = lawn(lb, gx, gy);
           const t = treeAt(gx, gy, 22 / mRef, 0.25, 2.2 / mRef, 4.2 / mRef, 71);
@@ -2355,11 +2536,8 @@ export function renderTile(
         // Hill shading on natural ground (roads, rails, rivers and roofs stay crisp)
         const kind = f & 15;
         if (relief && (kind === FEAT.Ground || kind === FEAT.Tree || kind === FEAT.Hedge || kind === FEAT.Ice))
-          // No dither (it reads as noise); lowlands quiet, mountains strong (as Imhof did)
-          c = shade(
-            c,
-            shadeStep(shadeAt(relief, art, i, j, mPerPx, ex), 0.5, 0.4 + 0.5 * Math.min(1, Math.max(0, hgt) / 1500))
-          );
+          // Three flat steps of light plus the terrace edges: lowlands quiet, mountains strong
+          c = lit(c, lightLevel(shadeAt(relief, art, i, j, mPerPx, ex), (tr & 3) - 1, hgt));
         // Street lamps light the ground around them
         const lv = lamp[p];
         if (lv === LAMP_HEAD) {

@@ -28,14 +28,32 @@ export interface Bounds {
 
 export const worldPx = (zoom: number, tilePx: number) => tilePx * 2 ** zoom;
 
+/** The world repeats east and west: x brought back into [0, 1). */
+export const wrapX = (x: number) => x - Math.floor(x);
+/** The shortest way east (+) or west (−) between two x, round the back of the world if nearer. */
+export const wrapDx = (dx: number) => dx - Math.round(dx);
+/** A span of x (possibly past the edges of the world) as one or two spans inside [0, 1]. */
+export function wrapSpans(x0: number, x1: number): [number, number][] {
+  if (x1 - x0 >= 1) return [[0, 1]];
+  const a = wrapX(x0);
+  const b = a + (x1 - x0);
+  return b <= 1
+    ? [[a, b]]
+    : [
+        [a, 1],
+        [0, b - 1],
+      ];
+}
+
 export function screenToWorld(v: View, tilePx: number, sx: number, sy: number) {
   const w = worldPx(v.zoom, tilePx);
   return { x: v.cx + (sx - v.width / 2) / w, y: v.cy + (sy - v.height / 2) / w };
 }
 
+/** Screen point of a world point: of its copies east and west, the one nearest the centre. */
 export function worldToScreen(v: View, tilePx: number, x: number, y: number) {
   const w = worldPx(v.zoom, tilePx);
-  return { x: (x - v.cx) * w + v.width / 2, y: (y - v.cy) * w + v.height / 2 };
+  return { x: wrapDx(x - v.cx) * w + v.width / 2, y: (y - v.cy) * w + v.height / 2 };
 }
 
 /** The zoom at which `b` just fits the viewport. */
@@ -50,26 +68,26 @@ export function zoomAround(v: View, tilePx: number, zoom: number, sx: number, sy
   return { ...v, zoom, cx: p.x - (sx - v.width / 2) / w, cy: p.y - (sy - v.height / 2) / w };
 }
 
-/** Keep the centre inside the bounds and the zoom inside [minZoom, maxZoom]. */
+/** Keep the centre inside the bounds north and south (east and west it wraps) and the zoom inside [minZoom, maxZoom]. */
 export function clampView(v: View, b: Bounds, minZoom: number, maxZoom: number): View {
   const zoom = Math.min(maxZoom, Math.max(minZoom, v.zoom));
   return {
     ...v,
     zoom,
-    cx: Math.min(b.x1, Math.max(b.x0, v.cx)),
+    cx: wrapX(v.cx),
     cy: Math.min(b.y1, Math.max(b.y0, v.cy)),
   };
 }
 
-/** Tiles (at integer zoom tz) that cover the view. */
+/** Tiles (at integer zoom tz) that cover the view; x runs on past the edges (take it modulo 2^tz). */
 export function visibleTiles(v: View, tilePx: number, tz: number) {
   const n = 2 ** tz;
   const tl = screenToWorld(v, tilePx, 0, 0);
   const br = screenToWorld(v, tilePx, v.width, v.height);
   const clampT = (t: number) => Math.min(n - 1, Math.max(0, t));
   return {
-    x0: clampT(Math.floor(tl.x * n)),
-    x1: clampT(Math.floor(br.x * n)),
+    x0: Math.floor(tl.x * n),
+    x1: Math.floor(br.x * n),
     y0: clampT(Math.floor(tl.y * n)),
     y1: clampT(Math.floor(br.y * n)),
   };

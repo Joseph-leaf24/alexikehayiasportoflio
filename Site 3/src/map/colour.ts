@@ -1,7 +1,7 @@
 /**
- * The true colour of the land, from the 8K Blue Marble raster in public/data/colour (built by
- * scripts/build-colour.mjs). A 1024-pixel overview loads first and serves the continent; from
- * zoom 6 the 8192-pixel chunks under the view load as you go. Colours are kept as RGB565, which
+ * The true colour of the land, from the Blue Marble raster in public/data/colour (built by
+ * scripts/build-colour.mjs). A 4096-pixel overview loads first and serves the whole world; from
+ * zoom 6 the full raster's chunks under the view load as you go (there are none over open ocean). Colours are kept as RGB565, which
  * is also the first step of turning them into pixel art, and brightened (the raw imagery is dark).
  */
 
@@ -16,6 +16,8 @@ export interface ColourInfo {
   cols: number;
   rows: number;
   overview: [number, number];
+  /** Indices of the chunks that exist (every one, if absent). */
+  have?: number[];
 }
 
 /** Map zoom from which the 8K chunks are used instead of the overview. */
@@ -73,19 +75,31 @@ async function decode(blob: Blob): Promise<Raster> {
   return { w, h, px: toRgb565(ctx.getImageData(0, 0, w, h).data, w * h) };
 }
 
+/** A chunk that has arrived but is not decoded (see `light`). */
+const ARRIVED: Raster = { w: 0, h: 0, px: new Uint16Array(0) };
+
 export class ColourStore {
   /** Bumped whenever a chunk arrives. */
   version = 0;
   onChange: () => void = () => {};
   overview: Raster | null = null;
   private chunks = new Map<number, Raster | "loading" | "failed">();
+  /** Chunks that exist; the rest (open ocean) stand on the overview. */
+  private have: Set<number> | null = null;
   private used = new Map<number, number>();
   private tick = 0;
+  /**
+   * Only track which chunks have arrived, without decoding them: the page's copy when workers draw
+   * the tiles (each decodes its own), so a megapixel decode never lands on a zooming frame.
+   */
+  light = false;
 
   constructor(
     readonly info: ColourInfo | null,
     private fetcher: (p: string) => Promise<Response>
-  ) {}
+  ) {
+    if (info?.have) this.have = new Set(info.have);
+  }
 
   static async load(base: string, fetcher: (p: string) => Promise<Response> = (p) => fetch(base + p)) {
     try {
@@ -128,6 +142,7 @@ export class ColourStore {
     for (let cy = Math.max(0, Math.floor(r0 / i.chunk)); cy <= Math.min(i.rows - 1, Math.floor(r1 / i.chunk)); cy++)
       for (let cx = Math.max(0, Math.floor(c0 / i.chunk)); cx <= Math.min(i.cols - 1, Math.floor(c1 / i.chunk)); cx++) {
         const k = cy * i.cols + cx;
+        if (this.have && !this.have.has(k)) continue;
         const v = this.chunks.get(k);
         if (v && v !== "loading" && v !== "failed") {
           this.used.set(k, this.tick);
@@ -144,7 +159,7 @@ export class ColourStore {
     this.chunks.set(k, "loading");
     this.fetcher(`colour/${cx}-${cy}.webp`)
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then(decode)
+      .then((blob) => (this.light ? ARRIVED : decode(blob)))
       .then((raster) => {
         this.chunks.set(k, raster);
         this.used.set(k, this.tick);
@@ -166,6 +181,13 @@ export class ColourStore {
         this.chunks.delete(k);
         this.used.delete(k);
       });
+  }
+
+  /** Size of the raster's pixels in Mercator units: the 8K chunks' (`detail`) or the overview's. */
+  pixelSize(detail: boolean) {
+    const i = this.info;
+    if (!i) return 0;
+    return (i.x1 - i.x0) / (detail ? i.w : (this.overview?.w ?? i.overview[0]));
   }
 
   /**
@@ -190,7 +212,7 @@ export class ColourStore {
         const k = this.chunkAt(col, row);
         if (k !== lastK) {
           const c = this.chunks.get(k);
-          last = c && typeof c === "object" ? c : null;
+          last = c && typeof c === "object" && c.w ? c : null;
           lastK = k;
         }
         if (last) return lut[last.px[(row % i.chunk) * last.w + (col % i.chunk)]];

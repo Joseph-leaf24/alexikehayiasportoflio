@@ -16,7 +16,8 @@ export function unpack(c: number): [number, number, number] {
   return [c & 255, (c >> 8) & 255, (c >> 16) & 255];
 }
 
-const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+// Clamp and round to a byte (the same as Math.round for the values that survive the clamp)
+const byte = (v: number) => (v <= 0 ? 0 : v >= 255 ? 255 : (v + 0.5) | 0);
 
 export function pack([r, g, b]: [number, number, number]) {
   return ((255 << 24) | (byte(b) << 16) | (byte(g) << 8) | byte(r)) >>> 0;
@@ -35,16 +36,25 @@ export function mute(c: number, amount = 0.7) {
   return pack([mix(r, l * 0.98), mix(g, l * 0.98), mix(b, l * 1.04)]);
 }
 
+// darken and mix run several times for most pixels of a tile: plain arithmetic, no arrays
 export function darken(c: number, f: number) {
-  const [r, g, b] = unpack(c);
-  return pack([r * f, g * f, b * f]);
+  return (
+    ((255 << 24) | (byte(((c >> 16) & 255) * f) << 16) | (byte(((c >> 8) & 255) * f) << 8) | byte((c & 255) * f)) >>> 0
+  );
 }
 
 /** Blend colour `c` towards `to` by `t`. */
 export function mix(c: number, to: number, t: number) {
-  const a = unpack(c);
-  const b = unpack(to);
-  return pack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+  const r = c & 255;
+  const g = (c >> 8) & 255;
+  const b = (c >> 16) & 255;
+  return (
+    ((255 << 24) |
+      (byte(b + (((to >> 16) & 255) - b) * t) << 16) |
+      (byte(g + (((to >> 8) & 255) - g) * t) << 8) |
+      byte(r + ((to & 255) - r) * t)) >>>
+    0
+  );
 }
 
 const SUNLIT = 0xffdcf4ff;
@@ -59,19 +69,30 @@ export function shade(c: number, f: number) {
 }
 const SHADOW_TINT = 0xff6e5848;
 
-const nightCache = new Map<number, number>();
-/** The same colour after dark: most light gone, what is left shifted to blue. */
-export function night(c: number) {
-  let n = nightCache.get(c);
-  if (n === undefined) {
-    const [r, g, b] = unpack(c);
-    n = pack([r * 0.13 + 7, g * 0.16 + 10, b * 0.24 + 24]);
-    // True colour makes many shades: keep the cache from growing without end
-    if (nightCache.size > 1 << 18) nightCache.clear();
-    nightCache.set(c, n);
-  }
-  return n;
+/**
+ * A colour function remembered in a fixed table (direct-mapped by a hash of the colour): far
+ * cheaper per pixel than a Map, and it never grows.
+ */
+export function memo(fn: (c: number) => number, bits = 15) {
+  const keys = new Uint32Array(1 << bits);
+  const vals = new Uint32Array(1 << bits);
+  const shift = 32 - bits;
+  return (c: number) => {
+    const k = Math.imul(c, 0x9e3779b1) >>> shift;
+    // Colours are opaque, so a key of 0 is never a real colour
+    if (keys[k] === c >>> 0) return vals[k];
+    const v = fn(c);
+    keys[k] = c >>> 0;
+    vals[k] = v;
+    return v;
+  };
 }
+
+/** The same colour after dark: most light gone, what is left shifted to blue. */
+export const night = memo((c: number) => {
+  const [r, g, b] = unpack(c);
+  return pack([r * 0.13 + 7, g * 0.16 + 10, b * 0.24 + 24]);
+}, 16);
 
 export type StyleName = "map" | "terrain";
 

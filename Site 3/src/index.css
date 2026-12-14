@@ -592,3 +592,48 @@ body {
     bottom: 64px;
   }
 }
+
+/* Filters: rows of chips that wrap within the settings panel */
+.seg.wrap {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 300px;
+}
+
+.train-hint {
+  color: var(--gold);
+}
+
+/* The followed train's card, bottom centre: livery, service, next stop, how far along */
+.follow {
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 3px;
+  width: min(340px, calc(100vw - 28px));
+  font-size: 12px;
+  line-height: 1.35;
+  z-index: 4;
+}
+
+.follow strong {
+  font-size: 13px;
+}
+
+.follow-bar {
+  display: block;
+  height: 6px;
+  margin: 3px 0;
+  background: var(--panel-2);
+}
+
+.follow-bar i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+
+.follow .seg {
+  margin-top: 4px;
+}

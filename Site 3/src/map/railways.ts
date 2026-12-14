@@ -8,6 +8,7 @@
 import type { Layer } from "./geometry";
 import { kmPerUnit, latToY, lonToX, yToLat } from "./mercator";
 import { TRAIN, type TrainType } from "./trains";
+import { REGIONS } from "./world";
 
 /** How much faster than real time the trains run: an hour of timetable a minute. */
 export const TIME_SCALE = 60;
@@ -462,14 +463,6 @@ export const ROUTES: Route[] = [
     S.minsk,
     S.smolensk,
     S.moscowBel,
-  ]),
-  R("Trans-Siberian Moscow–Vladivostok", "rossiya", 65, 720, [
-    S.moscowYar,
-    ["Yaroslavl", 57.613, 39.854],
-    ["Kirov", 58.584, 49.677],
-    ["Perm", 58.005, 56.187],
-    ["Yekaterinburg", 56.858, 60.606],
-    ["Tyumen", 57.142, 65.527],
   ]),
   R("Moscow–Yekaterinburg via Kazan", "rossiya", 70, 480, [
     S.moscowKaz,
@@ -1280,6 +1273,114 @@ export const ROUTES: Route[] = [
     S.ankara,
   ]),
 
+  // ---- Long runs across the continent (good ones to follow) ----
+  R("Rail Cargo Hamburg–Budapest", "rail-cargo-hungaria", 70, 180, [
+    S.hamburg,
+    S.berlin,
+    S.dresden,
+    S.prague,
+    S.brno,
+    S.breclav,
+    S.bratislava,
+    S.budapest,
+  ]),
+  R("Fret SNCF Antwerp–Barcelona", "fret-sncf", 70, 240, [
+    S.antwerp,
+    S.brussels,
+    ["Namur", 50.468, 4.862],
+    ["Luxembourg", 49.6, 6.134],
+    ["Metz", 49.109, 6.177],
+    S.dijon,
+    S.lyon,
+    ["Nîmes", 43.832, 4.366],
+    S.montpellier,
+    ["Perpignan", 42.696, 2.879],
+    S.barcelona,
+  ]),
+  R("PKP Cargo Gdańsk–Trieste", "pkp-cargo", 60, 240, [
+    ["Gdańsk", 54.356, 18.645],
+    S.warsaw,
+    ["Katowice", 50.257, 19.017],
+    ["Ostrava", 49.835, 18.27],
+    S.breclav,
+    S.vienna,
+    S.graz,
+    S.ljubljana,
+    ["Trieste", 45.656, 13.772],
+  ]),
+  R("Green Cargo Malmö–Hamburg", "green-cargo", 70, 240, [
+    S.malmo,
+    S.copenhagen,
+    W.korsor,
+    W.nyborg,
+    S.odense,
+    S.fredericia,
+    ["Flensburg", 54.774, 9.437],
+    S.hamburg,
+  ]),
+  R("Rail Cargo Austria Vienna–Koper", "rail-cargo-austria", 60, 240, [
+    S.vienna,
+    S.graz,
+    ["Maribor", 46.561, 15.656],
+    S.ljubljana,
+    ["Koper", 45.548, 13.73],
+  ]),
+  R("Mercitalia Lyon–Turin", "mercitalia", 60, 240, [
+    S.lyon,
+    ["Chambéry", 45.571, 5.92],
+    ["Modane", 45.196, 6.658],
+    S.turin,
+  ]),
+  R("Renfe Mercancías Madrid–Valencia", "renfe-mercancias", 70, 240, [S.madrid, S.valencia]),
+  R("European Sleeper Brussels–Prague", "european-sleeper", 90, 1440, [
+    S.brussels,
+    S.antwerp,
+    S.rotterdam,
+    S.amsterdam,
+    ["Amersfoort", 52.153, 5.374],
+    ["Deventer", 52.257, 6.161],
+    ["Hengelo", 52.262, 6.794],
+    ["Osnabrück", 52.273, 8.062],
+    S.hanover,
+    S.berlin,
+    S.dresden,
+    S.prague,
+  ]),
+  R("TGV Lille–Marseille", "tgv-inoui", 240, 120, [
+    S.lille,
+    ["Aéroport CDG 2 TGV", 49.004, 2.571],
+    S.lyon,
+    ["Avignon TGV", 43.922, 4.786],
+    S.marseille,
+  ]),
+  R("Intercités Paris–Clermont-Ferrand", "intercites", 120, 120, [
+    S.parisLyon,
+    ["Nevers", 46.987, 3.157],
+    ["Moulins", 46.563, 3.33],
+    ["Clermont-Ferrand", 45.779, 3.1],
+  ]),
+  R("IC Amsterdam–Berlin", "db-ic2", 130, 120, [
+    S.amsterdam,
+    ["Amersfoort", 52.153, 5.374],
+    ["Deventer", 52.257, 6.161],
+    ["Hengelo", 52.262, 6.794],
+    ["Osnabrück", 52.273, 8.062],
+    S.hanover,
+    S.berlin,
+  ]),
+  R("Italo Turin–Naples", "italo", 230, 60, [S.turin, S.milan, S.bologna, S.florence, S.rome, S.naples]),
+  R("AVE Madrid–Seville", "ave", 240, 60, [S.madrid, S.cordoba, ["Sevilla Santa Justa", 37.392, -5.975]]),
+  R("InterCity Adriatica Milan–Lecce", "trenitalia-ic", 120, 180, [
+    S.milan,
+    S.bologna,
+    ["Rimini", 44.063, 12.574],
+    ["Ancona", 43.607, 13.497],
+    ["Pescara", 42.455, 14.204],
+    ["Foggia", 41.465, 15.558],
+    ["Bari", 41.118, 16.87],
+    ["Lecce", 40.346, 18.167],
+  ]),
+
   // ---- North Africa ----
   R("Al Boraq Tangier–Casablanca", "al-boraq", 220, 60, [
     ["Tangier", 35.773, -5.784],
@@ -1339,6 +1440,9 @@ export const ROUTES: Route[] = [
     ["Ismailia", 30.594, 32.272],
     ["Port Said", 31.265, 32.3],
   ]),
+
+  // ---- The rest of the world, region by region (see world/) ----
+  ...REGIONS.flatMap((r) => r.routes.map(([name, train, speed, every, stops]) => R(name, train, speed, every, stops))),
 ];
 
 /** A route laid on the rails: its line (Mercator x, y pairs), where each stop is along it, and tunnels. */
@@ -1652,6 +1756,8 @@ export function poseAt(laid: LaidRoute<Timetabled>, s: number, out = { x: 0, y: 
 
 export interface Running<R extends Timetabled = Route> {
   laid: LaidRoute<R>;
+  /** When it left its first stop (timetable minutes): with laid and dir, which train this is. */
+  dep: number;
   /** Distance along the route, and which way it is heading (1: from the first stop). */
   s: number;
   dir: 1 | -1;
@@ -1660,36 +1766,60 @@ export interface Running<R extends Timetabled = Route> {
   standing: boolean;
 }
 
+/** Timetable minutes at a clock time. */
+export const timetableNow = (clockMs: number) => (clockMs / 60000) * TIME_SCALE;
+
+/**
+ * The train of route `l` that left its first stop (going `dir`) at `dep`, at timetable minute
+ * `nowMin`: where it is and where it is heading, or null before it leaves or once it has arrived.
+ */
+export function runningAt<R extends Timetabled>(
+  l: LaidRoute<R>,
+  dir: 1 | -1,
+  dep: number,
+  nowMin: number
+): Running<R> | null {
+  const t = nowMin - dep;
+  if (t < 0 || t >= l.minutes) return null;
+  const total = l.cum[l.cum.length - 1];
+  const last = l.stopAt.length - 1;
+  const along = positionAt(l, t);
+  const s = dir === 1 ? along : total - along;
+  const standing = l.stopAt.some((a) => Math.abs(a - s) < 1e-12);
+  let next = dir === 1 ? last : 0;
+  if (dir === 1) {
+    const i = l.stopAt.findIndex((a) => a > s + 1e-12);
+    if (i >= 0) next = i;
+  } else
+    for (let i = last; i >= 0; i--)
+      if (l.stopAt[i] < s - 1e-12) {
+        next = i;
+        break;
+      }
+  return { laid: l, dep, s, dir, next, standing };
+}
+
+/** Minutes between departures with `density` times the timetable's trains (daily ones stay daily). */
+export const headway = (every: number, density: number) =>
+  every >= 720 || density === 1 ? every : Math.max(15, Math.round(every / density));
+
 /**
  * The trains running on every route at a moment: departures every `every` minutes each way from
- * each end, the timetable running TIME_SCALE times faster than the clock.
+ * each end (`density` times as many, see headway), the timetable running TIME_SCALE times faster
+ * than the clock.
  */
-export function trainsAt<R extends Timetabled>(laid: LaidRoute<R>[], clockMs: number) {
+export function trainsAt<R extends Timetabled>(laid: LaidRoute<R>[], clockMs: number, density = 1) {
   const out: Running<R>[] = [];
-  const nowMin = (clockMs / 60000) * TIME_SCALE;
+  const nowMin = timetableNow(clockMs);
   for (const l of laid) {
-    const every = l.route.every;
+    const every = headway(l.route.every, density);
     const offset = (l.seed * 37) % every;
-    const total = l.cum[l.cum.length - 1];
-    const last = l.stopAt.length - 1;
     for (const dir of [1, -1] as const) {
       const shift = dir === 1 ? offset : (offset + every / 2) % every;
       const latest = Math.floor((nowMin - shift) / every) * every + shift;
       for (let dep = latest; nowMin - dep < l.minutes; dep -= every) {
-        const along = positionAt(l, nowMin - dep);
-        const s = dir === 1 ? along : total - along;
-        const standing = l.stopAt.some((a) => Math.abs(a - s) < 1e-12);
-        let next = dir === 1 ? last : 0;
-        if (dir === 1) {
-          const i = l.stopAt.findIndex((a) => a > s + 1e-12);
-          if (i >= 0) next = i;
-        } else
-          for (let i = last; i >= 0; i--)
-            if (l.stopAt[i] < s - 1e-12) {
-              next = i;
-              break;
-            }
-        out.push({ laid: l, s, dir, next, standing });
+        const r = runningAt(l, dir, dep, nowMin);
+        if (r) out.push(r);
       }
     }
   }

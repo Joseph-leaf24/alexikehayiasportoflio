@@ -6,11 +6,22 @@
  */
 import type { Layer } from "./geometry";
 import { Atmosphere, type Frame as SkyFrame } from "./atmosphere";
-import { kmPerUnit, latToY, visibleTiles, worldPx, yToLat, type View } from "./mercator";
+import { kmPerUnit, latToY, visibleTiles, worldPx, wrapDx, yToLat, type View } from "./mercator";
 import type { OsmStore, OsmTile } from "./osm";
 import { OSM_ROAD, RAIL, ROAD_ONEWAY, ROAD_REVERSE, WATERWAY } from "./osmCodes";
-import { SeaNet, type FerryLine } from "./ferries";
-import { isHidden, poseAt, RailNet, trainsAt, type Running } from "./railways";
+import type { FerryLine } from "./ferries";
+import {
+  isHidden,
+  poseAt,
+  runningAt,
+  timetableNow,
+  trainsAt,
+  type LaidRoute,
+  type Route,
+  type Running,
+  type Timetabled,
+} from "./railways";
+import { layNets, type Laying } from "./railFeed";
 import type { MapData } from "./store";
 import { countryAt, pickTrain, WAGONS, type TrainType } from "./trains";
 import { LabelKind } from "./types";
@@ -177,7 +188,17 @@ export function dir8(dx: number, dy: number): [number, number] {
 // Movers
 // ---------------------------------------------------------------------------------------------
 
-type Kind = "train" | "tram" | "car" | "barge" | "ferry" | "ship" | "plane" | "walker" | "sail";
+export type Kind = "train" | "tram" | "car" | "barge" | "ferry" | "ship" | "plane" | "walker" | "sail";
+
+/** The filters for what moves: each hides some kinds. */
+export type Filter = "trains" | "ships" | "planes" | "traffic" | "people";
+export const FILTER_KINDS: Record<Filter, Kind[]> = {
+  trains: ["train", "tram"],
+  ships: ["ship", "ferry", "barge", "sail"],
+  planes: ["plane"],
+  traffic: ["car"],
+  people: ["walker"],
+};
 
 interface Mover {
   kind: Kind;
@@ -328,8 +349,33 @@ const TIMETABLE_MIN = 5;
 const TIMETABLE_MAX = 10;
 /** Zoom up to which the timetabled ferries show (beyond, the map's own ferry routes carry the boats). */
 const FERRY_MAX = 12;
+/** Times as many timetabled trains as the timetables list (daily ones stay daily): a busy network. */
+const DENSITY = 1.5;
 /** The railway data the timetabled trains run on (Natural Earth main lines, level of detail 2). */
 const RAIL_LOD = 2;
+
+/** Each laid route's bounding box (Mercator), worked out once. */
+const boxes = new WeakMap<LaidRoute<Timetabled>, [number, number, number, number]>();
+function boxOf(l: LaidRoute<Timetabled>) {
+  let b = boxes.get(l);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < l.pts.length; i += 2) {
+      b[0] = Math.min(b[0], l.pts[i]);
+      b[1] = Math.min(b[1], l.pts[i + 1]);
+      b[2] = Math.max(b[2], l.pts[i]);
+      b[3] = Math.max(b[3], l.pts[i + 1]);
+    }
+    boxes.set(l, b);
+  }
+  return b;
+}
+/** The routes passing through a box: only their trains are worked out each frame. */
+const through = <R extends Timetabled>(laid: LaidRoute<R>[], x0: number, y0: number, x1: number, y1: number) =>
+  laid.filter((l) => {
+    const b = boxOf(l);
+    return b[2] >= x0 && b[0] <= x1 && b[3] >= y0 && b[1] <= y1;
+  });
 
 /** What there is to say about a train under the pointer. */
 export interface TrainInfo {
@@ -344,6 +390,17 @@ export interface TrainInfo {
   colours: [string, string, string];
 }
 
+/** The train being followed, every frame: where it is, what it is and how far along its run. */
+export interface FollowState {
+  x: number;
+  y: number;
+  info: TrainInfo;
+  /** 0 at its first stop, 1 at its last. */
+  progress: number;
+  /** In a tunnel or on a train ferry: out of sight for now. */
+  inTunnel: boolean;
+}
+
 const KINDS: Kind[] = ["plane", "ship", "ferry", "train", "tram", "barge", "car", "walker", "sail"];
 const PEOPLE = ["#c8281e", "#1f4fa0", "#f0c419", "#2a2c33", "#e6e1d6", "#5c7a52", "#d94f8a", "#e8913a"];
 
@@ -354,14 +411,24 @@ export class Life {
   private movers: Mover[] = [];
   private nets: Partial<Record<Kind, Network>> = {};
   /** The timetabled trains' network (built once the railway data is in), and those running now. */
-  private rail: RailNet | null = null;
-  private railAsked = false;
+  private rail: Laying<Route> | null = null;
   private running: Running[] = [];
   /** The ferry lines (laid across the water once the coastline is in), and the ferries sailing now. */
-  private sea: SeaNet | null = null;
+  private sea: Laying<FerryLine> | null = null;
   private sailing: Running<FerryLine>[] = [];
+  /** Kinds the filters hide. */
+  private hidden = new Set<Kind>();
+  /** The timetabled train the camera follows; asked for one not picked yet (near a point, maybe). */
+  private followed: Running | null = null;
+  private followAsked = false;
+  private followNear: { x: number; y: number } | null = null;
+  /** Called every frame while a train is followed, and with null when following stops. */
+  onFollow: ((f: FollowState | null) => void) | null = null;
   private census = 0;
   private censusKey = "";
+  /** When the zoom last changed, and to what: no census mid-zoom (see frame). */
+  private zoomedAt = 0;
+  private lastZoom = 0;
   private raf = 0;
   private last = 0;
   private ctx: CanvasRenderingContext2D | null;
@@ -427,7 +494,12 @@ export class Life {
     const W = worldPx(v.zoom, this.host.tilePx);
     // Who should be here: a new census when the view has moved on, or every few seconds
     const key = `${Math.round(v.zoom * 4)}/${Math.round((v.cx * W) / 200)}/${Math.round((v.cy * W) / 200)}`;
-    if (key !== this.censusKey || t - this.census > 2500) {
+    if (v.zoom !== this.lastZoom) {
+      this.lastZoom = v.zoom;
+      this.zoomedAt = t;
+    }
+    const zooming = t - this.zoomedAt < 250 && t - this.census < 1500;
+    if (!zooming && (key !== this.censusKey || t - this.census > 2500)) {
       this.censusKey = key;
       this.census = t;
       this.takeCensus(v, W);
@@ -441,28 +513,195 @@ export class Life {
     this.draw(v, W, dpr, mPerCss);
   }
 
+  /** Hide the kinds of the filters that are off (and send those already moving away). */
+  setFilters(off: Filter[]) {
+    this.hidden = new Set(off.flatMap((f) => FILTER_KINDS[f]));
+    this.movers = this.movers.filter((mv) => !this.hidden.has(mv.kind));
+    this.censusKey = "";
+  }
+
+  /** Whether a train is followed (or about to be). */
+  get following() {
+    return this.followed !== null || this.followAsked;
+  }
+
+  /** Follow some train on a long run (the network is built first if need be), or stop following. */
+  follow(on: boolean) {
+    this.followed = null;
+    this.followNear = null;
+    this.followAsked = on;
+    if (!on) this.onFollow?.(null);
+  }
+
+  /** Change trains: follow one leaving from close to where the current one is. */
+  nextTrain() {
+    const f = this.followed;
+    this.followNear = f ? poseAt(f.laid, f.s, { x: 0, y: 0, dx: 1, dy: 0 }) : null;
+    this.followed = null;
+    this.followAsked = true;
+  }
+
+  /** Follow the timetabled train at a point of the map (CSS pixels): true if there was one. */
+  followAt(x: number, y: number) {
+    const r = this.timetabledAt(x, y);
+    if (!r) return false;
+    this.followed = r;
+    this.followAsked = false;
+    return true;
+  }
+
+  /**
+   * A train worth following: with a long way still to go, near `near` (the station the last one
+   * reached) when given; otherwise one of the longest runs in view, or any long run in the world.
+   */
+  private pickTrain(now: number, near: { x: number; y: number } | null) {
+    if (!this.rail) return null;
+    const nowMin = timetableNow(now);
+    const all = trainsAt(this.rail.laid, now, DENSITY).filter(
+      (r) => r.laid.minutes - (nowMin - r.dep) > 90 && !isHidden(r.laid, r.s)
+    );
+    if (!all.length) return null;
+    const p = { x: 0, y: 0, dx: 1, dy: 0 };
+    const left = (r: Running) => r.laid.minutes - (nowMin - r.dep);
+    const any = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+    if (near) {
+      const d = (r: Running) => {
+        poseAt(r.laid, r.s, p);
+        return (p.x - near.x) ** 2 + (p.y - near.y) ** 2;
+      };
+      return any(
+        all
+          .map((r) => ({ r, k: d(r) }))
+          .sort((a, b) => a.k - b.k)
+          .slice(0, 3)
+      ).r;
+    }
+    const v = this.host.view;
+    const W = worldPx(v.zoom, this.host.tilePx);
+    const seen = all.filter((r) => {
+      poseAt(r.laid, r.s, p);
+      return Math.abs(wrapDx(p.x - v.cx)) * W < v.width / 2 && Math.abs(p.y - v.cy) * W < v.height / 2;
+    });
+    if (seen.length) return any(seen.sort((a, b) => left(b) - left(a)).slice(0, 6));
+    // None in view: one of the long runs nearest to it (the whole world has trains now)
+    const long = all.filter((r) => left(r) > 180);
+    const d = (r: Running) => {
+      poseAt(r.laid, r.s, p);
+      return wrapDx(p.x - v.cx) ** 2 + (p.y - v.cy) ** 2;
+    };
+    return any(
+      (long.length ? long : all)
+        .map((r) => ({ r, k: d(r) }))
+        .sort((a, b) => a.k - b.k)
+        .slice(0, 3)
+    ).r;
+  }
+
+  /** Keep the followed train moving with the timetable, hop to another at the end of its run. */
+  private updateFollow(now: number) {
+    if (!this.rail?.ready) return;
+    if (this.followAsked) {
+      this.followed = this.pickTrain(now, this.followNear);
+      this.followAsked = false;
+      this.followNear = null;
+      if (!this.followed) return this.onFollow?.(null);
+    }
+    const f = this.followed;
+    if (!f) return;
+    let r = runningAt(f.laid, f.dir, f.dep, timetableNow(now));
+    if (!r) {
+      // Arrived: carry on with a train leaving from near the terminus
+      const total = f.laid.cum[f.laid.cum.length - 1];
+      const end = poseAt(f.laid, f.dir === 1 ? total : 0, { x: 0, y: 0, dx: 1, dy: 0 });
+      r = this.pickTrain(now, end);
+      if (!r) {
+        this.followed = null;
+        return this.onFollow?.(null);
+      }
+    }
+    this.followed = r;
+    const same = (x: Running) => x.laid === r.laid && x.dir === r.dir && x.dep === r.dep;
+    // Drawn whatever the zoom, and even with the other trains filtered out
+    if (!this.running.some(same)) this.running.push(r);
+    const at = poseAt(r.laid, r.s, { x: 0, y: 0, dx: 1, dy: 0 });
+    const total = r.laid.cum[r.laid.cum.length - 1];
+    this.onFollow?.({
+      x: at.x,
+      y: at.y,
+      info: this.infoOf(r),
+      progress: r.dir === 1 ? r.s / total : 1 - r.s / total,
+      inTunnel: isHidden(r.laid, r.s),
+    });
+  }
+
+  /** What to say about a timetabled train. */
+  private infoOf(r: Running): TrainInfo {
+    const t = r.laid.route.train;
+    const stops = r.laid.stops;
+    return {
+      name: t.name,
+      operator: t.operator,
+      service: t.service,
+      route: r.laid.route.name,
+      to: r.dir === 1 ? stops[stops.length - 1] : stops[0],
+      next: stops[r.next],
+      standing: r.standing,
+      colours: t.colours,
+    };
+  }
+
+  /** The timetabled train nearest a point of the map (CSS pixels), within reach of the pointer. */
+  private timetabledAt(x: number, y: number) {
+    const v = this.host.view;
+    const W = worldPx(v.zoom, this.host.tilePx);
+    const mx = v.cx + (x - v.width / 2) / W;
+    const my = v.cy + (y - v.height / 2) / W;
+    let best: Running | null = null;
+    let bestD = (12 / W) ** 2;
+    const p = { x: 0, y: 0, dx: 1, dy: 0 };
+    for (const r of this.running) {
+      if (isHidden(r.laid, r.s)) continue;
+      poseAt(r.laid, r.s, p);
+      const d = wrapDx(p.x - mx) ** 2 + (p.y - my) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return best;
+  }
+
   /** Build the timetabled trains' network once the railway data is in, then keep their timetable running. */
   private updateRail(v: View) {
     if (!this.rail) {
-      if (v.zoom < TIMETABLE_MIN - 0.5) return;
+      if (v.zoom < TIMETABLE_MIN - 0.5 && !this.following) return;
       const d = this.host.data;
-      const layer = d.layer("rails", RAIL_LOD);
-      if (layer) this.rail = new RailNet(layer);
-      else if (!this.railAsked && typeof d.ensureLod === "function") {
-        this.railAsked = true;
-        d.ensureLod(RAIL_LOD).catch(() => (this.railAsked = false));
-      }
+      // The whole world's railways (and coasts, for the ferries), in their own files, laid by a
+      // worker where there is one
+      if (typeof d.net !== "function") return;
+      const at = d.base && d.meta.chunks ? new URL(d.base, location.href).href : null;
+      const nets = layNets(
+        at ? { rails: `${at}net/rails-${RAIL_LOD}.bin`, land: `${at}net/countries-${RAIL_LOD}.bin` } : null,
+        () => Promise.all([d.net("rails", RAIL_LOD), d.net("countries", RAIL_LOD)])
+      );
+      this.rail = nets.rail;
+      nets.sea.then((s) => (this.sea = s)).catch(() => {});
       return;
     }
-    // Lay a few routes a frame until the whole network is laid, then the ferry lines
+    // Where laying on this thread: a few routes a frame, then the ferry lines
     if (!this.rail.ready) this.rail.step(3);
-    else if (!this.sea) {
-      const land = this.host.data.layer("countries", RAIL_LOD);
-      if (land) this.sea = new SeaNet(land);
-    } else if (!this.sea.ready) this.sea.step(3);
+    else if (this.sea && !this.sea.ready) this.sea.step(3);
     const now = Date.now();
-    this.running = v.zoom >= TIMETABLE_MIN && v.zoom < TIMETABLE_MAX ? trainsAt(this.rail.laid, now) : [];
-    this.sailing = this.sea && v.zoom >= TIMETABLE_MIN && v.zoom < FERRY_MAX ? trainsAt(this.sea.laid, now) : [];
+    const trains = v.zoom >= TIMETABLE_MIN && v.zoom < TIMETABLE_MAX && !this.hidden.has("train");
+    // The view and as much again around it
+    const W = worldPx(v.zoom, this.host.tilePx);
+    const hx = v.width / W;
+    const hy = v.height / W;
+    const [x0, y0, x1, y1] = [v.cx - hx, v.cy - hy, v.cx + hx, v.cy + hy];
+    this.running = trains ? trainsAt(through(this.rail.laid, x0, y0, x1, y1), now, DENSITY) : [];
+    const ferries = this.sea && v.zoom >= TIMETABLE_MIN && v.zoom < FERRY_MAX && !this.hidden.has("ferry");
+    this.sailing = ferries ? trainsAt(through(this.sea!.laid, x0, y0, x1, y1), now) : [];
+    this.updateFollow(now);
   }
 
   /**
@@ -481,25 +720,14 @@ export class Life {
     for (const r of this.running) {
       if (isHidden(r.laid, r.s)) continue;
       poseAt(r.laid, r.s, p);
-      const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
+      const d = wrapDx(p.x - mx) ** 2 + (p.y - my) ** 2;
       if (d >= bestD) continue;
       bestD = d;
-      const t = r.laid.route.train;
-      const stops = r.laid.stops;
-      best = {
-        name: t.name,
-        operator: t.operator,
-        service: t.service,
-        route: r.laid.route.name,
-        to: r.dir === 1 ? stops[stops.length - 1] : stops[0],
-        next: stops[r.next],
-        standing: r.standing,
-        colours: t.colours,
-      };
+      best = this.infoOf(r);
     }
     for (const r of this.sailing) {
       poseAt(r.laid, r.s, p);
-      const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
+      const d = wrapDx(p.x - mx) ** 2 + (p.y - my) ** 2;
       if (d >= bestD) continue;
       bestD = d;
       const f = r.laid.route;
@@ -539,6 +767,7 @@ export class Life {
     for (const k of Object.keys(tracks) as Kind[]) this.nets[k] = new Network(tracks[k]!, tol * 4);
 
     this.movers = this.movers.filter((mv) => {
+      if (this.hidden.has(mv.kind)) return false;
       const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y };
       if (mv.kind === "plane") return mv.age < 120000 && (inView(at.x, at.y) || inView(mv.tx, mv.ty));
       // Gone when out of view, or when its kind no longer belongs at this zoom
@@ -549,7 +778,7 @@ export class Life {
     const counts = this.realisticCounts(v, W, x0, y0, x1, y1, tracks);
     for (const kind of KINDS) {
       let have = this.movers.filter((mv) => mv.kind === kind).length;
-      const want = counts[kind] ?? wanted(kind, v.zoom, area);
+      const want = this.hidden.has(kind) ? 0 : (counts[kind] ?? wanted(kind, v.zoom, area));
       if (have > want * 1.25 + 1) {
         // Too many for the view now (zoomed in, or night fell): some leave
         let drop = have - want;
@@ -724,12 +953,12 @@ export class Life {
     if (!out.train!.length || !out.ferry!.length) {
       // Further out (or before the streets arrive): Natural Earth's railways and ferry routes
       const d = this.host.data;
-      const lod = d.readyLod(d.lodFor(z));
-      const rails = d.layer("rails", lod);
+      const lod = d.readyLod(d.lodFor(z), v.cx, v.cy);
+      const rails = d.layer("rails", lod, v.cx, v.cy);
       if (rails && !out.train!.length)
         for (let f = 0; f < rails.attrs.length; f++)
           if (rails.attrs[f] / 10 <= z + 1 && hits(rails, f)) take(rails, f, out.train!);
-      const roads = d.layer("roads", lod);
+      const roads = d.layer("roads", lod, v.cx, v.cy);
       if (roads && !out.ferry!.length)
         for (let f = 0; f < roads.attrs.length; f++)
           if ((roads.attrs[f] & 255) === OSM_ROAD.Ferry && hits(roads, f)) take(roads, f, out.ferry!);
@@ -743,10 +972,11 @@ export class Life {
     if (!osm) return [];
     const tz = Math.max(0, Math.min(22, Math.floor(v.zoom + 1e-6)));
     const r = visibleTiles(v, this.host.tilePx, tz);
+    const n = 2 ** tz;
     const seen = new Set<OsmTile>();
     for (let x = r.x0; x <= r.x1; x++)
       for (let y = r.y0; y <= r.y1; y++) {
-        const t = osm.get(tz, x, y);
+        const t = osm.get(tz, ((x % n) + n) % n, y);
         if (t) seen.add(t);
       }
     return [...seen];
@@ -983,7 +1213,8 @@ export class Life {
     const u = Math.max(1, Math.round(SPRITE_PX * dpr));
     const ox = v.width / 2 - v.cx * W;
     const oy = v.height / 2 - v.cy * W;
-    const sx = (x: number) => Math.round(((x * W + ox) * dpr) / u) * u;
+    // Of a point's copies east and west round the world, the one nearest the middle of the view
+    const sx = (x: number) => Math.round((((v.cx + wrapDx(x - v.cx)) * W + ox) * dpr) / u) * u;
     const sy = (y: number) => Math.round(((y * W + oy) * dpr) / u) * u;
     const px = (x: number, y: number, c: string) => {
       ctx.fillStyle = c;
@@ -1348,8 +1579,10 @@ export class Life {
     const margin = 40 * u;
     const cw = this.canvas.width;
     const ch = this.canvas.height;
+    const f = this.followed;
     this.running.forEach((r, i) => {
-      if (i % thin || isHidden(r.laid, r.s)) return;
+      const followed = !!f && r.laid === f.laid && r.dir === f.dir && r.dep === f.dep;
+      if ((i % thin && !followed) || isHidden(r.laid, r.s)) return;
       poseAt(r.laid, r.s, head);
       const X = sx(head.x);
       const Y = sy(head.y);
@@ -1375,6 +1608,20 @@ export class Life {
         // The headlamp, a pixel ahead
         const [fx, fy] = dir8(head.dx * r.dir, head.dy * r.dir);
         px(X + fx * u, Y + fy * u, "#fff8d6");
+      }
+      if (followed) {
+        // The followed train: gold corner brackets around its head, outlined dark so they read on
+        // any ground, breathing gently in and out
+        const ctx = this.ctx!;
+        const d = (6 + Math.round((Math.sin(performance.now() / 300) + 1) * 0.75)) * u;
+        const corner: [number, number][] = [];
+        for (const ax of [-1, 1])
+          for (const ay of [-1, 1])
+            for (let k = 0; k < 3; k++)
+              corner.push([X + ax * (d - k * u), Y + ay * d], [X + ax * d, Y + ay * (d - k * u)]);
+        ctx.fillStyle = "#14121f";
+        for (const [cx, cy] of corner) ctx.fillRect(cx - 1, cy - 1, u + 2, u + 2);
+        for (const [cx, cy] of corner) px(cx, cy, "#ffcc33");
       }
     });
   }

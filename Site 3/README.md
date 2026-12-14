@@ -1,49 +1,72 @@
-# Site 3 — Pixel Europe
+# Site 3 — Pixel World
 
-A living pan-and-zoom map of Europe in our own pixel-art style, made to work as a wallpaper: from the
-whole continent down to about 5 cm a pixel, with trains, ships, planes, traffic and people on the
-move.
+A living pan-and-zoom map of the whole world in our own pixel-art style, made to work as a
+wallpaper: from the globe down to about 5 cm a pixel, with trains, ships, planes, traffic and
+people on the move.
 Local only, not deployed.
 
 ```bash
 cd "Site 3"
-npm install
+npm install          # again after pulling, if package.json changed
 npm run dev          # http://localhost:8082
 ```
 
-Drag to pan, scroll or pinch to zoom, double-click to zoom in (shift for out). With the map focused,
-arrow keys pan, `+`/`-` zoom and `0` returns to the whole of Europe. The search box finds every
-country and every settlement of 500+ people. The address bar keeps the view (`#zoom/lat/lon`), so a
+Drag to pan, scroll or pinch to zoom, double-click to zoom in (shift for out). As on Google Maps the
+world goes on round: pan east or west past 180° and it comes back again, without end (and zoomed
+out it always fills the window's width). With the map focused,
+arrow keys pan, `+`/`-` zoom and `0` returns to the whole world. The search box finds every
+country and every settlement of 500+ people on Earth (about 227 000). The address bar keeps the view (`#zoom/lat/lon`), so a
 link opens the same spot.
 
-The map covers the continent of Europe, with Turkey, Russia west of the Urals, the Caucasus,
-western Kazakhstan, Cyprus, Iceland and the Arctic islands, and North Africa from Morocco to
-Egypt, all in the same detail. Land of Asia inside the frame (the Middle East) is drawn as open sea.
+The map covers the whole world in Web Mercator, from 85°S to 85°N (Antarctica and the Arctic
+included), every continent in the same detail. It opens on the whole globe.
 
-The panel at the top right picks a style, the time of day, what shows (Life, Sky, Names) and the
-view (Wallpaper, full screen, the overview map, help), and remembers the choice. The overview map in
+The panel at the top right picks a style, the time of day, a train to follow, filters and looks,
+what shows (Life, Sky, Names) and the
+view (Wallpaper, full screen, save as PNG, the overview map, help), and remembers the choice. The
+camera button (or `P`) saves exactly what the map shows, names and traffic included, as a PNG at
+the screen's resolution, ready to use as a desktop wallpaper. With the mouse on the map, the status
+line under the overview map gives the height of the ground and the land there (farmland, conifer
+forest, steppe…). The overview map in
 the bottom left frames where you are; click it to go somewhere. Press `?` for the keyboard
 shortcuts and a legend of every marker. The credits are a short line with an `i` for the full list.
 
 **Wallpaper mode** (`W`, or open the page with `?wallpaper`) hides everything but the map and a
-pixel clock, and tours Europe slowly: it flies between about twenty views (Amsterdam's canals, the
-Alps, Monaco, Venice, the fjords, Istanbul…), drifting gently while it holds each one. Touching the
+pixel clock, and tours the world slowly: it flies between about forty views (Amsterdam's canals,
+the Alps, Venice, Manhattan, Tokyo, Rio, Sydney Harbour, the Himalaya, the Grand Canyon…), drifting gently while it holds each one. Touching the
 map pauses the tour for a minute; a small bar at the top (on hover) switches the tour, the clock and
 names, and `Esc` leaves.
 
 Tiles are drawn by a pool of background workers (`src/map/tileWorker.ts`, `src/map/tilePool.ts`),
 one per spare core, so panning and zooming never wait for a dense city: a full screen of central
-Amsterdam at zoom 16 fills in in about a second.
+Amsterdam at zoom 16 fills in in about a second. Zooming stays smooth (about 120 frames a second, the
+slowest frame around 20 ms, over New York or Tokyo):
+- the world's train and ferry routes are laid in a worker of their own (`src/map/railWorker.ts`,
+  `src/map/railFeed.ts`), so building the railway graph never holds up a frame;
+- the page only notes which true-colour chunks have arrived (the workers decode their own copies);
+- only the trains on routes through the view are worked out each frame;
+- the census of local traffic waits until a zoom settles, and the address bar is rewritten at most
+  every 300 ms.
 
 The styles:
 
-- **Terrain** (the default): true satellite colour (NASA Blue Marble at 8K) turned into pixel art,
-  with hill shading from real elevation, so mountains, valleys and plateaus read at every zoom.
-  Woods show as canopies of crowns, spruce and pine in the north and the mountains, oak and beech
-  below; beaches as pale sand, rocky shores dark; shallows turquoise in warm seas and grey-green in
+- **Terrain** (the default): a painted pixel map, like the overworld of a classic strategy game.
+  The satellite colour (NASA Blue Marble, 32 768 pixels round the world) only says what grows
+  where: every pixel is one of twelve biomes (farmland, pasture, broadleaf wood, conifer forest,
+  Mediterranean scrub, steppe, desert, tundra and alpine meadow, bare rock, snow, tropical
+  rainforest, savanna), each painted in its own flat colours, by climate belt: rainforest in the
+  Amazon, the Congo and Borneo, savanna across Africa, northern Australia and the cerrado, the
+  boreal forest of Canada and Siberia, the dry steppes of Central Asia, the High Plains and
+  Patagonia, Mediterranean scrub in California, Chile, the Cape and southern Australia. Hills
+  rise in stepped terraces from real elevation, each a little paler, with a lit edge on the
+  north-west and a shaded one below, and slopes take three flat steps of light. Woods show as
+  canopies of round crowns, spruce and pine in the north and the mountains, oak and beech below;
+  beaches as pale sand, rocky shores dark; shallows turquoise in warm seas and grey-green in
   the north, with surf on the shore and wave crests out at sea. Roofs and walls follow the region:
   terracotta and white around the Mediterranean, slate in Britain and northern France, red clay in
-  central Europe, painted metal in the Nordics, grey and green tin further east.
+  central Europe, painted metal in the Nordics, grey and green tin further east; shingle and
+  metal in North America, terracotta in Latin America, grey and blue glazed tiles in East Asia,
+  pale flat roofs from North Africa to India, corrugated tin across Africa and Oceania.
 - **Map**: a clean road-map look (pale land, blue water, orange motorways).
 - **Day**, **Night** (city lights, lit windows and street lamps, glowing roads, headlights, moonlit
   sea) and **Live**: the real day/night line for the current moment, with a slider to shift the
@@ -52,7 +75,7 @@ The styles:
   (weather systems over the continent, single clouds over a town; close up only their shadows
   pass); sunlight glints on the water; flocks of birds cross in V formation and gulls wheel over
   harbours; smoke drifts from industrial sites; at night the northern lights sway over the far
-  north.
+  north and the southern lights over the Southern Ocean.
 - **Life on/off**: planes fly between the airports (with contrails and shadows), ships cross the
   open sea and turn away from land, ferries run their routes, trains follow the real railways (and
   carry on across tile edges and junctions), barges go up the rivers, from zoom 12 cars and trams
@@ -65,19 +88,59 @@ The styles:
     Frecciarossas, AVEs, Sapsans, YHTs and Al Boraq;
   - local trains pick from the country they are in, with now and then a visitor from across the border
     (an ICE in Belgium, a Nightjet in Italy).
-- **Timetabled trains across the continent** (zoom 5 to 10):
-  - about 200 real services, national and international, run on the actual railway network to a timetable
-    on a sped-up clock (an hour of timetable a minute), stopping at their stations;
+- **Timetabled trains across the world** (zoom 5 to 10):
+  - about 725 real services on every continent with railways, national and international, run on the
+    actual railway network to a timetable
+    on a sped-up clock (an hour of timetable a minute), stopping at their stations, half as often again
+    as the timetable says so the lines stay busy (daily trains stay daily);
+  - long runs cross the continent: freight from Hamburg to Budapest, Gdańsk to Trieste and Antwerp to
+    Barcelona, the European Sleeper from Brussels to Prague, TGVs from Lille to Marseille, AVEs to
+    Seville, Italo from Turin to Naples;
   - they include the Eurostar under the Channel, Nightjets from Vienna to Amsterdam and Rome, the iron-ore
-    trains from Kiruna to Narvik, the Orient Express heritage run to Istanbul, and the Trans-Siberian over
-    the Urals into Asia;
-  - YHT trains from Istanbul to Ankara cross under the Bosphorus by the Marmaray.
-- **Timetabled ferries** (zoom 5 to 12): 55 real lines, routed around the coasts across open water:
+    trains from Kiruna to Narvik, the Orient Express heritage run to Istanbul, and the Trans-Siberian all
+    the way from Moscow to Vladivostok;
+  - YHT trains from Istanbul to Ankara cross under the Bosphorus by the Marmaray;
+  - beyond Europe: Shinkansen, Fuxing and KTX trains, China Railway Express freight to Duisburg; Vande
+    Bharat, Rajdhani and freight-corridor trains across India; Amtrak, VIA Rail's Canadian, Rocky
+    Mountaineer and the American freight lines; the Tren Maya, Carajás ore trains and the Tren a las
+    Nubes; Rovos Rail via Polokwane, the Indian Pacific and the Ghan from Adelaide to Darwin;
+  - lines newer than the railway data run too: the Haramain high-speed railway, Saudi Arabia's
+    north–south line, Etihad Rail, the Laos–China railway, Whoosh to Bandung, the Gautrain and
+    Nigeria's standard-gauge lines;
+  - some fleets have no route where no service runs today (Syria, Nepal, parts of Central America).
+- **Timetabled ferries** (zoom 5 to 12): about 120 real lines, routed around the coasts across open water:
   - the Channel, the North Sea and the Baltic;
   - from Spain, France and Italy to Morocco, Algeria and Tunisia;
-  - out to the Faroes, Iceland and the Canaries, and across the Caspian.
+  - out to the Faroes, Iceland and the Canaries, and across the Caspian;
+  - beyond Europe: Japan, Korea and China, Indonesia and the Philippines, the Gulf, New Zealand's Cook
+    Strait, Tasmania, Zanzibar, Puget Sound, the Inside Passage and the River Plate.
 - **Train and ferry cards**: rest the mouse on a timetabled train or ferry to see its service,
   operator, next stop and destination, with a swatch of its livery.
+- **Follow a train** (`T`, the Follow button, or click a timetabled train): the camera rides
+  along with it across the world, marked by gold corner brackets, while a card shows its route,
+  operator, next stop and how far along it is. Clicking near a train follows that one, `T` picks
+  a long run in view; at its terminus the camera hops to another train setting off nearby. Change
+  train picks another, Stop (or `Esc`, or dragging the map) lets go.
+- **Filters**: show or hide trains, ships, planes, cars and people, and give the whole map a look:
+  Normal, Vintage, Noir, Vivid, Pastel or Blueprint (saved PNGs keep the look).
+
+Towns and villages before the real footprints arrive:
+
+- From zoom 10 every village and suburb is rows of little gabled houses in the region's roof
+  colours, each with its wall and windows (lit at night), gardens and garden trees along the
+  streets, and a church at its heart (nave, tower, spire and gold cross; slate or copper). Where
+  they stand is real: OpenStreetMap's housing areas, and everywhere the
+  [World Settlement Footprint 2019](https://geoservice.dlr.de/web/maps/eoc:wsf2019) (DLR, mapped at
+  10 m from Sentinel-1 and -2) sees built-up ground, so cities whose land use OSM lacks (Lagos,
+  Kinshasa, Dhaka) are built up as far as they really are, and as densely. At these zooms a house
+  is smaller than a pixel (a pixel is 40 – 150 m), so the houses themselves are a pattern; side
+  streets come in at zoom 13 so they do not paint over them at 12.
+- From zoom 13 every real building is drawn from its OpenStreetMap footprint: a zoom-13 tile takes
+  the buildings of its four zoom-14 tiles (OpenMapTiles thins them at 13), and every house smaller
+  than a pixel keeps the pixel it stands in. From zoom 14 every roof has its own colour and a lit
+  and shaded side, so even a small house reads as a gable, and gardens fill with trees. Buildings
+  are as complete as OpenStreetMap is: most of Europe, North America and Japan, and much of the
+  rest, is mapped house by house.
 
 Close up (zoom 15 to 22) everything is drawn at its real size in metres:
 
@@ -86,7 +149,7 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
   zebra crossings where footpaths cross, lane lines and edge lines on motorways and dashed centre
   lines on main roads; footpaths paved, tracks dirt. Railways as ballast, sleepers and two steel rails; trams as rails in
   the street.
-- Buildings with their real roof shapes: plain rectangles get a gable (or hipped ends), and L-, T-
+- Buildings with their real roof shapes (from zoom 15): plain rectangles get a gable (or hipped ends), and L-, T-
   and U-shaped buildings a hipped roof that follows their outline (from a distance-to-edge map of
   each footprint). Roofs carry tile rows, chimneys, dormers, skylights and solar panels on
   south-facing slopes; churches (any building with a place of worship in it) are slate or copper
@@ -112,9 +175,12 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
   contours of the slope.
 - In the **Live** view the colours follow the real season: autumn leaves in October, bare grey
   branches and ploughed fields in winter, fresh green and blossom in the orchards in spring, golden
-  grain at harvest. In winter snow lies above a snow line that drops with
-  latitude and towards the continental east (about 1000 m in the Alps, the ground in Scandinavia
-  and Russia), covering fields, dusting trees and whitening roofs.
+  grain at harvest. The seasons run the other way south of the equator (snow on the Southern Alps
+  and the Andes in July, autumn leaves in Patagonia in April) and fade out across the tropics, set
+  row by row so a tile across the equator turns both ways. In winter snow lies above a snow line that drops with latitude in both hemispheres and
+  towards the continental interiors (about 1000 m in the Alps, the ground in Scandinavia, Siberia
+  and the Prairies, over 5000 m near the equator), covering fields, dusting trees and whitening
+  roofs.
 - Hospitals with a helipad and its red H on the roof, school grounds with asphalt yards and
   painted courts, cliffs where the land rises steeply from the sea, and container stacks along
   port quays.
@@ -138,6 +204,7 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
 | `npm run build:data` | Rebuild `public/data` (vectors, places, labels) from the open data |
 | `npm run build:elevation` | Rebuild the relief grid (`elevation.bin`) from Terrain Tiles |
 | `npm run build:colour` | Rebuild the 8K true-colour raster (`colour/`) from NASA GIBS |
+| `/bench.html` (with `npm run dev`) | Time tile drawing with the real data (ms per tile, zooms 3 – 12) |
 
 Run `build:data` first: the other two read the map's box from its `meta.json`.
 
@@ -148,9 +215,12 @@ The map follows a few cartographic rules so it stays readable as a wallpaper:
 - **One focus per zoom.** Zoomed out: coastlines, countries, capitals and motorways. Mid zooms:
   main roads and towns. Close up: every street, building and tree. Fields, woods and towns are
   flat colour until the zoom where their real detail can be drawn.
-- **A quiet base.** The satellite colour is smoothed when zoomed out, slightly desaturated and
-  lightened, and posterised into flat areas; there is no dithering on land, sea or relief. Hill
-  shading is gentle in the lowlands and strongest in the mountains, with blue-grey shadows.
+- **A quiet base.** Land is a handful of flat biome colours: zoomed out each pixel takes the
+  commonest biome around it, so the map shows broad regions rather than satellite noise; close up
+  the edges of the satellite's kilometre pixels are bent by smooth noise into organic outlines.
+  The sea is flat depth bands with a pale contour line where the floor steps down. There is no
+  dithering on land, sea or relief. Light comes in three steps, gentle in the lowlands and
+  strongest in the mountains, with blue-grey shadows.
 - **Roads by rank.** Motorways stand out; minor roads are thin and blend into the land until you
   zoom in; outlines are a darker shade of each road rather than black.
 - **A label budget.** Countries, capitals, seas and cities always show; other names stop once
@@ -168,25 +238,40 @@ The map follows a few cartographic rules so it stays readable as a wallpaper:
 Every tile is drawn in the browser, pixel by pixel (`src/map/render.ts`): 128 × 128 art pixels per
 tile, scaled up nearest-neighbour, so the map stays crisp at every zoom (1 to 22). Countries, lakes
 and urban areas are filled with a scanline rasteriser, rivers and region lines with Bresenham lines,
-and coastlines, borders and shallows come from the filled pixels. Land colour comes from the 8K
-satellite raster (`src/map/colour.ts`, dithered), relief from elevation (`src/map/dem.ts`,
-`src/map/relief.ts`): stepped, dithered light from the north-west, exaggerated more when zoomed out.
+and coastlines, borders and shallows come from the filled pixels. The land's biomes come from the
+8K satellite raster (`src/map/colour.ts`) in `src/map/biome.ts`: a 64K-entry table sorts every
+colour into a class (snow, rock, forest, lush, olive, tan, sand), and latitude, longitude and height
+then decide the biome (the tan of harvested fields in the Beauce, of Andalusian scrub and of the
+Kazakh steppe is the same colour). The classes were calibrated on colours sampled at known places
+(`src/test/biome.test.ts`). The same module paints the terraces and the stepped light from the
+elevation (`src/map/dem.ts`, `src/map/relief.ts`); `src/map/sea.ts` paints the sea.
 Labels use the map's own bitmap font (`src/map/font.ts`, accents included) and are placed by
 priority without overlapping.
 
 Detail streams in and out with the zoom:
 
-- Natural Earth geometry at four levels of detail, and settlements in a base file plus quadtree
-  tiles (zoom 6 and 8), so village data arrives only when you zoom in.
+- Natural Earth geometry at four levels of detail: the coarsest is one file for the whole world,
+  the finer three come in chunks (Web Mercator tiles at zoom 2, 3 and 4, each clipped with a
+  margin wider than half a map tile), so a view loads only the chunk or two under it. Whole-world
+  copies of the railways and coasts (`public/data/net/`) are what the trains and ferries route on.
+- Settlements in a base file plus quadtree tiles (zoom 6 and 8), so village data arrives only when
+  you zoom in.
 - From zoom 4 the browser streams elevation tiles (Terrain Tiles on AWS), finer as you zoom in.
 - From zoom 7 the browser streams OpenStreetMap vector tiles from OpenFreeMap (`src/map/osm.ts`,
   decoded in a worker, `src/map/osmWorker.ts`): motorways first, then every road class down to
   paths, railways, trams, rivers and canals, land use (woods, fields, parks, industry, airports,
-  beaches), every building footprint from zoom 13, and the names of places, peaks and streets. The
+  beaches), every building footprint from zoom 13 (taken from the four zoom-14 tiles), and the names of places, peaks and streets. The
   centre of the view loads first; tiles that leave the view are dropped from the queue. Past
   zoom 14 (OpenFreeMap's deepest) the same tiles are drawn ever larger; their coordinates are kept
   local to the tile, so they stay exact to a fraction of a pixel at zoom 22. The tiles merge every
   building of one height into one feature; the worker splits them back into one per building.
+- At zoom 10 – 12 each OSM tile also fetches the World Settlement Footprint for the same square from
+  DLR's map server (one 128 px PNG, its opacity the share of each pixel built over); without it the
+  map simply goes by OSM's land use.
+- The world wraps east and west (`src/map/mercator.ts`): the centre's x is kept in [0, 1), tiles past
+  the edges draw the data of their wrapped twin, and everything placed on the map (names, trains,
+  ships, the train being followed, flights to a search result) takes the copy nearest the centre.
+  Outlines cut at 180° draw no line there, and the tiles either side see each other's land.
 
 Each tile is drawn once by day and once by night. Night lights come from a population raster built
 from the place data. In Live mode the sun's position (`src/map/sun.ts`) picks day or night per pixel,
@@ -200,13 +285,24 @@ tiles' water for ships.
 The timetabled services build on that:
 - `src/map/railways.ts` joins Natural Earth's main lines into one graph and lays each route on it
   with Dijkstra, station to station.
+  - `scripts/extra-rails.mjs` draws in by hand the lines Natural Earth is missing (the Ghan north of
+    Alice Springs, the Konkan Railway, Haramain, Etihad Rail, Laos–China and about 55 more), as
+    stations along their real routes. The data build trims the stretch where an end runs along an
+    existing line, joins each end onto the nearest line within 40 km (splitting it there, so the
+    junction survives at every level of detail) and keeps every point, so stations along the way
+    find the line.
   - A leg with no line between its stations, or only by a long way round, runs out of sight: a
     tunnel, a train ferry or a gap in the data.
   - Trains leave every so often from each end, accelerate, brake and wait at each stop.
 - `src/map/ferries.ts` routes each ferry line across the water with A* on a grid of land cells
-  around each leg: fine on short legs (fjords, harbours), coarse on long crossings.
-- `src/map/trains.ts` holds each country's fleet and liveries.
-- `src/test/railways.test.ts` checks that the routes stay on the rails and the ferries off the land.
+  around each leg: fine on short legs (fjords, harbours), coarse on long crossings. A leg with no way
+  through runs straight.
+- `src/map/trains.ts` holds each European country's fleet and liveries; `src/map/world/` the
+  fleets, timetabled services and ferry lines of the rest of the world, a file per region (East
+  Asia, Siberia and Central Asia; South and Southeast Asia and the Middle East; the Americas; Africa
+  and Oceania).
+- `src/test/railways.test.ts` checks that the routes stay on the rails and the ferries off the land;
+  `src/test/world.test.ts` does the same region by region (`-t americas` and so on).
 
 ## Data
 
@@ -216,17 +312,22 @@ The timetabled services build on that:
 - [Natural Earth](https://www.naturalearthdata.com/) 1:10m countries, lakes, rivers (with the Europe
   supplements), region lines, urban areas, glaciers, roads, railways, ports, airports, bathymetry
   and geographic names, and the 1:50m hypsometric relief raster. Public domain.
-- [GeoNames](https://www.geonames.org/) `cities500`: places of 500+ people in every country on the
-  map. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); credited on the page.
+- [GeoNames](https://www.geonames.org/) `cities500`: places of 500+ people in every country of
+  the world (names in other scripts fall back to GeoNames' Latin spelling, which the map's font
+  draws). [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); credited on the page.
 - [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS (SRTM, EU-DEM, GMTED2010,
-  ETOPO1 and others): `scripts/build-elevation.mjs` mosaics zoom-6 tiles into a 3072-wide grid
-  (about 4.7 MB); the browser streams finer tiles straight from AWS.
+  ETOPO1 and others): `scripts/build-elevation.mjs` mosaics zoom-5 tiles into a 4096 × 4096 grid of
+  the world (about 6 MB); from zoom 4 the browser streams finer tiles straight from AWS.
 - [NASA Blue Marble Next Generation](https://visibleearth.nasa.gov/collection/1484/blue-marble) via
-  NASA GIBS: `scripts/build-colour.mjs` mosaics zoom-8 tiles into an 8192 × 9230 raster in WebP
-  chunks (about 6 MB). Public domain.
+  NASA GIBS: `scripts/build-colour.mjs` takes zoom-7 tiles as they are, a 32 768-pixel square of
+  the world, in 1024-pixel WebP chunks, only where there is land (685 chunks, about 41 MB), with a
+  4096-pixel overview. Public domain.
 - [OpenStreetMap](https://www.openstreetmap.org/copyright) via
   [OpenFreeMap](https://openfreemap.org/) (OpenMapTiles schema), streamed at run time. ODbL;
   credited on the page.
+- [World Settlement Footprint 2019](https://geoservice.dlr.de/web/maps/eoc:wsf2019) © DLR, from the
+  DLR EOC map server (WMS), streamed at run time for zoom 10 – 12.
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); credited on the page.
 
 The art (palette, terrain, houses, fields, trains, ships, planes, markers and font) is original to
 this site.

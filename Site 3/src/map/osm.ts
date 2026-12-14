@@ -13,7 +13,24 @@ export const OSM_FROM = 7;
 /** Deepest zoom OpenFreeMap serves; deeper map tiles reuse it. */
 export const OSM_MAX = 14;
 const MAX_IN_FLIGHT = 6;
-const CACHE = 220;
+const CACHE = 260;
+/**
+ * OpenMapTiles thins the buildings at zoom 13 (about two in three are kept, the small ones go):
+ * a zoom-13 tile takes every footprint from its four zoom-14 children instead.
+ */
+const FULL = OSM_MAX - 1;
+/**
+ * Zooms where a house is smaller than a pixel and the tiles carry no buildings at all: the real
+ * built-up area comes from the World Settlement Footprint 2019 (DLR, 10 m from Sentinel-1 and -2,
+ * CC BY 4.0), one 128 px image per tile, where each pixel's opacity is the share of it built over.
+ */
+export const BUILT_FROM = 10;
+export const BUILT_TO = 12;
+const WSF_WMS =
+  "https://geoservice.dlr.de/eoc/land/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=WSF_2019&STYLES=" +
+  "&CRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true";
+const WSF_IN_FLIGHT = 4;
+const R = 20037508.342789244;
 
 /** A name from the tile, placed in Mercator units. */
 export interface OsmLabel {
@@ -31,7 +48,56 @@ export type OsmTile = Record<OsmLayerName, Layer> & {
   labels: OsmLabel[];
   /** The packed layers as they arrived, to hand to the tile workers. */
   raw?: Record<OsmLayerName, ArrayBuffer>;
+  /** Cache key for the workers: it changes as the footprints or the built-up area come in. */
+  key?: string;
+  /** Every building, from the four tiles a zoom deeper (zoom-13 tiles). */
+  full?: boolean;
+  /** Share of each art pixel built over (0 – 255, art × art), from the settlement footprint. */
+  built?: Uint8Array;
 };
+
+/** How complete a tile is: 0 none, then one more for the full footprints and the built-up area. */
+export const osmLevel = (t: OsmTile | null | undefined) => (t ? 1 + (t.full ? 1 : 0) + (t.built ? 1 : 0) : 0);
+
+/**
+ * Join the building layers of a tile's four children into one in the parent's tile units
+ * (parts[k].dx and .dy say which quarter each came from).
+ */
+export function mergeBuildings(parts: { buf: ArrayBuffer; dx: number; dy: number }[]): ArrayBuffer {
+  let nf = 0;
+  let nr = 0;
+  let nfl = 0;
+  for (const p of parts) {
+    const h = new Uint32Array(p.buf, 0, 3);
+    nf += h[0];
+    nr += h[1];
+    nfl += h[2];
+  }
+  const words = 3 + nf * 2 + nr;
+  const out = new ArrayBuffer((words + nfl) * 4);
+  const u = new Uint32Array(out, 0, words);
+  const c = new Float32Array(out, words * 4, nfl);
+  u.set([nf, nr, nfl]);
+  let fo = 3;
+  let ro = 3 + nf * 2;
+  let co = 0;
+  for (const p of parts) {
+    const [pf, pr, pfl] = new Uint32Array(p.buf, 0, 3);
+    const pw = 3 + pf * 2 + pr;
+    const pu = new Uint32Array(p.buf, 0, pw);
+    u.set(pu.subarray(3, 3 + pf * 2), fo);
+    u.set(pu.subarray(3 + pf * 2), ro);
+    fo += pf * 2;
+    ro += pr;
+    const pc = new Float32Array(p.buf, pw * 4, pfl);
+    for (let i = 0; i < pfl; i += 2) {
+      c[co + i] = (pc[i] + p.dx) / 2;
+      c[co + i + 1] = (pc[i + 1] + p.dy) / 2;
+    }
+    co += pfl;
+  }
+  return out;
+}
 
 const keyOf = (z: number, x: number, y: number) => `${z}/${x}/${y}`;
 
@@ -64,6 +130,11 @@ export class OsmStore {
   private templateLoading = false;
   private failures = 0;
   private worker: Worker | null = null;
+  /** Zoom-13 tiles with their children's footprints merged in. */
+  private full = new Map<string, OsmTile>();
+  private wsfQueue: OsmTile[] = [];
+  private wsfBusy = 0;
+  private wsfFailures = 0;
   enabled = true;
 
   constructor(private makeWorker: () => Worker | null = defaultWorker) {}
@@ -72,13 +143,43 @@ export class OsmStore {
   get(z: number, x: number, y: number): OsmTile | null {
     const t = osmTileFor(z, x, y);
     if (!t) return null;
-    const k = keyOf(t.z, t.x, t.y);
+    const v = this.loaded(t.z, t.x, t.y);
+    return v && t.z === FULL ? (this.merged(v) ?? v) : v;
+  }
+
+  private loaded(z: number, x: number, y: number) {
+    const k = keyOf(z, x, y);
     const v = this.tiles.get(k);
     if (v && v !== "loading" && v !== "failed") {
       this.used.set(k, this.tick);
       return v;
     }
     return null;
+  }
+
+  /** A zoom-13 tile with every footprint of its four children, once they have all arrived. */
+  private merged(base: OsmTile) {
+    const k = keyOf(base.z, base.x, base.y);
+    const kids: { buf: ArrayBuffer; dx: number; dy: number }[] = [];
+    for (let dy = 0; dy < 2; dy++)
+      for (let dx = 0; dx < 2; dx++) {
+        const c = this.loaded(base.z + 1, base.x * 2 + dx, base.y * 2 + dy);
+        if (c?.raw) kids.push({ buf: c.raw.building, dx, dy });
+      }
+    const have = this.full.get(k);
+    if (have) return have;
+    if (kids.length < 4 || !base.raw) return null;
+    const building = mergeBuildings(kids);
+    const n = 2 ** base.z;
+    const tile: OsmTile = {
+      ...base,
+      key: k + "f",
+      full: true,
+      raw: { ...base.raw, building },
+      building: parseLayer(building, { ox: base.x / n, oy: base.y / n, k: 1 / n }),
+    };
+    this.full.set(k, tile);
+    return tile;
   }
 
   /** Whether the tile map tile (z, x, y) draws from is queued or on its way. */
@@ -92,7 +193,15 @@ export class OsmStore {
     if (!this.enabled) return;
     const t = osmTileFor(z, x, y);
     if (!t) return;
-    const k = keyOf(t.z, t.x, t.y);
+    // The four children first: the queue serves the newest first, so the tile itself comes before
+    if (t.z === FULL)
+      for (let dy = 1; dy >= 0; dy--) for (let dx = 1; dx >= 0; dx--) this.ask(t.z + 1, t.x * 2 + dx, t.y * 2 + dy);
+    this.ask(t.z, t.x, t.y);
+  }
+
+  private ask(z: number, x: number, y: number) {
+    const t = { z, x, y };
+    const k = keyOf(z, x, y);
     const have = this.tiles.get(k);
     if (have) {
       if (have !== "loading" && have !== "failed") this.used.set(k, this.tick);
@@ -124,6 +233,37 @@ export class OsmStore {
     this.trim();
     this.version++;
     this.onChange();
+    // Live only (tests hand tiles in directly): the built-up area for the zooms without buildings
+    if (this.worker && z >= BUILT_FROM && z <= BUILT_TO && this.wsfFailures < 10) {
+      this.wsfQueue.push(tile);
+      // Panning on leaves old requests behind: the newest go first and the oldest are dropped
+      if (this.wsfQueue.length > 48) this.wsfQueue.shift();
+      this.pumpWsf();
+    }
+  }
+
+  private pumpWsf() {
+    while (this.wsfBusy < WSF_IN_FLIGHT && this.wsfQueue.length) {
+      const tile = this.wsfQueue.pop()!;
+      if (this.tiles.get(keyOf(tile.z, tile.x, tile.y)) !== tile) continue;
+      this.wsfBusy++;
+      void loadBuilt(tile.z, tile.x, tile.y).then(
+        (built) => {
+          this.wsfBusy--;
+          this.wsfFailures = 0;
+          tile.built = built;
+          tile.key = keyOf(tile.z, tile.x, tile.y) + "w";
+          this.version++;
+          this.onChange();
+          this.pumpWsf();
+        },
+        () => {
+          this.wsfBusy--;
+          this.wsfFailures++;
+          this.pumpWsf();
+        }
+      );
+    }
   }
 
   private async loadTemplate() {
@@ -189,6 +329,7 @@ export class OsmStore {
       .forEach((k) => {
         this.tiles.delete(k);
         this.used.delete(k);
+        this.full.delete(k);
       });
   }
 
@@ -203,6 +344,25 @@ export class OsmStore {
     this.worker?.terminate();
     this.worker = null;
   }
+}
+
+/** The settlement footprint over tile (z, x, y): the opacity of each of its 128 × 128 pixels. */
+async function loadBuilt(z: number, x: number, y: number) {
+  const n = 2 ** z;
+  const x0 = -R + (2 * R * x) / n;
+  const y1 = R - (2 * R * y) / n;
+  const size = (2 * R) / n;
+  const bbox = [x0, y1 - size, x0 + size, y1].map((v) => v.toFixed(2)).join(",");
+  const res = await fetch(`${WSF_WMS}&WIDTH=128&HEIGHT=128&BBOX=${bbox}`);
+  if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/")) throw new Error("no image");
+  const bmp = await createImageBitmap(await res.blob());
+  const cv = new OffscreenCanvas(128, 128);
+  const ctx = cv.getContext("2d")!;
+  ctx.drawImage(bmp, 0, 0, 128, 128);
+  const px = ctx.getImageData(0, 0, 128, 128).data;
+  const out = new Uint8Array(128 * 128);
+  for (let i = 0; i < out.length; i++) out[i] = px[i * 4 + 3];
+  return out;
 }
 
 function defaultWorker() {

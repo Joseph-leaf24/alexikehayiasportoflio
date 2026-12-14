@@ -2,11 +2,10 @@
  * Builds the compact map data the site loads, from open data:
  *   - Natural Earth 1:10m vectors (public domain): countries, lakes, rivers, region lines, urban areas, glaciers
  *   - Natural Earth 1:50m hypsometric raster (public domain): land tint and relief
- *   - GeoNames cities500 (CC BY 4.0): every settlement of 500+ people in Europe
+ *   - GeoNames cities500 (CC BY 4.0): every settlement of 500+ people in the world
  *
- * The map is the continent of Europe, with Turkey, Russia (west of the Urals), the Caucasus and
- * Cyprus, and North Africa. Land of Asia inside the box (the Middle East) is left as sea,
- * and everything drawn on it (rivers, roads, places, labels) is left out.
+ * The map is the whole world in Web Mercator, from 85°S to 85°N, every continent in the same
+ * detail.
  *
  * Downloads are cached in .cache/ (git-ignored). Output goes to public/data/:
  *   meta.json            countries, bounds, level-of-detail table, place-tile index, search-shard list
@@ -23,6 +22,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { unzipSync, strFromU8 } from "fflate";
 import sharp from "sharp";
+import { EXTRA_RAILS } from "./extra-rails.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = path.join(ROOT, ".cache");
@@ -55,10 +55,10 @@ const SOURCES = {
 };
 
 /** Geometry is clipped to this box (degrees); the view may pan over a slightly smaller one. */
-const CLIP = { west: -33, east: 66, south: 25, north: 81 };
-const VIEW = { west: -31.5, east: 64, south: 26.5, north: 80 };
-/** What the map opens on: Europe from Portugal to the Urals, the North African coast to the North Cape. */
-const HOME = { west: -11, east: 52, south: 31, north: 71.5 };
+const CLIP = { west: -180, east: 180, south: -85, north: 85 };
+const VIEW = { west: -180, east: 180, south: -85, north: 85 };
+/** What the map opens on: the whole globe, from the Southern Ocean to the Arctic. */
+const HOME = { west: -170, east: 180, south: -58, north: 78 };
 
 /** Art pixels per tile edge; the client draws one tile per 2^z of the world at zoom z. */
 const ART = 128;
@@ -80,17 +80,49 @@ const EU = new Set(
     " "
   )
 );
-/** Countries that reach into Asia but belong on this map (Natural Earth files them under Asia). */
-const TRANSCONTINENTAL = new Set(["TUR", "CYP", "CYN", "CNM", "ESB", "WSB", "GEO", "ARM", "AZE", "KAZ"]);
-const included = (p) => p.CONTINENT === "Europe" || p.CONTINENT === "Africa" || TRANSCONTINENTAL.has(p.ADM0_A3);
-/** Label points for countries whose own lies outside the box (Russia's is in Siberia). */
-const LABEL_AT = { RUS: [44, 58], KAZ: [55, 48.5], EGY: [30.5, 28.6] };
-/** GeoNames codes of places that Natural Earth counts in a bigger country. */
-const EXTRA_ISO2 = ["AX", "SJ", "FO", "GG", "JE", "IM", "GI", "XK"];
+/** Every country is on the map. */
+const included = () => true;
+/** Label points for countries whose own sits awkwardly (Natural Earth's Russia is fine at world scale). */
+const LABEL_AT = {};
+/** GeoNames codes of places that Natural Earth counts in a bigger country (or files oddly). */
+const EXTRA_ISO2 = [
+  "AX",
+  "SJ",
+  "FO",
+  "GG",
+  "JE",
+  "IM",
+  "GI",
+  "XK",
+  "GF",
+  "GP",
+  "MQ",
+  "RE",
+  "YT",
+  "BQ",
+  "CW",
+  "SX",
+  "UM",
+  "HK",
+  "MO",
+  "TW",
+  "PS",
+  "EH",
+  "BV",
+  "HM",
+  "TF",
+  "IO",
+  "CC",
+  "CX",
+  "NF",
+  "TK",
+  "WF",
+  "PN",
+];
 /** Natural Earth splits these off; on this map they belong to the member state. */
 const MERGE = { ALD: "FIN", CYN: "CYP", CNM: "CYP" };
-/** Mostly outside the map; a sliver of it would only show as a cut-off edge. */
-const DROP = new Set(["GRL"]);
+/** Nothing is dropped any more. */
+const DROP = new Set();
 /** GeoNames feature codes that are not settlements of their own (districts, ruins, historical). */
 const SKIP_CODES = new Set(["PPLX", "PPLH", "PPLQ", "PPLW", "PPLCH", "PPLCD"]);
 
@@ -255,17 +287,20 @@ function polygonLods(geometry, maxZ = Infinity) {
   });
 }
 
-function lineLods(geometry) {
+/** A line at each level of detail; `keep` keeps every vertex (the hand-drawn railways' stations). */
+function lineLods(geometry, keep = false) {
   const lines = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates;
   const runs = lines.flatMap(clipLine).map(project);
   return LODS.map((lod) => {
     const px = pxAt(lod.z);
-    return runs.map((r) => simplify(r, px * 0.4)).filter((r) => r.length >= 4 && extent(r).w + extent(r).h > px);
+    return runs
+      .map((r) => (keep ? r.slice() : simplify(r, px * 0.4)))
+      .filter((r) => r.length >= 4 && (keep || extent(r).w + extent(r).h > px));
   });
 }
 
 /** Binary layout: u32 [features, rings, floats] · u32 [attr, ringCount]×features · u32 ringLen×rings · f32 coords. */
-function writeLayer(name, lodIndex, features) {
+function layerBytes(features) {
   const feats = features.filter((f) => f.rings.length);
   const rings = feats.flatMap((f) => f.rings);
   const floats = rings.reduce((n, r) => n + r.length, 0);
@@ -284,21 +319,134 @@ function writeLayer(name, lodIndex, features) {
   for (const r of rings) u[o++] = r.length / 2;
   let k = 0;
   for (const r of rings) for (const v of r) f[k++] = v;
-  fs.writeFileSync(path.join(OUT, `${name}-${lodIndex}.bin`), Buffer.from(buf));
-  return buf.byteLength;
+  return Buffer.from(buf);
+}
+
+// Level 0 is one file for the whole world. The finer levels are cut into chunks (Web Mercator
+// tiles at CHUNK_Z[lod]), each holding every layer clipped to the chunk plus a margin wider than
+// half a map tile at that level, so a tile only ever needs the one chunk its centre lies in.
+const CHUNK_Z = [0, 2, 3, 4];
+const CHUNK_MARGIN = 1 / 8;
+const POLYGON_LAYERS = new Set(["countries", "lakes", "urban", "glaciers", "depth"]);
+/** Whole-world copies the trains and ferries route on (and the tests read). */
+const NET = { rails: [2], countries: [1, 2], lakes: [2] };
+/** chunks[lod] = Map("cx-cy" → [[layer name, Buffer]…]) */
+const chunks = LODS.map(() => new Map());
+fs.rmSync(path.join(OUT, "chunks"), { recursive: true, force: true });
+fs.rmSync(path.join(OUT, "net"), { recursive: true, force: true });
+fs.mkdirSync(path.join(OUT, "net"), { recursive: true });
+for (const f of fs.readdirSync(OUT)) if (/^[a-z]+-[1-9]\.bin$/.test(f)) fs.rmSync(path.join(OUT, f));
+
+/** Sutherland–Hodgman on a flat projected ring against a box. */
+function clipFlatRing(flat, b) {
+  let pts = [];
+  for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+  const box = { west: b.x0, east: b.x1, south: b.y0, north: b.y1 };
+  // clipRing works in lon/lat (south < north); in Mercator y grows southwards, which is the same test
+  pts = clipRing(pts, box);
+  return pts.flat();
+}
+/** The runs of a flat projected line inside a box (one point beyond each end kept). */
+function clipFlatLine(flat, b) {
+  const inside = (i) => flat[i] >= b.x0 && flat[i] <= b.x1 && flat[i + 1] >= b.y0 && flat[i + 1] <= b.y1;
+  const runs = [];
+  let run = [];
+  const n = flat.length;
+  for (let i = 0; i < n; i += 2) {
+    const keep = inside(i) || (i > 0 && inside(i - 2)) || (i + 2 < n && inside(i + 2));
+    if (keep) run.push(flat[i], flat[i + 1]);
+    else if (run.length) {
+      if (run.length >= 4) runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length >= 4) runs.push(run);
+  return runs;
 }
 
 function writeLayerLods(name, items, lodFilter = () => true) {
-  const sizes = LODS.map((lod, i) =>
-    lodFilter(lod, i)
-      ? writeLayer(
-          name,
-          i,
-          items.filter((it) => it.show(lod)).map((it) => ({ attr: it.attr, rings: it.lods[i] }))
-        )
-      : 0
-  );
+  const poly = POLYGON_LAYERS.has(name);
+  const sizes = LODS.map((lod, i) => {
+    if (!lodFilter(lod, i)) return 0;
+    const feats = items.filter((it) => it.show(lod)).map((it) => ({ attr: it.attr, rings: it.lods[i] }));
+    if (i === 0 || NET[name]?.includes(i)) {
+      const bytes = layerBytes(feats);
+      fs.writeFileSync(path.join(OUT, i === 0 ? `${name}-0.bin` : `net/${name}-${i}.bin`), bytes);
+      if (i === 0) return bytes.length;
+    }
+    // Chunks: bucket each ring by the chunks its box (plus margin) touches, then clip it there
+    const n = 2 ** CHUNK_Z[i];
+    const buckets = new Map();
+    feats.forEach((ft, fi) => {
+      for (const r of ft.rings) {
+        const e = extent(r);
+        const m = CHUNK_MARGIN / n;
+        const cx0 = Math.max(0, Math.floor((e.x0 - m) * n));
+        const cx1 = Math.min(n - 1, Math.floor((e.x1 + m) * n));
+        const cy0 = Math.max(0, Math.floor((e.y0 - m) * n));
+        const cy1 = Math.min(n - 1, Math.floor((e.y1 + m) * n));
+        for (let cy = cy0; cy <= cy1; cy++)
+          for (let cx = cx0; cx <= cx1; cx++) {
+            const b = {
+              x0: (cx - CHUNK_MARGIN) / n,
+              x1: (cx + 1 + CHUNK_MARGIN) / n,
+              y0: (cy - CHUNK_MARGIN) / n,
+              y1: (cy + 1 + CHUNK_MARGIN) / n,
+            };
+            let parts;
+            if (r.length === 2) parts = r[0] >= b.x0 && r[0] <= b.x1 && r[1] >= b.y0 && r[1] <= b.y1 ? [r] : [];
+            else if (e.x0 >= b.x0 && e.x1 <= b.x1 && e.y0 >= b.y0 && e.y1 <= b.y1) parts = [r];
+            else if (poly) {
+              const c = clipFlatRing(r, b);
+              parts = c.length >= 6 ? [c] : [];
+            } else parts = clipFlatLine(r, b);
+            if (!parts.length) continue;
+            const k = `${cx}-${cy}`;
+            if (!buckets.has(k)) buckets.set(k, new Map());
+            const byFeat = buckets.get(k);
+            if (!byFeat.has(fi)) byFeat.set(fi, { attr: ft.attr, rings: [] });
+            byFeat.get(fi).rings.push(...parts);
+          }
+      }
+    });
+    let total = 0;
+    for (const [k, byFeat] of buckets) {
+      const bytes = layerBytes([...byFeat.values()]);
+      total += bytes.length;
+      if (!chunks[i].has(k)) chunks[i].set(k, []);
+      chunks[i].get(k).push([name, bytes]);
+    }
+    return total;
+  });
   console.log(name.padEnd(10), sizes.map((s) => (s / 1024).toFixed(0) + "k").join(" "));
+}
+
+/**
+ * One file per chunk: u32 layerCount, then per layer u32 nameIndex (in LAYER_NAMES) and u32 byte
+ * length, then the layers' bytes one after another (each a multiple of 4 bytes long).
+ */
+const LAYER_NAMES = ["countries", "depth", "lakes", "rivers", "regions", "urban", "glaciers", "roads", "rails"];
+function writeChunks() {
+  const have = {};
+  LODS.forEach((lod, i) => {
+    if (i === 0) return;
+    fs.mkdirSync(path.join(OUT, "chunks", String(i)), { recursive: true });
+    let bytes = 0;
+    for (const [k, list] of chunks[i]) {
+      const head = new Uint32Array(1 + list.length * 2);
+      head[0] = list.length;
+      list.forEach(([name, b], j) => {
+        head[1 + j * 2] = LAYER_NAMES.indexOf(name);
+        head[2 + j * 2] = b.length;
+      });
+      const file = Buffer.concat([Buffer.from(head.buffer), ...list.map(([, b]) => b)]);
+      fs.writeFileSync(path.join(OUT, "chunks", String(i), `${k}.bin`), file);
+      bytes += file.length;
+    }
+    have[i] = [...chunks[i].keys()].sort();
+    console.log(`chunks ${i}  `, chunks[i].size, "files", (bytes / 1048576).toFixed(1) + " MB");
+  });
+  return have;
 }
 
 const touchesClip = (f) => {
@@ -408,6 +556,10 @@ const onMapLand = (f) => {
   visit(f.geometry.coordinates);
   return hit;
 };
+// The colour and elevation scripts read the mask to skip open ocean
+fs.mkdirSync(CACHE, { recursive: true });
+fs.writeFileSync(path.join(CACHE, "landmask.json"), JSON.stringify({ ...CLIP, res: MASK_RES, w: mw, h: mh }));
+fs.writeFileSync(path.join(CACHE, "landmask.bin"), mask);
 const pointOnLand = (f) => f.geometry && onLand(f.geometry.coordinates[0], f.geometry.coordinates[1], 2);
 console.log(
   "land mask ",
@@ -456,10 +608,8 @@ const urbanItems = (await geojson("urban"))
   .map((f) => ({ attr: 0, lods: polygonLods(f.geometry), show: () => true }));
 writeLayerLods("urban", urbanItems, (lod) => lod.minZoom >= 7);
 
-// Greenland's ice (everything west of Iceland) goes with Greenland
-const maxLon = (c) => (typeof c[0] === "number" ? c[0] : Math.max(...c.map(maxLon)));
 const glacierItems = (await geojson("glaciers"))
-  .filter((f) => f.geometry && touchesClip(f) && maxLon(f.geometry.coordinates) > -25 && onMapLand(f))
+  .filter((f) => f.geometry && touchesClip(f) && onMapLand(f))
   .map((f) => ({ attr: 0, lods: polygonLods(f.geometry), show: () => true }));
 writeLayerLods("glaciers", glacierItems);
 
@@ -479,11 +629,6 @@ for (const [key, level] of DEPTHS)
   for (const f of await geojson(key))
     if (f.geometry && touchesClip(f))
       depthItems.push({ attr: level, lods: polygonLods(f.geometry, 7), show: () => true });
-// Land of other continents is open sea on this map (attr 6: drawn as deep water, and nothing that
-// OpenStreetMap has there is drawn on it). Simplified like the countries, so the borders meet.
-for (const f of await geojson("countries"))
-  if (f.geometry && touchesClip(f) && !included(f.properties))
-    depthItems.push({ attr: 6, lods: polygonLods(f.geometry), show: () => true });
 writeLayerLods("depth", depthItems);
 
 // Roads, railways, ferries ------------------------------------------------------------------
@@ -505,12 +650,138 @@ const roadItems = (await geojson("roads"))
   .sort((a, b) => (b.attr & 255) - (a.attr & 255));
 writeLayerLods("roads", roadItems);
 
-const railItems = (await geojson("rails"))
+/**
+ * Natural Earth's railways plus the lines it is missing (extra-rails.mjs). Each extra line loses
+ * the stretch at either end that runs along an existing line, then its ends are joined onto the
+ * nearest line within 40 km: the existing line is split there, so the junction is a vertex of both
+ * at every level of detail (the trains' graph joins lines at shared vertices).
+ */
+function withExtraRails(features) {
+  const lines = []; // [featureIndex, lineIndex, coords]
+  features.forEach((f, fi) => {
+    if (!f.geometry || f.properties.featurecla !== "Railroad") return;
+    const g = f.geometry;
+    (g.type === "LineString" ? [g.coordinates] : g.coordinates).forEach((c, li) => lines.push([fi, li, c]));
+  });
+  const CELL = 0.1;
+  const grid = new Map();
+  lines.forEach(([, , c], k) => {
+    for (let s = 0; s + 1 < c.length; s++) {
+      const [x0, x1] = [Math.min(c[s][0], c[s + 1][0]), Math.max(c[s][0], c[s + 1][0])];
+      const [y0, y1] = [Math.min(c[s][1], c[s + 1][1]), Math.max(c[s][1], c[s + 1][1])];
+      for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
+        for (let gy = Math.floor(y0 / CELL); gy <= Math.floor(y1 / CELL); gy++) {
+          const key = gx + ":" + gy;
+          if (!grid.has(key)) grid.set(key, []);
+          grid.get(key).push([k, s]);
+        }
+    }
+  });
+  /** The nearest point on an existing line within `maxKm`: { d, p, k, s, t } or null. */
+  const nearest = (lon, lat, maxKm, midOnly = false) => {
+    const kx = 111.32 * Math.cos((lat * Math.PI) / 180);
+    const ky = 110.57;
+    const r = Math.ceil(maxKm / ky / CELL) + 1;
+    const cx = Math.floor(lon / CELL);
+    const cy = Math.floor(lat / CELL);
+    let best = null;
+    for (let gx = cx - r; gx <= cx + r; gx++)
+      for (let gy = cy - r; gy <= cy + r; gy++)
+        for (const [k, s] of grid.get(gx + ":" + gy) ?? []) {
+          const c = lines[k][2];
+          const ax = (c[s][0] - lon) * kx;
+          const ay = (c[s][1] - lat) * ky;
+          const bx = (c[s + 1][0] - lon) * kx;
+          const by = (c[s + 1][1] - lat) * ky;
+          const len = (bx - ax) ** 2 + (by - ay) ** 2;
+          const t = len ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / len)) : 0;
+          const d = Math.hypot(ax + (bx - ax) * t, ay + (by - ay) * t);
+          const loose = (s === 0 && t < 1e-9) || (s === c.length - 2 && t > 1 - 1e-9);
+          if (midOnly && loose) continue;
+          if (d <= maxKm && (!best || d < best.d)) best = { d, k, s, t };
+        }
+    if (best) {
+      const c = lines[best.k][2];
+      best.p = [
+        round7(c[best.s][0] + (c[best.s + 1][0] - c[best.s][0]) * best.t),
+        round7(c[best.s][1] + (c[best.s + 1][1] - c[best.s][1]) * best.t),
+      ];
+    }
+    return best;
+  };
+  const splits = new Map(); // line k -> [{ s, t, p }]
+  const extra = [];
+  for (const line of EXTRA_RAILS) {
+    // A vertex every 4 km or so: stations along a long straight stretch still find the line
+    const pts = [];
+    line.pts.forEach(([lat, lon], i) => {
+      if (i) {
+        const [plon, plat] = pts.at(-1);
+        const km = Math.hypot((lon - plon) * 111.32 * Math.cos((lat * Math.PI) / 180), (lat - plat) * 110.57);
+        const n = Math.ceil(km / 4);
+        for (let k = 1; k < n; k++)
+          pts.push([round7(plon + ((lon - plon) * k) / n), round7(plat + ((lat - plat) * k) / n)]);
+      }
+      pts.push([lon, lat]);
+    });
+    // Trim the ends while they run along an existing line (the whole step, not just its vertices)
+    const near = (a, b) => [0, 0.5, 1].every((t) => nearest(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 3));
+    if (line.trim !== false) {
+      while (pts.length > 2 && near(pts[0], pts[1])) pts.shift();
+      while (pts.length > 2 && near(pts.at(-1), pts.at(-2))) pts.pop();
+    }
+    for (const end of [0, 1]) {
+      const p = end ? pts.at(-1) : pts[0];
+      const n = nearest(p[0], p[1], 40, line.snap !== "any");
+      if (!n || n.d < 1e-6) continue;
+      if (!splits.has(n.k)) splits.set(n.k, []);
+      splits.get(n.k).push(n);
+      if (end) pts.push(n.p);
+      else pts.unshift(n.p);
+    }
+    extra.push({
+      type: "Feature",
+      properties: { featurecla: "Railroad", category: 1, name: line.name, extra: true },
+      geometry: { type: "LineString", coordinates: pts },
+    });
+  }
+  // Split the existing lines at the junctions
+  const pieces = new Map(); // feature index -> replaced lines
+  lines.forEach(([fi, , c], k) => {
+    const at = (splits.get(k) ?? []).sort((a, b) => a.s - b.s || a.t - b.t);
+    let out = [c];
+    if (at.length) {
+      out = [];
+      let cur = [c[0]];
+      let s = 0;
+      for (const sp of at) {
+        for (; s < sp.s; s++) cur.push(c[s + 1]);
+        cur.push(sp.p);
+        out.push(cur);
+        cur = [sp.p];
+      }
+      for (; s + 1 < c.length; s++) cur.push(c[s + 1]);
+      out.push(cur);
+    }
+    if (!pieces.has(fi)) pieces.set(fi, []);
+    pieces.get(fi).push(...out.filter((r) => r.length >= 2));
+  });
+  const joined = [...splits.values()].reduce((a, b) => a + b.length, 0);
+  console.log(`  extra railways: ${extra.length} lines, ${joined} junctions`);
+  return [
+    ...features.map((f, fi) =>
+      pieces.has(fi) ? { ...f, geometry: { type: "MultiLineString", coordinates: pieces.get(fi) } } : f
+    ),
+    ...extra,
+  ];
+}
+
+const railItems = withExtraRails(await geojson("rails"))
   .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla === "Railroad" && onMapLand(f))
   .map((f) => {
     const cat = f.properties.category ?? 3;
     const mz = cat <= 1 ? 5.5 : cat === 2 ? 7 : 8;
-    return { attr: Math.round(mz * 10), lods: lineLods(f.geometry), show: inLod(mz) };
+    return { attr: Math.round(mz * 10), lods: lineLods(f.geometry, !!f.properties.extra), show: inLod(mz) };
   });
 writeLayerLods("rails", railItems, (lod) => lod.minZoom >= 5);
 
@@ -555,7 +826,9 @@ const addLabel = (name, pt, kind, minZoom) => {
 for (const f of await geojson("marine")) {
   const p = f.properties;
   if (!f.geometry || !touchesClip(f) || !p.name || p.featurecla === "generic") continue;
-  addLabel(p.name.replace(/ Ocean$/, ""), interiorPoint(f.geometry), 0, Math.max(2.5, (p.min_label ?? 5) - 0.5));
+  // A few come in capitals (INDIAN OCEAN): title-case them
+  const nm = p.name === p.name.toUpperCase() ? p.name.toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase()) : p.name;
+  addLabel(nm.replace(/ Ocean$/, ""), interiorPoint(f.geometry), 0, Math.max(2.5, (p.min_label ?? 5) - 0.5));
 }
 for (const f of await geojson("geoRegions")) {
   const p = f.properties;
@@ -564,7 +837,7 @@ for (const f of await geojson("geoRegions")) {
   const at = interiorPoint(f.geometry);
   if (!at) continue;
   const [lon, lat] = [at[0] * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * at[1]))) * 180) / Math.PI];
-  if (p.REGION !== "Europe" && !onLand(lon, lat, 0)) continue;
+  if (!onLand(lon, lat, 1)) continue;
   addLabel(p.NAME, at, 1, Math.max(4, (p.MIN_LABEL ?? 6) - 0.5));
 }
 for (const f of [...(await geojson("lakes")), ...(await geojson("lakesEurope"))]) {
@@ -630,15 +903,24 @@ console.log(
 );
 
 // Terrain -----------------------------------------------------------------------------------
-// The raster is 30 cells per degree, equirectangular. Each cell is classed by the hue of the
-// hypsometric tint (green lowland → brown highland → pale peaks) and by its relief shading.
-const RES = 30;
+// The source raster is 30 cells per degree, equirectangular; the grid is half that (about 7 km a
+// cell), small enough for every tile worker to keep a copy of the whole world. Each cell is classed
+// by the hue of the hypsometric tint (green lowland → brown highland → pale peaks) and by its
+// relief shading.
+const SRC_RES = 30;
+const RES = 15;
 const tw = (CLIP.east - CLIP.west) * RES;
 const th = (CLIP.north - CLIP.south) * RES;
 const tifZip = unzipSync(fs.readFileSync(await cached(SOURCES.relief)), { filter: (f) => f.name.endsWith(".tif") });
 const { data: rgb } = await sharp(Buffer.from(Object.values(tifZip)[0]), { limitInputPixels: false })
-  .extract({ left: (CLIP.west + 180) * RES, top: (90 - CLIP.north) * RES, width: tw, height: th })
+  .extract({
+    left: (CLIP.west + 180) * SRC_RES,
+    top: (90 - CLIP.north) * SRC_RES,
+    width: (CLIP.east - CLIP.west) * SRC_RES,
+    height: (CLIP.north - CLIP.south) * SRC_RES,
+  })
   .removeAlpha()
+  .resize(tw, th, { kernel: "mitchell" })
   .raw()
   .toBuffer({ resolveWithObject: true });
 const lum = new Float32Array(tw * th);
@@ -693,8 +975,11 @@ for (const line of strFromU8(placeZip["cities500.txt"]).split("\n")) {
   const capital = code === "PPLC";
   const kind = capital ? 3 : pop >= 100000 ? 2 : pop >= 10000 ? 1 : 0;
   const weight = code === "PPLA" ? 3 : code === "PPLA2" ? 1.5 : 1;
+  // The map's font is Latin (with accents): other scripts fall back to GeoNames' ASCII name
+  const name = /[^\u0020-\u024f\u1e00-\u1eff]/.test(c[1]) ? c[2] : c[1];
+  if (!name) continue;
   places.push({
-    name: c[1],
+    name,
     x: mercX(lon),
     y: mercY(lat),
     pop,
@@ -816,6 +1101,7 @@ for (const [k, list] of shards) fs.writeFileSync(path.join(OUT, "search", `${k}.
 console.log("search    ", shards.size, "shards");
 
 // Meta --------------------------------------------------------------------------------------
+const chunkHave = writeChunks();
 const meta = {
   art: ART,
   tilePx: TILE_PX,
@@ -829,6 +1115,7 @@ const meta = {
   maxPlaceZoom: MAX_PLACE_ZOOM,
   searchShards: [...shards.keys()].sort(),
   layers: { regions: [1, 2, 3], urban: [2, 3], rails: [1, 2, 3] },
+  chunks: { zoom: CHUNK_Z, margin: CHUNK_MARGIN, have: chunkHave },
 };
 fs.writeFileSync(path.join(OUT, "meta.json"), JSON.stringify(meta));
 console.log("done:", countries.length, "countries,", countries.filter((c) => c.eu).length, "EU members");

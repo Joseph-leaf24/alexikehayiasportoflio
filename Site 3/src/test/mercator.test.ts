@@ -7,6 +7,7 @@ import {
   screenToWorld,
   visibleTiles,
   worldToScreen,
+  wrapSpans,
   xToLon,
   yToLat,
   zoomAround,
@@ -40,10 +41,31 @@ describe("mercator", () => {
     expect(after.y).toBeCloseTo(before.y, 12);
   });
 
-  it("clamps the centre and zoom", () => {
+  it("clamps the centre north and south and the zoom, and wraps it east and west", () => {
     const b = { x0: 0.4, x1: 0.6, y0: 0.3, y1: 0.4 };
-    expect(clampView({ ...view, cx: 0.9, cy: 0.1, zoom: 30 }, b, 2, 14)).toMatchObject({ cx: 0.6, cy: 0.3, zoom: 14 });
+    expect(clampView({ ...view, cx: 0.9, cy: 0.1, zoom: 30 }, b, 2, 14)).toMatchObject({ cx: 0.9, cy: 0.3, zoom: 14 });
+    expect(clampView({ ...view, cx: 1.25 }, b, 2, 14).cx).toBeCloseTo(0.25, 12);
+    expect(clampView({ ...view, cx: -0.1 }, b, 2, 14).cx).toBeCloseTo(0.9, 12);
     expect(clampView({ ...view, zoom: 0 }, b, 2, 14).zoom).toBe(2);
+  });
+
+  it("goes on round the world past 180°", () => {
+    // Looking at the date line: a place just east of it shows to the right, not a world away
+    const v = { ...view, cx: 0.999, zoom: 6 };
+    const s = worldToScreen(v, 384, 0.001, v.cy);
+    expect(s.x).toBeCloseTo(500 + 0.002 * 384 * 64, 6);
+    const t = visibleTiles(v, 384, 6);
+    expect(t.x0).toBeLessThan(64);
+    expect(t.x1).toBeGreaterThanOrEqual(64);
+    expect(wrapSpans(0.9, 1.1).map((s) => s.map((x) => +x.toFixed(6)))).toEqual([
+      [0.9, 1],
+      [0, 0.1],
+    ]);
+    expect(wrapSpans(-0.2, 0.1).map((s) => s.map((x) => +x.toFixed(6)))).toEqual([
+      [0.8, 1],
+      [0, 0.1],
+    ]);
+    expect(wrapSpans(0.2, 0.3)).toHaveLength(1);
   });
 
   it("fits a box and lists the tiles a view covers", () => {

@@ -443,15 +443,31 @@ export class Atmosphere {
     ctx.globalAlpha = 1;
   }
 
-  /** Highest of all: the northern lights, at night over the far north, swaying slowly. */
+  /**
+   * Highest of all: the northern lights at night over the far north, and the southern lights over
+   * the Southern Ocean, swaying slowly.
+   */
   drawAurora(ctx: CanvasRenderingContext2D, f: Frame, latToY: (lat: number) => number) {
+    if (this.host.view.zoom >= 9) return;
+    this.curtains(ctx, f, latToY, 73, 64, 66);
+    this.curtains(ctx, f, latToY, -60, -68, -66);
+  }
+
+  /** Curtains of light from the latitude `foot` up towards `top`, where it is dark at `ref`. */
+  private curtains(
+    ctx: CanvasRenderingContext2D,
+    f: Frame,
+    latToY: (lat: number) => number,
+    top: number,
+    foot: number,
+    ref: number
+  ) {
     const v = this.host.view;
-    if (v.zoom >= 9) return;
-    const yTop = ((latToY(73) * f.W + f.oy) * f.dpr) | 0;
-    const yBase = ((latToY(64) * f.W + f.oy) * f.dpr) | 0;
+    const yTop = ((latToY(top) * f.W + f.oy) * f.dpr) | 0;
+    const yBase = ((latToY(foot) * f.W + f.oy) * f.dpr) | 0;
     if (yBase < 0 || yTop > f.height) return;
     const midX = v.cx;
-    if (this.host.darkAt(midX, latToY(66)) < 0.6) return;
+    if (this.host.darkAt(midX, latToY(ref)) < 0.6) return;
     const sec = f.t / 1000;
     const u = Math.max(2, Math.round(3 * f.dpr));
     const prev = ctx.globalCompositeOperation;
@@ -465,7 +481,7 @@ export class Atmosphere {
       const base =
         yBase + (yTop - yBase) * (0.35 + 0.25 * Math.sin(k * 0.9 + sec * 0.25) + 0.12 * Math.sin(k * 2.3 - sec * 0.4));
       const strength = Math.max(0, Math.sin(k * 0.6 + sec * 0.15) * 0.6 + noise(k * 0.5, sec * 0.2, 3) * 0.7 - 0.25);
-      if (strength <= 0 || this.host.darkAt(mx, latToY(66)) < 0.6) continue;
+      if (strength <= 0 || this.host.darkAt(mx, latToY(ref)) < 0.6) continue;
       const height = (yBase - yTop) * (0.35 + 0.45 * noise(k * 1.3, sec * 0.3, 5));
       for (let d = 0; d < height; d += u) {
         const t = d / height;

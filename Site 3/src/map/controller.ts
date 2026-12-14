@@ -22,6 +22,9 @@ import {
   visibleTiles,
   worldPx,
   worldToScreen,
+  wrapDx,
+  wrapSpans,
+  wrapX,
   xToLon,
   yToLat,
   zoomAround,
@@ -31,12 +34,13 @@ import { LABELS_DARK, LABELS_LIGHT, STYLES, css, night, type LabelTheme, type St
 import { OSM_LABEL } from "./osmCodes";
 import { FEAT, TOWN_ZOOM, bayer, renderTile } from "./render";
 import { DETAIL_FROM, type ColourStore } from "./colour";
+import { BIOME_NAMES, NO_BIOME, biomeAt } from "./biome";
 import type { Elevation } from "./dem";
-import type { OsmLabel, OsmStore, OsmTile } from "./osm";
+import { osmLevel, type OsmLabel, type OsmStore, type OsmTile } from "./osm";
 import type { TilePool, TileJob } from "./tilePool";
 import type { MapData, PlaceStore } from "./store";
 import { darkness, subsolarPoint, sunAltitude } from "./sun";
-import { LabelKind, PlaceKind, type Place } from "./types";
+import { LabelKind, PlaceKind, type LabelRec, type Place } from "./types";
 
 export const MAX_ZOOM = 22;
 
@@ -69,8 +73,8 @@ export interface TileEntry {
   /** How wintry the tile was drawn (0 none – 1 deep winter), and the month (-1 outside live). */
   winter: number;
   month: number;
-  /** Whether OpenStreetMap detail was drawn in, and which true-colour raster (0 none, 1 overview, 2 8K). */
-  osm: boolean;
+  /** How much OpenStreetMap detail was drawn in (osmLevel), and which true-colour raster (0 none, 1 overview, 2 8K). */
+  osm: number;
   colour: number;
   /** Bumped each time the tile is drawn again. */
   rev: number;
@@ -98,7 +102,8 @@ export function flyPath(
   const rho = Math.SQRT2;
   const rho2 = 2;
   const rho4 = 4;
-  const dx = to.cx - from.cx;
+  // East or west, whichever is shorter (the world wraps round)
+  const dx = wrapDx(to.cx - from.cx);
   const dy = to.cy - from.cy;
   const d2 = dx * dx + dy * dy;
   const d1 = Math.sqrt(d2);
@@ -179,7 +184,7 @@ export class MapController {
     return this.data.meta.tilePx;
   }
 
-  /** The zoom that shows all of Europe in the current viewport. */
+  /** The zoom that shows the whole world (the home view) in the current viewport. */
   homeZoom() {
     return fitZoom(this.data.meta.home ?? this.data.meta.bounds, this.view.width, this.view.height, this.tilePx);
   }
@@ -192,7 +197,8 @@ export class MapController {
     this.view = { ...this.view, width, height };
     // Out far enough to see the whole box, Arctic islands and all
     const all = fitZoom(this.data.meta.bounds, width, height, this.tilePx);
-    this.minZoom = Math.max(1, Math.min(this.homeZoom() - 0.35, all - 0.1));
+    // and never so far that the world is narrower than the window (it repeats east and west)
+    this.minZoom = Math.max(1, Math.log2(width / this.tilePx), Math.min(this.homeZoom() - 0.35, all - 0.1));
     if (first) this.view = { ...this.view, zoom: this.homeZoom() };
     this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM);
     this.requestFrame();
@@ -309,6 +315,41 @@ export class MapController {
     return { ...this.view, cx: this.view.cx - dx / w, cy: this.view.cy - dy / w };
   }
 
+  /** The static labels by kind, then by cell of a 64 × 64 grid over the world (indices into labels). */
+  private labelGrid: { of: LabelRec[]; cells: Map<number, number[]>[] } | null = null;
+  /**
+   * Indices of the labels of one kind in a Mercator box, in the data's order: the whole world has
+   * some 17,000, too many to look through for every kind every frame.
+   */
+  private labelsIn(kind: LabelKind, x0: number, y0: number, x1: number, y1: number) {
+    const labels = this.data.labels;
+    if (this.labelGrid?.of !== labels) {
+      const cells: Map<number, number[]>[] = [];
+      labels.forEach(([, x, y, k], i) => {
+        const g = (cells[k] ??= new Map());
+        const c = Math.min(63, Math.max(0, Math.floor(y * 64))) * 64 + Math.min(63, Math.max(0, Math.floor(x * 64)));
+        const list = g.get(c);
+        if (list) list.push(i);
+        else g.set(c, [i]);
+      });
+      this.labelGrid = { of: labels, cells };
+    }
+    const g = this.labelGrid.cells[kind];
+    if (!g) return [];
+    const out: number[] = [];
+    // Past the edges of the world the cells wrap round
+    const cx0 = Math.floor(x0 * 64);
+    const cx1 = Math.min(cx0 + 63, Math.floor(x1 * 64));
+    const cy0 = Math.max(0, Math.floor(y0 * 64));
+    const cy1 = Math.min(63, Math.floor(y1 * 64));
+    for (let cy = cy0; cy <= cy1; cy++)
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const list = g.get(cy * 64 + (cx & 63));
+        if (list) for (const i of list) out.push(i);
+      }
+    return out.sort((a, b) => a - b);
+  }
+
   /** The zoom the map is shown at around a Mercator point (in 3D, lower towards the horizon). */
   protected labelZoomAt(_x: number, _y: number) {
     return this.view.zoom;
@@ -323,11 +364,13 @@ export class MapController {
     this.frameNo++;
     const moving = this.step(t);
     const v = this.view;
-    // Fetch the next level of detail a little before it is needed
-    this.data.ensureLod(this.data.lodFor(v.zoom + 0.4)).catch(() => {});
     const tl = screenToWorld(v, this.tilePx, -64, -64);
     const br = screenToWorld(v, this.tilePx, v.width + 64, v.height + 64);
-    this.places.request(v.zoom, tl.x, tl.y, br.x, br.y);
+    // Fetch the next level of detail under the view a little before it is needed
+    for (const [x0, x1] of wrapSpans(tl.x, br.x)) {
+      this.data.ensureView(this.data.lodFor(v.zoom + 0.4), x0, tl.y, x1, br.y).catch(() => {});
+      this.places.request(v.zoom, x0, tl.y, x1, br.y);
+    }
     let pending = false;
     if (this.ctx) {
       pending = this.drawTiles(this.ctx);
@@ -386,6 +429,24 @@ export class MapController {
     return darkness(sunAltitude(this.sun, yToLat(y), xToLon(x)));
   }
 
+  /**
+   * What lies under a Mercator point, for the readout under the mouse: water (null where no tile
+   * is drawn yet), the height in metres (null without elevation) and the painted land's biome.
+   */
+  describeAt(x: number, y: number) {
+    x = wrapX(x);
+    const water = this.waterAt(x, y);
+    const elev = this.elevation;
+    const metres = elev?.info ? Math.round(elev.heightAt(x, y, Math.floor(this.view.zoom))) : null;
+    let biome: string | null = null;
+    if (water === false && this.colour?.info) {
+      const at = this.colour.sampler(this.view.zoom >= DETAIL_FROM);
+      const b = at ? biomeAt(at(x, y), yToLat(y), xToLon(x), Math.max(0, metres ?? 0)) : NO_BIOME;
+      if (b !== NO_BIOME) biome = BIOME_NAMES[b];
+    }
+    return { water, metres, biome };
+  }
+
   /** Whether the drawn map shows water at a Mercator point (null where no tile is drawn yet). */
   waterAt(x: number, y: number): boolean | null {
     const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(this.view.zoom + 1e-6)));
@@ -425,6 +486,7 @@ export class MapController {
       style: this.theme.style,
       towns,
       osm: this.osm?.get(z, x, y) ?? null,
+      osmLevel: osmLevel(this.osm?.get(z, x, y)),
       colourLevel: this.colourLevel(z, x, y, false),
       relief,
       winter: this.winter(),
@@ -449,7 +511,7 @@ export class MapController {
         dem: -1,
         winter: 0,
         month: -1,
-        osm: false,
+        osm: 0,
         colour: 0,
         rev: 0,
         lod: -1,
@@ -479,7 +541,7 @@ export class MapController {
     entry.lod = job.lod;
     entry.places = placesVersion;
     entry.lit = lit;
-    entry.osm = job.osm !== null;
+    entry.osm = job.osmLevel;
     entry.rev++;
     entry.colour = job.colourLevel;
     entry.winter = job.winter;
@@ -492,6 +554,8 @@ export class MapController {
   /** Draw a tile here on the page (when there are no workers), straight into the cache. */
   protected renderTileEntry(z: number, x: number, y: number, lod: number) {
     const job = this.tileJob(z, x, y, lod);
+    // The page's colour store may not hold decoded chunks (workers do): the overview, then a redraw
+    if (job.colourLevel === 2 && this.colour?.light) job.colourLevel = 1;
     const art = this.data.meta.art;
     const day = new Uint32Array(art * art);
     const night = job.wantNight ? new Uint32Array(art * art) : null;
@@ -507,7 +571,7 @@ export class MapController {
         style: job.style,
         places: job.towns,
         osm: job.osm,
-        colour: sampler ? { at: sampler, px: 0 } : null,
+        colour: sampler ? { at: sampler, px: this.colour!.pixelSize(job.colourLevel === 2) } : null,
         relief: job.relief,
         winter: job.winter,
         month: job.month,
@@ -549,13 +613,14 @@ export class MapController {
 
   /** Whether a cached tile needs drawing again: new data, a new time of day, OSM or colour arrived. */
   protected tileStale(e: TileEntry, z: number, x: number, y: number, wantNight: boolean) {
-    const want = this.data.readyLod(this.data.lodFor(z));
+    const n = 2 ** z;
+    const want = this.data.readyLod(this.data.lodFor(z), (x + 0.5) / n, (y + 0.5) / n);
     return (
       e.lod !== want ||
       (wantNight && !e.night) ||
       (z >= TOWN_ZOOM && e.places !== this.places.version) ||
       (wantNight && !e.lit && this.data.lights !== null) ||
-      (!e.osm && this.osm?.get(z, x, y) != null) ||
+      osmLevel(this.osm?.get(z, x, y)) > e.osm ||
       e.colour !== this.colourLevel(z, x, y, true) ||
       e.winter !== this.winter() ||
       e.month !== this.month() ||
@@ -612,12 +677,13 @@ export class MapController {
     const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(v.zoom + 1e-6)));
     const n = 2 ** tz;
     const range = visibleTiles(v, this.tilePx, tz);
-    const want = this.data.readyLod(this.data.lodFor(tz));
+    const lodWant = this.data.lodFor(tz);
     const W = worldPx(v.zoom, this.tilePx);
-    const list: { x: number; y: number; d: number }[] = [];
+    // x: the tile's data (wrapped round the world); px: where it is drawn, past the edges too
+    const list: { x: number; px: number; y: number; d: number }[] = [];
     for (let x = range.x0; x <= range.x1; x++)
       for (let y = range.y0; y <= range.y1; y++)
-        list.push({ x, y, d: Math.hypot((x + 0.5) / n - v.cx, (y + 0.5) / n - v.cy) });
+        list.push({ x: ((x % n) + n) % n, px: x, y, d: Math.hypot((x + 0.5) / n - v.cx, (y + 0.5) / n - v.cy) });
     list.sort((a, b) => a.d - b.d);
     const t0 = performance.now();
     const wantNight = show !== "d";
@@ -636,17 +702,18 @@ export class MapController {
       this.osm?.request(tz, list[i].x, list[i].y);
       this.elevation?.request(tz, list[i].x, list[i].y);
     }
-    for (const { x, y } of list) {
+    for (const { x, px, y } of list) {
       let entry = this.tiles.get(this.tileKey(tz, x, y));
       const busy = () => performance.now() - t0 >= FRAME_BUDGET;
       const stale = (e: TileEntry) => this.tileStale(e, tz, x, y, wantNight);
       const drawing = this.inFlight.has(this.tileKey(tz, x, y));
       if ((!entry || stale(entry)) && !drawing) {
+        const want = this.data.readyLod(lodWant, (x + 0.5) / n, (y + 0.5) / n);
         if (this.pool?.ready) this.requestTile(tz, x, y, want);
         else if (!busy()) entry = this.renderTileEntry(tz, x, y, want);
       }
       if (entry && entry.lod >= 0 && entry.shown !== show && !busy()) this.compose(entry, tz, x, y, show);
-      const [dx, dy, dw, dh] = place(x, y);
+      const [dx, dy, dw, dh] = place(px, y);
       if (entry && entry.shown) {
         entry.used = this.frameNo;
         ctx.drawImage(entry.canvas, dx, dy, dw, dh);
@@ -768,11 +835,13 @@ export class MapController {
         tryCentred(c.name, c.label![0], c.label![1], countryStyle(true, this.labelTheme(c.label![0], c.label![1])));
     };
 
-    const inBox = (x: number, y: number) => x >= tl.x && x <= br.x && y >= tl.y && y <= br.y;
+    // (x taken to its copy just east of the view's left edge: the world wraps round)
+    const inBox = (x: number, y: number) => x - Math.floor(x - tl.x) <= br.x && y >= tl.y && y <= br.y;
     /** Names of seas, rivers, regions… of one kind, shown between their zoom and `upTo`. */
     const features = (kind: LabelKind, upTo = 99) => {
       if (v.zoom > upTo) return;
-      for (const [name, x, y, k, minZoom] of this.data.labels) {
+      for (const i of this.labelsIn(kind, tl.x, tl.y, br.x, br.y)) {
+        const [name, x, y, k, minZoom] = this.data.labels[i];
         // Regions wait a zoom level longer than their data says, so they don't crowd the cities
         const from = k === LabelKind.Region ? minZoom + 1 : minZoom;
         if (k !== kind || from > v.zoom || !inBox(x, y) || from > this.labelZoomAt(x, y)) continue;
@@ -785,7 +854,9 @@ export class MapController {
       }
     };
 
-    const visible = this.places.visible(v.zoom, tl.x, tl.y, br.x, br.y).sort(byPriority);
+    const visible = wrapSpans(tl.x, br.x)
+      .flatMap(([x0, x1]) => this.places.visible(v.zoom, x0, tl.y, x1, br.y))
+      .sort(byPriority);
     const hl = this.highlight;
     const of = (kind: PlaceKind) => visible.filter((p) => p.kind === kind && p !== hl);
 
@@ -819,10 +890,11 @@ export class MapController {
     const v = this.view;
     const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(v.zoom + 1e-6)));
     const r = visibleTiles(v, this.tilePx, tz);
+    const n = 2 ** tz;
     const seen = new Set<OsmTile>();
     for (let x = r.x0; x <= r.x1; x++)
       for (let y = r.y0; y <= r.y1; y++) {
-        const t = this.osm.get(tz, x, y);
+        const t = this.osm.get(tz, ((x % n) + n) % n, y);
         if (t) seen.add(t);
       }
     return [...seen];
@@ -928,10 +1000,15 @@ export class MapController {
     if (z < 16) return;
     // More of them the closer you look: the main ones at 16, all of them from 19
     const maxRank = z >= 19 ? Infinity : (z - 15) * 16;
-    pois.sort((a, b) => a.rank - b.rank);
-    for (const l of pois)
-      if (l.rank <= maxRank) marked(l.name, l.x, l.y, POI_MARKERS[l.kind] ?? "poi", style("poi", l));
+    // Each name once in view (a square, its tram stop and the street share one), until zoom 19
+    // where every shop of a chain shows
     const named = new Set<string>();
+    pois.sort((a, b) => a.rank - b.rank);
+    for (const l of pois) {
+      if (l.rank > maxRank || (z < 19 && named.has(l.name))) continue;
+      named.add(l.name);
+      marked(l.name, l.x, l.y, POI_MARKERS[l.kind] ?? "poi", style("poi", l));
+    }
     streets.sort((a, b) => a.rank - b.rank);
     for (const l of streets) {
       if (named.has(l.name)) continue;

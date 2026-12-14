@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { PbfWriter } from "pbf";
 import { parseLayer } from "../map/geometry";
-import { OsmStore, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
+import { mergeBuildings, OsmStore, osmLevel, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
 import { LAND, OSM_LABEL, OSM_LAYERS, OSM_ROAD, ROAD_BRIDGE, ROAD_ONEWAY, ROAD_REVERSE } from "../map/osmCodes";
 import { decodeTile, packLayer, splitPolygons } from "../map/osmWorker";
 import { osmRoadWidth } from "../map/render";
@@ -264,6 +264,45 @@ describe("OpenStreetMap tiles", () => {
       expect(osmRoadWidth(cls, 16)).toBeGreaterThanOrEqual(osmRoadWidth(cls, 10));
     expect(osmRoadWidth(OSM_ROAD.Motorway, 15)).toBeGreaterThanOrEqual(osmRoadWidth(OSM_ROAD.Minor, 15));
     expect(osmRoadWidth(OSM_ROAD.Motorway, 15, true)).toBeLessThanOrEqual(osmRoadWidth(OSM_ROAD.Motorway, 15));
+  });
+});
+
+describe("every building at zoom 13", () => {
+  it("joins the four zoom-14 children's footprints into the parent's tile units", () => {
+    // One ring, flat x, y pairs
+    const square = (x: number, y: number) => [[x, y, x + 0.1, y, x + 0.1, y + 0.1, x, y + 0.1]];
+    const kid = (n: number) =>
+      packLayer(Array.from({ length: n }, (_, i) => ({ attr: 70 + i, rank: 0, rings: square(0.2 * i, 0.5) })));
+    const merged = parseLayer(
+      mergeBuildings([
+        { buf: kid(1), dx: 0, dy: 0 },
+        { buf: kid(2), dx: 1, dy: 0 },
+        { buf: kid(0), dx: 0, dy: 1 },
+        { buf: kid(1), dx: 1, dy: 1 },
+      ])
+    );
+    expect([...merged.attrs]).toEqual([70, 70, 71, 70]);
+    // The second child's second square sat at (0.2, 0.5) of the east half: (0.6, 0.25) of the parent
+    expect(merged.featBox[2 * 4]).toBeCloseTo(0.6, 6);
+    expect(merged.featBox[2 * 4 + 1]).toBeCloseTo(0.25, 6);
+    expect(merged.featBox[3 * 4 + 1]).toBeCloseTo(0.75, 6);
+  });
+
+  it("serves a zoom-13 tile with its children's buildings once they are all in", () => {
+    const store = new OsmStore(() => null);
+    const empty = () => decodeTile(new ArrayBuffer(0)).layers;
+    const z = OSM_MAX - 1;
+    store.accept(z, 10, 20, empty());
+    expect(osmLevel(store.get(z, 10, 20))).toBe(1);
+    store.accept(z + 1, 20, 40, empty());
+    store.accept(z + 1, 21, 40, empty());
+    store.accept(z + 1, 20, 41, empty());
+    expect(store.get(z, 10, 20)?.full).toBeFalsy();
+    store.accept(z + 1, 21, 41, empty());
+    const t = store.get(z, 10, 20);
+    expect(t?.full).toBe(true);
+    expect(osmLevel(t)).toBe(2);
+    expect(t?.key).toBe(`${z}/10/20f`);
   });
 });
 
