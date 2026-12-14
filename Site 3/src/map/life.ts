@@ -25,6 +25,22 @@ import { layNets, type Laying } from "./railFeed";
 import type { MapData } from "./store";
 import { countryAt, pickTrain, WAGONS, type TrainType } from "./trains";
 import { LabelKind } from "./types";
+import {
+  barge,
+  canalBoat,
+  car,
+  carriage,
+  drawSprite,
+  ferry,
+  locomotive,
+  plane,
+  ship,
+  tram,
+  wagon,
+  yacht,
+  shade,
+  type Sprite,
+} from "./sprites";
 
 /** What the moving things need from the map. */
 export interface LifeHost {
@@ -294,6 +310,8 @@ const LIVERIES = {
 };
 
 const TRAM: [string, string, string] = ["#c8281e", "#e6e1d6", "#c8281e"];
+/** A harbour or river ferry: dark blue hull, white decks, a red funnel. */
+const LOCAL_FERRY: [string, string, string] = ["#2f4f7a", "#f4f1ea", "#c8281e"];
 const PLAIN: [string, string, string] = ["#1f4fa0", "#d9dde4", "#1f4fa0"];
 /** Front, body and stripe colours of a train or tram. */
 const coloursOf = (mv: { kind: string; train?: TrainType }) =>
@@ -352,6 +370,8 @@ const TIMETABLE_MIN = 5;
 const TIMETABLE_MAX = 10;
 /** Zoom up to which the timetabled ferries show (beyond, the map's own ferry routes carry the boats). */
 const FERRY_MAX = 12;
+/** A timetabled ferry's length and beam (metres): a cruise ferry of the Baltic or the Channel. */
+const FERRY_M: [number, number] = [150, 26];
 /** Times as many timetabled trains as the timetables list (daily ones stay daily): a busy network. */
 const DENSITY = 1.5;
 /** The railway data the timetabled trains run on (Natural Earth main lines, level of detail 2). */
@@ -1292,7 +1312,7 @@ export class Life {
     sky?.drawWater(ctx, this.skyFrame);
     for (const kind of order) {
       // The timetabled ferries with the other boats, the timetabled trains over the local ones
-      if (kind === "walker") this.drawFerries(v, W, u, sx, sy, px);
+      if (kind === "walker") this.drawFerries(v, W, u, sx, sy, px, dev);
       if (kind === "plane") this.drawTimetabled(v, W, u, sx, sy, px);
       // Smoke, birds and clouds over the ground traffic; planes fly above the clouds
       if (kind === "plane" && sky) {
@@ -1324,15 +1344,17 @@ export class Life {
         const outline = dark && kind !== "car" && kind !== "walker";
         // Close up, drawn to its real size and turned to its exact heading
         const L = dev(sizeOf(mv)[0]);
-        if (L >= (kind === "walker" ? 3 * dpr : kind === "plane" ? 9 * u : 3 * u)) {
-          this.drawLife(ctx, mv, at, fxs, fys, dev, dark, W, mPerCss);
+        // (boats keep their little hand-drawn sprite until they are big enough to show their decks)
+        const boat = kind === "ship" || kind === "ferry" || kind === "barge";
+        if (L >= (kind === "walker" ? 3 * dpr : kind === "plane" ? 9 * u : boat ? 6 * u : 3 * u)) {
+          this.drawLife(mv, at, fxs, fys, dev, dark, W, mPerCss, u, px);
           continue;
         }
         const [fx, fy] = dir8(at.dx, at.dy);
         // Pixel (a ahead, b to the right) of the sprite's anchor
         const P = (a: number, b: number, c: string) =>
           px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c, outline);
-        if (kind === "train" || kind === "tram") this.drawTrain(mv, at, W, u, dark, sx, sy, px);
+        if (kind === "train" || kind === "tram") this.drawTrain(mv, at, W, u, dark, sx, sy, px, mPerCss);
         else if (kind === "walker") P(0, 0, PEOPLE[mv.look % PEOPLE.length]);
         else if (kind === "car") {
           const c = LIVERIES.car[mv.look % LIVERIES.car.length];
@@ -1387,9 +1409,11 @@ export class Life {
     sky?.drawAurora(ctx, this.skyFrame, latToY);
   }
 
-  /** A vehicle, boat, plane or person at its real size, turned to its heading. */
+  /**
+   * A vehicle, boat, plane or person at its real size, turned to its heading: a pixel sprite on the
+   * map's own art grid (see sprites.ts).
+   */
   private drawLife(
-    ctx: CanvasRenderingContext2D,
     mv: Mover,
     at: Pose,
     X: number,
@@ -1397,201 +1421,70 @@ export class Life {
     dev: (m: number) => number,
     dark: boolean,
     W: number,
-    mPerCss: number
+    mPerCss: number,
+    u: number,
+    px: Px
   ) {
-    const [lm, wm] = sizeOf(mv);
-    const box = (x0: number, y0: number, x1: number, y1: number, c: string) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(dev(x0), dev(y0), dev(x1 - x0), dev(y1 - y0));
-    };
-    const turned = (x: number, y: number, dx: number, dy: number, fn: () => void) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(Math.atan2(dy, dx));
-      fn();
-      ctx.restore();
-    };
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const scale = dev(1);
     const kind = mv.kind;
+    // At night everything but the street traffic gets its dark outline
+    const outline = dark && kind !== "car" && kind !== "walker";
     if (kind === "train" || kind === "tram") {
       // Carriages one behind the other along the track, with a gap at each coupling
       const path = mv.path!;
       const perM = 1 / (W * mPerCss);
-      const [front, body, stripe] = coloursOf(mv);
+      const colours = coloursOf(mv);
       const freight = mv.train?.service === "freight";
+      const service = kind === "tram" ? "regional" : (mv.train?.service ?? "regional");
       const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
       // Device pixels per Mercator unit
-      const k2d = W * dev(mPerCss);
+      const k2d = W * scale * mPerCss;
+      let back = 0;
       for (let k = 0; k < mv.size; k++) {
-        const s = mv.s - mv.dir * (k * (lm + 0.8) + lm / 2) * perM;
+        const len = kind === "tram" ? 10 : freight ? (k === 0 ? 20 : 18) : 26;
+        const s = mv.s - mv.dir * (back + len / 2) * perM;
+        back += len + 0.8;
         if (s < 0 || s > path.length) break;
         path.at(s, mv.dir, p);
         const cx = X + (p.x - at.x) * k2d;
         const cy = Y + (p.y - at.y) * k2d;
-        turned(cx, cy, p.dx, p.dy, () => {
-          box(-lm / 2 + 0.4, -wm / 2 + 0.4, lm / 2 + 0.4, wm / 2 + 0.4, "rgba(10,12,20,0.3)");
-          if (freight && k > 0) {
-            // A wagon: a container, a tank or an open wagon of ore or timber, on a dark frame
-            const c = WAGONS[(mv.look + k * 7) % WAGONS.length];
-            box(-lm / 2, -wm / 2, lm / 2, wm / 2, "#2a2c30");
-            const kindOf = (mv.look + k) % 3;
-            if (kindOf === 0) box(-lm / 2 + 0.5, -wm / 2 + 0.15, lm / 2 - 0.5, wm / 2 - 0.15, c);
-            else if (kindOf === 1) {
-              box(-lm / 2 + 1, -wm / 2 + 0.3, lm / 2 - 1, wm / 2 - 0.3, "#8a8f96");
-              box(-lm / 2 + 1, -0.25, lm / 2 - 1, 0.25, "#b9bcc2");
-            } else {
-              box(-lm / 2 + 0.6, -wm / 2 + 0.2, lm / 2 - 0.6, wm / 2 - 0.2, "#3a3530");
-              box(-lm / 2 + 1, -wm / 2 + 0.5, lm / 2 - 1, wm / 2 - 0.5, c);
-            }
-            return;
-          }
-          box(-lm / 2, -wm / 2, lm / 2, wm / 2, k === 0 ? front : body);
-          box(-lm / 2 + 0.6, -wm / 2 + 0.5, lm / 2 - 0.6, wm / 2 - 0.5, k === 0 ? front : "#b9bcc2");
-          // The livery's stripe along each side, and a stripe of windows, lit at night
-          box(-lm / 2, -wm / 2, lm / 2, -wm / 2 + 0.25, stripe);
-          box(-lm / 2, wm / 2 - 0.25, lm / 2, wm / 2, stripe);
-          const win = dark ? "#ffd36a" : "#2b3440";
-          if (!(freight && k === 0)) {
-            box(-lm / 2 + 1, -wm / 2 + 0.25, lm / 2 - 1, -wm / 2 + 0.55, win);
-            box(-lm / 2 + 1, wm / 2 - 0.55, lm / 2 - 1, wm / 2 - 0.25, win);
-          }
-          if (k === 0) {
-            box(lm / 2 - 1.2, -wm / 2 + 0.3, lm / 2 - 0.4, wm / 2 - 0.3, "#2b3440");
-            if (dark) box(lm / 2, -0.4, lm / 2 + 6, 0.4, "rgba(255,240,190,0.35)");
-          }
-        });
+        const sp =
+          kind === "tram"
+            ? tram(colours, dark)
+            : freight
+              ? k === 0
+                ? locomotive(colours[0], colours[2], dark)
+                : wagon(mv.look + k * 7, dark)
+              : carriage(colours, k === 0, k === mv.size - 1, service, dark);
+        drawSprite(sp, cx, cy, p.dx, p.dy, scale, u, px, outline, cw, ch, Math.max(u * 0.6, dev(0.5)));
       }
       return;
     }
-    turned(X, Y, at.dx, at.dy, () => {
-      if (kind === "car") {
-        const c = LIVERIES.car[mv.look % LIVERIES.car.length];
-        box(-lm / 2 + 0.3, -wm / 2 + 0.3, lm / 2 + 0.3, wm / 2 + 0.3, "rgba(10,12,20,0.35)");
-        box(-lm / 2, -wm / 2, lm / 2, wm / 2, c);
-        box(lm * 0.08, -wm / 2 + 0.15, lm * 0.28, wm / 2 - 0.15, "#22303d");
-        box(-lm * 0.42, -wm / 2 + 0.2, -lm * 0.3, wm / 2 - 0.2, "#22303d");
-        if (dark) {
-          box(lm / 2 - 0.25, -wm / 2 + 0.15, lm / 2, -wm / 2 + 0.5, "#fff3c0");
-          box(lm / 2 - 0.25, wm / 2 - 0.5, lm / 2, wm / 2 - 0.15, "#fff3c0");
-          ctx.fillStyle = "rgba(255,236,170,0.16)";
-          ctx.beginPath();
-          ctx.moveTo(dev(lm / 2), dev(-wm / 2));
-          ctx.lineTo(dev(lm / 2 + 14), dev(-wm * 1.6));
-          ctx.lineTo(dev(lm / 2 + 14), dev(wm * 1.6));
-          ctx.lineTo(dev(lm / 2), dev(wm / 2));
-          ctx.fill();
-          box(-lm / 2, -wm / 2 + 0.15, -lm / 2 + 0.25, -wm / 2 + 0.5, "#ff3a2a");
-          box(-lm / 2, wm / 2 - 0.5, -lm / 2 + 0.25, wm / 2 - 0.15, "#ff3a2a");
-        }
-      } else if (kind === "walker") {
-        const r = Math.max(dev(0.3), 1);
-        ctx.fillStyle = PEOPLE[mv.look % PEOPLE.length];
-        ctx.fillRect(-r * 1.2, -r * 1.4, r * 2.4, r * 2.8);
-        ctx.fillStyle = mv.look & 4 ? "#3b2a20" : "#e8c39e";
-        ctx.fillRect(-r * 0.7, -r * 0.7, r * 1.4, r * 1.4);
-      } else if (kind === "sail") {
-        // A yacht from above: a white hull, the boom and a sail filled by the wind
-        const tack = mv.look & 1 ? 1 : -1;
-        ctx.fillStyle = "rgba(238,247,242,0.35)";
-        ctx.fillRect(dev(-lm * 1.6), dev(-0.3), dev(lm * 1.1), dev(0.6));
-        ctx.fillStyle = "#f4f1ea";
-        ctx.beginPath();
-        ctx.moveTo(dev(lm / 2), 0);
-        ctx.lineTo(dev(lm * 0.1), dev(-wm / 2));
-        ctx.lineTo(dev(-lm / 2), dev(-wm * 0.4));
-        ctx.lineTo(dev(-lm / 2), dev(wm * 0.4));
-        ctx.lineTo(dev(lm * 0.1), dev(wm / 2));
-        ctx.fill();
-        box(-lm * 0.3, -wm * 0.25, lm * 0.05, wm * 0.25, "#b88a5a");
-        ctx.fillStyle = "rgba(255,255,255,0.92)";
-        ctx.beginPath();
-        ctx.moveTo(dev(lm * 0.12), 0);
-        ctx.quadraticCurveTo(dev(-lm * 0.1), dev(tack * wm * 1.3), dev(-lm * 0.42), dev(tack * wm * 0.9));
-        ctx.lineTo(dev(-lm * 0.42), dev(tack * wm * 0.1));
-        ctx.fill();
-        if (dark) box(-lm * 0.05, -0.15, lm * 0.05, 0.15, "#ffd36a");
-      } else if (kind === "ship" || kind === "ferry" || kind === "barge") {
-        const big = kind === "ship" && mv.size === 2 ? 1.6 : 1;
-        const L = lm * big;
-        const B = wm * big;
-        const hull = kind === "ferry" ? "#f4f1ea" : kind === "barge" ? "#2e3238" : LIVERIES.hull[mv.look % 4];
-        // A short, faint wake (canals are narrow: it must not spill over the banks)
-        ctx.fillStyle = "rgba(238,247,242,0.2)";
-        ctx.beginPath();
-        ctx.moveTo(dev(-L / 2), dev(-B / 2));
-        ctx.lineTo(dev(-L * 0.95), dev(-B * 0.95));
-        ctx.lineTo(dev(-L * 0.95), dev(B * 0.95));
-        ctx.lineTo(dev(-L / 2), dev(B / 2));
-        ctx.fill();
-        ctx.fillStyle = hull;
-        ctx.beginPath();
-        ctx.moveTo(dev(-L / 2), dev(-B / 2));
-        ctx.lineTo(dev(L * 0.36), dev(-B / 2));
-        ctx.lineTo(dev(L / 2), dev(0));
-        ctx.lineTo(dev(L * 0.36), dev(B / 2));
-        ctx.lineTo(dev(-L / 2), dev(B / 2));
-        ctx.fill();
-        if (kind === "ship") {
-          // Containers in rows, the bridge near the stern
-          for (let k = 0; k < 8; k++)
-            box(
-              -L * 0.28 + (k * L * 0.6) / 8,
-              -B * 0.38,
-              -L * 0.28 + ((k + 0.9) * L * 0.6) / 8,
-              B * 0.38,
-              LIVERIES.cargo[(mv.look + k) % 5]
-            );
-          box(-L * 0.44, -B * 0.42, -L * 0.33, B * 0.42, "#f4f1ea");
-        } else if (kind === "ferry") {
-          box(-L * 0.4, -B * 0.4, L * 0.25, B * 0.4, "#e6e1d6");
-          box(-L * 0.4, -B * 0.4, L * 0.25, -B * 0.32, "#1f4fa0");
-          box(-L * 0.4, B * 0.32, L * 0.25, B * 0.4, "#1f4fa0");
-          box(-L * 0.05, -B * 0.12, L * 0.05, B * 0.12, "#c8281e");
-        } else if (mv.path?.cls === WATERWAY.Canal) {
-          // A canal tour boat: a long glass roof over the seats
-          box(-L * 0.4, -B * 0.32, L * 0.32, B * 0.32, "#3b4b5c");
-          box(-L * 0.38, -B * 0.06, L * 0.3, B * 0.06, "#8fb0c8");
-        } else {
-          box(-L * 0.3, -B * 0.36, L * 0.3, B * 0.36, LIVERIES.cargo[mv.look % 5]);
-          box(-L * 0.46, -B * 0.3, -L * 0.36, B * 0.3, "#e6e1d6");
-        }
-        if (dark) {
-          box(L * 0.45, -0.6, L / 2, 0.6, "#fff8d6");
-          box(-L * 0.44, -B * 0.42, -L * 0.33, B * 0.42, "rgba(255,211,106,0.8)");
-        }
-      } else if (kind === "plane") {
-        // Seen from above: fuselage, swept wings, tailplane; capped so it never fills the screen
-        const k = Math.min(1, (260 * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1)) / dev(lm));
-        const L = lm * k;
-        const S = wm * k;
-        ctx.fillStyle = "rgba(10,12,20,0.22)";
-        ctx.fillRect(dev(-L / 2) + 18, dev(-L * 0.05) + 18, dev(L), dev(L * 0.1));
-        ctx.fillStyle = "#f7f5ef";
-        ctx.beginPath();
-        ctx.moveTo(dev(L * 0.06), dev(-L * 0.05));
-        ctx.lineTo(dev(-L * 0.12), dev(-S / 2));
-        ctx.lineTo(dev(-L * 0.22), dev(-S / 2));
-        ctx.lineTo(dev(-L * 0.12), dev(-L * 0.05));
-        ctx.lineTo(dev(-L * 0.12), dev(L * 0.05));
-        ctx.lineTo(dev(-L * 0.22), dev(S / 2));
-        ctx.lineTo(dev(-L * 0.12), dev(S / 2));
-        ctx.lineTo(dev(L * 0.06), dev(L * 0.05));
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(dev(-L * 0.38), dev(-L * 0.04));
-        ctx.lineTo(dev(-L * 0.47), dev(-S * 0.18));
-        ctx.lineTo(dev(-L * 0.5), dev(-S * 0.18));
-        ctx.lineTo(dev(-L * 0.5), dev(S * 0.18));
-        ctx.lineTo(dev(-L * 0.47), dev(S * 0.18));
-        ctx.lineTo(dev(-L * 0.38), dev(L * 0.04));
-        ctx.fill();
-        box(-L / 2, -L * 0.05, L / 2, L * 0.05, "#e9e6de");
-        box(L * 0.42, -L * 0.035, L * 0.47, L * 0.035, "#2b3440");
-        if (dark) {
-          box(-L * 0.2, -S / 2, -L * 0.17, -S / 2 + 0.6, "#ff3a2a");
-          box(-L * 0.2, S / 2 - 0.6, -L * 0.17, S / 2, "#3aff6a");
-        }
-      }
-    });
+    if (kind === "walker") {
+      px(Math.floor(X / u) * u, Math.floor(Y / u) * u, PEOPLE[mv.look % PEOPLE.length]);
+      return;
+    }
+    let sp: Sprite;
+    let shadow = 0;
+    let k = scale;
+    if (kind === "car") {
+      sp = car(LIVERIES.car[mv.look % LIVERIES.car.length], dark);
+      shadow = Math.max(u * 0.5, dev(0.35));
+    } else if (kind === "sail") sp = yacht(mv.look & 1 ? 1 : -1, dark, true);
+    else if (kind === "ship") sp = ship(mv.look, mv.size === 2, dark, true);
+    else if (kind === "ferry") sp = ferry(LOCAL_FERRY, dark, true);
+    else if (kind === "barge")
+      sp = mv.path?.cls === WATERWAY.Canal ? canalBoat(dark, true) : barge(mv.look, dark, true);
+    else {
+      // A plane, capped so it never fills the screen, its shadow far below
+      const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+      k = Math.min(scale, (260 * dpr) / SIZE.plane[0]);
+      sp = plane(LIVERIES.cargo[mv.look % LIVERIES.cargo.length], dark);
+      shadow = dark ? 0 : 18 * dpr;
+    }
+    drawSprite(sp, X, Y, at.dx, at.dy, k, u, px, outline, cw, ch, shadow);
   }
 
   private drawTrain(
@@ -1602,16 +1495,22 @@ export class Life {
     dark: boolean,
     sx: (x: number) => number,
     sy: (y: number) => number,
-    px: Px
+    px: Px,
+    mPerCss: number
   ) {
     const path = mv.path!;
     const colours = coloursOf(mv);
-    const gap = SPRITE_PX / W; // one carriage per sprite pixel
+    const gap = SPRITE_PX / W; // one sprite pixel along the track
+    // At least a pixel a carriage; as long as it really is once a carriage spans more than one, with
+    // a dark coupling between carriages from two pixels each
+    const carM = mv.kind === "tram" ? 10 : mv.train?.service === "freight" ? 18 : 26;
+    const carPx = Math.max(1, carM / (mPerCss * SPRITE_PX));
     const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
     let lastX = NaN;
     let lastY = NaN;
-    for (let k = 0; k < mv.size; k++) {
-      const s = mv.s - mv.dir * k * gap;
+    const n = Math.ceil(mv.size * carPx);
+    for (let q = 0; q < n; q++) {
+      const s = mv.s - mv.dir * q * gap;
       if (s < 0 || s > path.length) break;
       path.at(s, mv.dir, p);
       const X = sx(p.x);
@@ -1619,8 +1518,11 @@ export class Life {
       if (X === lastX && Y === lastY) continue;
       lastX = X;
       lastY = Y;
+      const k = Math.floor(q / carPx);
+      const coupling = carPx >= 2 && q > 0 && Math.floor((q + 1) / carPx) > k;
       // Lit windows by night, the locomotive's lamp ahead
-      px(X, Y, carColour(mv.train, colours, k, mv.look, dark), dark);
+      const c = carColour(mv.train, colours, k, mv.look, dark);
+      px(X, Y, coupling ? shade(c, -0.45) : c, dark);
     }
     if (dark) {
       const [fx, fy] = dir8(head.dx, head.dy);
@@ -1688,7 +1590,15 @@ export class Life {
   }
 
   /** The timetabled ferries: a small ship in its line's colours, its wake behind, lit by night. */
-  private drawFerries(v: View, W: number, u: number, sx: (x: number) => number, sy: (y: number) => number, px: Px) {
+  private drawFerries(
+    v: View,
+    W: number,
+    u: number,
+    sx: (x: number) => number,
+    sy: (y: number) => number,
+    px: Px,
+    dev: (m: number) => number
+  ) {
     if (!this.sailing.length) return;
     const ctx = this.ctx!;
     const p = { x: 0, y: 0, dx: 1, dy: 0 };
@@ -1706,6 +1616,12 @@ export class Life {
       if (X < -margin || Y < -margin || X > cw + margin || Y > ch + margin) continue;
       const [hull, upper, funnel] = r.laid.route.colours;
       const dark = this.host.darkAt(at.x, at.y) > 0.5;
+      // Close in, the ship itself (a 150 m ferry), decks, windows and funnels, as a pixel sprite
+      if (dev(FERRY_M[0]) >= 12 * u) {
+        const sp = ferry(r.laid.route.colours, dark, !r.standing, FERRY_M[0], FERRY_M[1]);
+        drawSprite(sp, X + u / 2, Y + u / 2, at.dx * r.dir, at.dy * r.dir, dev(1), u, px, dark, cw, ch);
+        continue;
+      }
       const [fx, fy] = dir8(at.dx * r.dir, at.dy * r.dir);
       const P = (a: number, b: number, c: string) => px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c, dark);
       // The wake, fading behind (none while it lies in port)

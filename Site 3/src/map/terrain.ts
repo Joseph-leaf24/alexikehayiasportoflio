@@ -48,6 +48,9 @@ export function sampleGrid(t: Terrain, cells: Uint8Array, col: number, row: numb
 const LIGHT_MIN = 3;
 const LIGHT_MAX = 10000;
 
+/** People per km² for a light level (0 – 1, as sampleGrid gives it). */
+export const peoplePerKm2 = (v: number) => LIGHT_MIN * (LIGHT_MAX / LIGHT_MIN) ** v;
+
 const lightPyramids = new WeakMap<Uint8Array, Terrain[]>();
 
 /**

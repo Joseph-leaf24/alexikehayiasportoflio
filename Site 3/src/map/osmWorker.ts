@@ -5,6 +5,7 @@
  */
 import { VectorTile, type VectorTileLayer } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
+import { canDraw } from "./font";
 import {
   LAND,
   LANDCOVER,
@@ -20,6 +21,7 @@ import {
   RAIL,
   ROAD_BRIDGE,
   ROAD_CLASS,
+  ROAD_CYCLE,
   ROAD_ONEWAY,
   ROAD_RAMP,
   ROAD_REVERSE,
@@ -214,7 +216,8 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
       (p.ramp ? ROAD_RAMP : 0) |
       (brunnel === "bridge" ? ROAD_BRIDGE : 0) |
       (oneway ? ROAD_ONEWAY : 0) |
-      (oneway < 0 ? ROAD_REVERSE : 0);
+      (oneway < 0 ? ROAD_REVERSE : 0) |
+      (cls === "path" && p.subclass === "cycleway" ? ROAD_CYCLE : 0);
     out.road.push({ attr, rank: ROAD_RANK[code] * 2 + (brunnel === "bridge" ? 1 : 0), rings });
   });
 
@@ -240,7 +243,17 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
 
   // Names: points of interest, peaks with their heights, streets at the middle of their longest run
   const labels: OsmLabelRec[] = [];
-  const nameOf = (p: Props) => String(p["name:latin"] ?? p.name ?? "").trim();
+  // The Latin name where the tile has one (the map's font has no Chinese, Arabic or Thai letters);
+  // a name it cannot draw is left out rather than shown as a row of "?"
+  const nameOf = (p: Props) => {
+    for (const k of ["name:latin", "name_en", "name:en", "name_int", "name"]) {
+      const v = p[k];
+      if (v === undefined || v === null) continue;
+      const s = String(v).trim();
+      if (s && canDraw(s)) return s;
+    }
+    return "";
+  };
   eachFeature(
     L.poi,
     (p, type, rings) => {

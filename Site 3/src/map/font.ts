@@ -284,3 +284,18 @@ export function crop(b: Bitmap): Bitmap {
 }
 
 export const hasGlyph = (ch: string) => GLYPHS.has(ch) || ch in STROKED;
+
+/**
+ * Whether the font can draw every letter of `text` (accented letters by their base and marks):
+ * names in scripts it has no letters for (Chinese, Arabic, Thai…) would come out as rows of "?".
+ */
+export function canDraw(text: string) {
+  for (const c of text) {
+    if (c === " ") continue;
+    const ch = ALIAS[c] ?? c;
+    if (GLYPHS.has(ch) || ch in STROKED) continue;
+    const base = ch.normalize("NFD")[0];
+    if (!GLYPHS.has(base) && !GLYPHS.has(base.toLowerCase())) return false;
+  }
+  return true;
+}

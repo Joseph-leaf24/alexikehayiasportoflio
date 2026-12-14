@@ -30,7 +30,9 @@ the screen's resolution, ready to use as a desktop wallpaper. With the mouse on 
 line under the overview map gives the height of the ground and the land there (farmland, conifer
 forest, steppe…). The overview map in
 the bottom left frames where you are; click it to go somewhere. Press `?` for the keyboard
-shortcuts and a legend of every marker. The credits are a short line with an `i` for the full list.
+shortcuts and a legend of every marker. The eye button at the end of the settings (or `H`) hides
+every panel, leaving only the map and a faint eye in the corner to bring them back. The sources
+and their licences sit behind the small `i` in the bottom corner.
 
 **Wallpaper mode** (`W`, or open the page with `?wallpaper`) hides everything but the map and a
 pixel clock, and tours the world slowly: it flies between about forty views (Amsterdam's canals,
@@ -64,7 +66,11 @@ The styles:
   boreal forest of Canada and Siberia, the dry steppes of Central Asia, the High Plains and
   Patagonia, Mediterranean scrub in California, Chile, the Cape and southern Australia. Hills
   rise in stepped terraces from real elevation, each a little paler, with a lit edge on the
-  north-west and a shaded one below, and slopes take three flat steps of light. Woods show as
+  north-west and a shaded one below, and slopes take three flat steps of light. The mountains
+  come from the real heights too: snow that lies all year above the climate's snow line (about
+  3000 m in the Alps, 5000 m and more in the Himalaya and the Andes, 1300 m in Norway), grey
+  crags on the steepest slopes with scree below, a dark thread down every gully, ravine and coulee
+  and a pale one along every ridge, only in hilly country so the plains stay calm. Woods show as
   canopies of round crowns, spruce and pine in the north and the mountains, oak and beech below;
   beaches as pale sand, rocky shores dark; shallows turquoise in warm seas and grey-green in
   the north, with surf on the shore and wave crests out at sea. Roofs and walls follow the region:
@@ -85,9 +91,20 @@ The styles:
   open sea and turn away from land, ferries run their routes, trains follow the real railways (and
   carry on across tile edges and junctions), barges go up the rivers, from zoom 12 cars and trams
   fill the streets and from zoom 17 people walk the footpaths and pavements. Close up everything is
-  drawn at its real size and moves at its real speed: cars keep to the right with headlights at
-  night, trains are 26 m carriages with lit windows, container ships carry rows of boxes, and yachts sail along the coasts. Off by
-  default when the system asks for reduced motion.
+  drawn at its real size and moves at its real speed, as pixel art on the map's own pixel grid
+  (`src/map/sprites.ts`), turning in crisp steps like the coast it passes:
+  - trains are 26 m carriages with their livery along the sides, a band of windows (lit at night),
+    grey roofs with air-conditioning boxes, a pantograph and a cab or the long nose of a high-speed
+    train; freight trains have a locomotive with its roof fans and wagons of containers, tanks,
+    coal, ore or timber; further out a train is as long as it really is, with a dark coupling
+    between carriages;
+  - container ships carry bays of boxes in every colour, tankers their pipe run and manifold, bulk
+    carriers their hatches and deck cranes, each with its bridge and funnel aft and a foaming wake;
+    ferries (the timetabled ones too, in their line's colours) show their decks, windows,
+    lifeboats and funnels; barges their hold and wheelhouse; yachts their sail;
+  - cars keep to the right with headlights at night, and planes cast their shadow far below.
+
+  Off by default when the system asks for reduced motion.
 - **Trains of every country**: each country has its own fleet in its operators' liveries:
   - high-speed, intercity, regional, night and freight trains, from NS Sprinters and ICEs to Railjets,
     Frecciarossas, AVEs, Sapsans, YHTs and Al Boraq;
@@ -146,6 +163,30 @@ Towns and villages before the real footprints arrive:
   and shaded side, so even a small house reads as a gable, and gardens fill with trees. Buildings
   are as complete as OpenStreetMap is: most of Europe, North America and Japan, and much of the
   rest, is mapped house by house.
+- Where it is not (whole cities in China, India, Pakistan, Nigeria, Peru…), the buildings are laid
+  out from the real data the map does have (`src/map/settle.ts`): the World Settlement Footprint
+  at its own 10 m says which ground is built over, and OSM's streets where they run. Buildings
+  stand on a lattice fixed to the world (so each stays put from zoom to zoom and across tile
+  edges), only on built ground clear of streets, rails, water and mapped buildings, each turned
+  to face its nearest street, and as densely as the footprint says. Their kind follows the region
+  and how many people live there: long east–west slab blocks of flats in Chinese cities, panel
+  blocks across the former Soviet Union, packed flat-roofed houses from Morocco to Bangladesh and
+  in Latin America, tin roofs across Africa, detached houses with yards in North America and
+  Oceania, mid-rise blocks in every dense core, sheds on industrial land. Most roofs of a district
+  share a colour, as on a real estate. A district OSM has already mapped is left alone. Where flat
+  roofs are the rule (Egypt to India, Latin America) mapped buildings get them too.
+- Close up the roofs carry what real ones do: a plant room (and on the tallest an antenna) on
+  towers; a stair and lift housing over each entrance of a long block of flats; north-light
+  skylight strips on big sheds; air-handling units with their fans on large flat roofs; black and
+  white water tanks, a satellite dish and the stair head on the flat roofs of warm countries;
+  corrugated tin with the odd rusty sheet in Africa and the east; weathered patches on old tiles.
+  Each casts its own small shadow. Solar panels are common in Europe and North America, rarer
+  elsewhere. Building shadows start at zoom 14.
+- Back gardens where houses have them: swimming pools in the sunbelt and the Mediterranean (lit
+  turquoise at night), garden sheds, a trampoline now and then, each only where it fits clear of
+  houses and streets. Cycle paths are red asphalt in the Netherlands and Belgium; main-line
+  railways have their overhead-line masts (and from zoom 18 the arms out over the track); at
+  harvest some cut fields are dotted with round straw bales.
 
 Close up (zoom 15 to 22) everything is drawn at its real size in metres:
 
@@ -161,7 +202,8 @@ Close up (zoom 15 to 22) everything is drawn at its real size in metres:
   with a gold cross; flat roofs are gravel, bitumen, membrane or sedum with plant boxes and solar
   rows. The building's own colour from OSM (brick, plaster) shows along its shaded edges, and every
   building casts a shadow to the south-east as long as it is tall. At night the light shows at
-  the walls and in skylights.
+  the walls (one window in four, so a dense old town twinkles rather than glows solid) and in
+  skylights.
 - Orchards in rows of fruit trees, vineyards in rows of vines, allotments as a patchwork of plots
   and sheds, and glasshouses as panes in white frames (glowing orange at night, as in Westland).
 - Street lamps along every town street from zoom 13 (at night the street grid glows as it does
@@ -275,9 +317,13 @@ Detail streams in and out with the zoom:
   zoom 14 (OpenFreeMap's deepest) the same tiles are drawn ever larger; their coordinates are kept
   local to the tile, so they stay exact to a fraction of a pixel at zoom 22. The tiles merge every
   building of one height into one feature; the worker splits them back into one per building.
-- At zoom 10 – 12 each OSM tile also fetches the World Settlement Footprint for the same square from
-  DLR's map server (one 128 px PNG, its opacity the share of each pixel built over); without it the
-  map simply goes by OSM's land use.
+- At zoom 10 – 14 each OSM tile the view draws from also fetches the World Settlement Footprint for
+  the same square from DLR's map server (one PNG, its opacity the share of each pixel built over:
+  128 px, or 256 px at zoom 14, the footprint's own 10 m, which deeper zooms share); without it the
+  map simply goes by OSM's land use and lays out no buildings of its own.
+- From zoom 7 OSM's water decides land and lakes (its lakes are far finer than Natural Earth's).
+  Names come in their Latin form where the tile has one; a name in a script the map's font has
+  no letters for (Chinese, Arabic, Thai) is left out rather than shown as a row of "?".
 - The world wraps east and west (`src/map/mercator.ts`): the centre's x is kept in [0, 1), tiles past
   the edges draw the data of their wrapped twin, and everything placed on the map (names, trains,
   ships, the train being followed, flights to a search result) takes the copy nearest the centre.
@@ -325,8 +371,9 @@ The timetabled services build on that:
 `scripts/build-data.mjs` downloads the sources into `.cache/` (git-ignored) and writes
 `public/data/`:
 
-- [Natural Earth](https://www.naturalearthdata.com/) 1:10m countries, lakes, rivers (with the Europe
-  supplements), region lines, urban areas, glaciers, roads, railways, ports, airports, bathymetry
+- [Natural Earth](https://www.naturalearthdata.com/) 1:10m countries, lakes, rivers (with the
+  Europe, North America and Australia supplements: the lakes of the Canadian Shield and
+  Minnesota, Australia's lakes and rivers), region lines, urban areas, glaciers, roads, railways, ports, airports, bathymetry
   and geographic names, and the 1:50m hypsometric relief raster. Public domain.
 - [GeoNames](https://www.geonames.org/) `cities500`: places of 500+ people in every country of
   the world (names in other scripts fall back to GeoNames' Latin spelling, which the map's font
@@ -342,7 +389,7 @@ The timetabled services build on that:
   [OpenFreeMap](https://openfreemap.org/) (OpenMapTiles schema), streamed at run time. ODbL;
   credited on the page.
 - [World Settlement Footprint 2019](https://geoservice.dlr.de/web/maps/eoc:wsf2019) © DLR, from the
-  DLR EOC map server (WMS), streamed at run time for zoom 10 – 12.
+  DLR EOC map server (WMS), streamed at run time for zoom 10 – 14.
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); credited on the page.
 
 The art (palette, terrain, houses, fields, trains, ships, planes, markers and font) is original to

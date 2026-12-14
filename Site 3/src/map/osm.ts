@@ -20,12 +20,16 @@ const CACHE = 260;
  */
 const FULL = OSM_MAX - 1;
 /**
- * Zooms where a house is smaller than a pixel and the tiles carry no buildings at all: the real
- * built-up area comes from the World Settlement Footprint 2019 (DLR, 10 m from Sentinel-1 and -2,
- * CC BY 4.0), one 128 px image per tile, where each pixel's opacity is the share of it built over.
+ * The real built-up area, from the World Settlement Footprint 2019 (DLR, 10 m from Sentinel-1 and
+ * -2, CC BY 4.0): one image per tile, where each pixel's opacity is the share of it built over.
+ * At zoom 10 – 12 the tiles carry no buildings at all and it places the houses; at 13 and 14 (and
+ * deeper, from the zoom-14 image at the footprint's own 10 m) it says where the buildings OSM has
+ * not mapped yet stand.
  */
 export const BUILT_FROM = 10;
-export const BUILT_TO = 12;
+export const BUILT_TO = 14;
+/** Pixels across the footprint image of a tile: 10 m a pixel at zoom 14. */
+const builtSize = (z: number) => (z >= 14 ? 256 : 128);
 const WSF_WMS =
   "https://geoservice.dlr.de/eoc/land/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=WSF_2019&STYLES=" +
   "&CRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true";
@@ -135,6 +139,9 @@ export class OsmStore {
   private wsfQueue: OsmTile[] = [];
   private wsfBusy = 0;
   private wsfFailures = 0;
+  /** Tiles whose built-up area has been asked for, and the tiles the view draws from. */
+  private wsfAsked = new WeakSet<OsmTile>();
+  private wantBuilt = new Set<string>();
   enabled = true;
 
   constructor(private makeWorker: () => Worker | null = defaultWorker) {}
@@ -167,13 +174,20 @@ export class OsmStore {
         if (c?.raw) kids.push({ buf: c.raw.building, dx, dy });
       }
     const have = this.full.get(k);
-    if (have) return have;
+    if (have) {
+      // The built-up area may arrive after the footprints were merged
+      if (base.built && !have.built) {
+        have.built = base.built;
+        have.key = k + "fw";
+      }
+      return have;
+    }
     if (kids.length < 4 || !base.raw) return null;
     const building = mergeBuildings(kids);
     const n = 2 ** base.z;
     const tile: OsmTile = {
       ...base,
-      key: k + "f",
+      key: k + (base.built ? "fw" : "f"),
       full: true,
       raw: { ...base.raw, building },
       building: parseLayer(building, { ox: base.x / n, oy: base.y / n, k: 1 / n }),
@@ -197,6 +211,23 @@ export class OsmStore {
     if (t.z === FULL)
       for (let dy = 1; dy >= 0; dy--) for (let dx = 1; dx >= 0; dx--) this.ask(t.z + 1, t.x * 2 + dx, t.y * 2 + dy);
     this.ask(t.z, t.x, t.y);
+    // The built-up area only for tiles drawn from (not the children lending a zoom-13 tile their
+    // footprints), and once each
+    const k = keyOf(t.z, t.x, t.y);
+    this.wantBuilt.add(k);
+    const have = this.tiles.get(k);
+    if (have && have !== "loading" && have !== "failed") this.askBuilt(have);
+  }
+
+  private askBuilt(tile: OsmTile) {
+    if (!this.worker || tile.built || tile.z < BUILT_FROM || tile.z > BUILT_TO || this.wsfFailures >= 10) return;
+    const k = keyOf(tile.z, tile.x, tile.y);
+    if (!this.wantBuilt.has(k) || this.wsfAsked.has(tile)) return;
+    this.wsfAsked.add(tile);
+    this.wsfQueue.push(tile);
+    // Panning on leaves old requests behind: the newest go first and the oldest are dropped
+    if (this.wsfQueue.length > 48) this.wsfAsked.delete(this.wsfQueue.shift()!);
+    this.pumpWsf();
   }
 
   private ask(z: number, x: number, y: number) {
@@ -233,13 +264,8 @@ export class OsmStore {
     this.trim();
     this.version++;
     this.onChange();
-    // Live only (tests hand tiles in directly): the built-up area for the zooms without buildings
-    if (this.worker && z >= BUILT_FROM && z <= BUILT_TO && this.wsfFailures < 10) {
-      this.wsfQueue.push(tile);
-      // Panning on leaves old requests behind: the newest go first and the oldest are dropped
-      if (this.wsfQueue.length > 48) this.wsfQueue.shift();
-      this.pumpWsf();
-    }
+    // Live only (tests hand tiles in directly): the built-up area
+    this.askBuilt(tile);
   }
 
   private pumpWsf() {
@@ -260,6 +286,7 @@ export class OsmStore {
         () => {
           this.wsfBusy--;
           this.wsfFailures++;
+          this.wsfAsked.delete(tile);
           this.pumpWsf();
         }
       );
@@ -330,6 +357,7 @@ export class OsmStore {
         this.tiles.delete(k);
         this.used.delete(k);
         this.full.delete(k);
+        this.wantBuilt.delete(k);
       });
   }
 
@@ -346,21 +374,22 @@ export class OsmStore {
   }
 }
 
-/** The settlement footprint over tile (z, x, y): the opacity of each of its 128 × 128 pixels. */
+/** The settlement footprint over tile (z, x, y): the opacity of each of its pixels (see builtSize). */
 async function loadBuilt(z: number, x: number, y: number) {
   const n = 2 ** z;
   const x0 = -R + (2 * R * x) / n;
   const y1 = R - (2 * R * y) / n;
   const size = (2 * R) / n;
   const bbox = [x0, y1 - size, x0 + size, y1].map((v) => v.toFixed(2)).join(",");
-  const res = await fetch(`${WSF_WMS}&WIDTH=128&HEIGHT=128&BBOX=${bbox}`);
+  const n2 = builtSize(z);
+  const res = await fetch(`${WSF_WMS}&WIDTH=${n2}&HEIGHT=${n2}&BBOX=${bbox}`);
   if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/")) throw new Error("no image");
   const bmp = await createImageBitmap(await res.blob());
-  const cv = new OffscreenCanvas(128, 128);
+  const cv = new OffscreenCanvas(n2, n2);
   const ctx = cv.getContext("2d")!;
-  ctx.drawImage(bmp, 0, 0, 128, 128);
-  const px = ctx.getImageData(0, 0, 128, 128).data;
-  const out = new Uint8Array(128 * 128);
+  ctx.drawImage(bmp, 0, 0, n2, n2);
+  const px = ctx.getImageData(0, 0, n2, n2).data;
+  const out = new Uint8Array(n2 * n2);
   for (let i = 0; i < out.length; i++) out[i] = px[i * 4 + 3];
   return out;
 }

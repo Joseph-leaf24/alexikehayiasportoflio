@@ -75,6 +75,8 @@ export const ROAD_BRIDGE = 1 << 9;
 /** One-way roads (traffic along the line), and those whose traffic runs against it. */
 export const ROAD_ONEWAY = 1 << 10;
 export const ROAD_REVERSE = 1 << 11;
+/** A path for bicycles (OSM's cycleways): asphalt, red in the Low Countries. */
+export const ROAD_CYCLE = 1 << 12;
 
 /** Waterway attr. */
 export const WATERWAY = { River: 0, Canal: 1, Stream: 2, Ditch: 3 } as const;

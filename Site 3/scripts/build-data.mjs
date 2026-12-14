@@ -34,8 +34,14 @@ const SOURCES = {
   countries: NE + "ne_10m_admin_0_countries.geojson",
   lakes: NE + "ne_10m_lakes.geojson",
   lakesEurope: NE + "ne_10m_lakes_europe.geojson",
+  // The regional supplements: the thousands of lakes of the Canadian Shield, Minnesota and Alaska,
+  // and Australia's lakes and rivers
+  lakesNorthAmerica: NE + "ne_10m_lakes_north_america.geojson",
+  lakesAustralia: NE + "ne_10m_lakes_australia.geojson",
   rivers: NE + "ne_10m_rivers_lake_centerlines.geojson",
   riversEurope: NE + "ne_10m_rivers_europe.geojson",
+  riversNorthAmerica: NE + "ne_10m_rivers_north_america.geojson",
+  riversAustralia: NE + "ne_10m_rivers_australia.geojson",
   regions: NE + "ne_10m_admin_1_states_provinces_lines.geojson",
   urban: NE + "ne_10m_urban_areas.geojson",
   glaciers: NE + "ne_10m_glaciated_areas.geojson",
@@ -570,7 +576,16 @@ console.log(
 );
 
 // Water -------------------------------------------------------------------------------------
-const lakeItems = [...(await geojson("lakes")), ...(await geojson("lakesEurope"))]
+/** Every lake: the world layer and the regional supplements. */
+async function allLakes() {
+  return [
+    ...(await geojson("lakes")),
+    ...(await geojson("lakesEurope")),
+    ...(await geojson("lakesNorthAmerica")),
+    ...(await geojson("lakesAustralia")),
+  ];
+}
+const lakeItems = (await allLakes())
   .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla !== "Reservoir_dummy" && onMapLand(f))
   .map((f) => {
     const mz = f.properties.min_zoom ?? 5;
@@ -582,7 +597,12 @@ const lakeItems = [...(await geojson("lakes")), ...(await geojson("lakesEurope")
   });
 writeLayerLods("lakes", lakeItems);
 
-const riverItems = [...(await geojson("rivers")), ...(await geojson("riversEurope"))]
+const riverItems = [
+  ...(await geojson("rivers")),
+  ...(await geojson("riversEurope")),
+  ...(await geojson("riversNorthAmerica")),
+  ...(await geojson("riversAustralia")),
+]
   .filter((f) => f.geometry && touchesClip(f) && f.properties.featurecla !== "Lake Centerline" && onMapLand(f))
   .map((f) => {
     const p = f.properties;
@@ -841,7 +861,7 @@ for (const f of await geojson("geoRegions")) {
   if (!onLand(lon, lat, 1)) continue;
   addLabel(p.NAME, at, 1, Math.max(4, (p.MIN_LABEL ?? 6) - 0.5));
 }
-for (const f of [...(await geojson("lakes")), ...(await geojson("lakesEurope"))]) {
+for (const f of await allLakes()) {
   const p = f.properties;
   if (!f.geometry || !touchesClip(f) || !p.name || !onMapLand(f)) continue;
   addLabel(p.name, interiorPoint(f.geometry), 2, Math.max(5, (p.min_label ?? 8) - 0.5));

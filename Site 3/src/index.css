@@ -333,7 +333,7 @@ body {
   color: var(--text);
 }
 
-/* Credits: a short line always (OpenStreetMap's licence asks for it), the full list on request */
+/* Credits: a small i button in the corner, the full list (sources and licences) on request */
 .credits {
   position: absolute;
   right: 14px;
@@ -350,9 +350,29 @@ body {
   color: var(--gold);
 }
 
-.credits-short {
-  padding: 3px 7px;
-  background: rgba(13, 11, 20, 0.62);
+/* With the panels hidden, one small eye in the corner brings them back */
+.panels-show {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 0;
+  cursor: pointer;
+  box-shadow: var(--frame);
+  opacity: 0.4;
+  transition: opacity 0.3s;
+}
+
+.panels-show:hover,
+.panels-show:focus-visible {
+  opacity: 1;
+  color: var(--gold);
+  outline: none;
 }
 
 .credits-full {

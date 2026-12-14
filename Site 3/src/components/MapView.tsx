@@ -84,10 +84,20 @@ interface Prefs {
   /** The moving things filtered out, and the colour look. */
   off: Filter[];
   look: LookName;
+  /** Whether the search box, settings and status panels show (or only the map). */
+  panels: boolean;
 }
 
 function loadPrefs(): Prefs {
-  const fallback: Prefs = { names: true, minimap: true, clock: true, tour: true, off: [], look: "normal" };
+  const fallback: Prefs = {
+    names: true,
+    minimap: true,
+    clock: true,
+    tour: true,
+    off: [],
+    look: "normal",
+    panels: true,
+  };
   try {
     const p = { ...fallback, ...(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>) };
     if (!(p.look in LOOKS)) p.look = "normal";
@@ -142,6 +152,9 @@ const ICONS = {
   follow: "M1 0h5v1h1v4H6v1h1v1H5V6H2v1H0V6h1V5H0V1h1zM1 2v2h5V2z",
   filters: "M0 0h7v1H6v1H5v1H4v4H3V3H2V2H1V1H0z",
   home: "M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM1 4h5v3H4V5H3v2H1z",
+  /** An eye: show the panels; struck through: hide them. */
+  show: "M2 1h1v1H2zM3 1h1v1H3zM4 1h1v1H4zM1 2h1v1H1zM5 2h1v1H5zM0 3h1v1H0zM3 3h1v1H3zM6 3h1v1H6zM1 4h1v1H1zM5 4h1v1H5zM2 5h1v1H2zM3 5h1v1H3zM4 5h1v1H4z",
+  hide: "M0 0h1v1H0zM1 1h1v1H1zM2 1h1v1H2zM3 1h1v1H3zM4 1h1v1H4zM0 2h1v1H0zM2 2h1v1H2zM5 2h1v1H5zM0 3h1v1H0zM3 3h1v1H3zM6 3h1v1H6zM1 4h1v1H1zM4 4h1v1H4zM6 4h1v1H6zM2 5h1v1H2zM3 5h1v1H3zM4 5h1v1H4zM5 5h1v1H5zM6 6h1v1H6z",
 };
 
 /** The markers the map uses, for the legend. */
@@ -173,6 +186,7 @@ const SHORTCUTS: [string, string][] = [
   ["N", "Names on or off"],
   ["L / K", "Life / sky on or off"],
   ["M", "Overview map"],
+  ["H", "Hide or show the panels"],
   ["P", "Save the view as a PNG"],
   ["T · click a train", "Follow a train across the world"],
   ["Mouse on the map", "Height and land under it"],
@@ -410,6 +424,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       else if (k === "l") toggleLife();
       else if (k === "k") toggleSky();
       else if (k === "m") setPrefs({ minimap: !prefs.minimap });
+      else if (k === "h") setPrefs({ panels: !prefs.panels });
       else if (k === "p") savePng();
       else if (k === "t") followTrain();
       else if (k === "?") setHelp((h) => !h);
@@ -422,7 +437,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen, savePng, followTrain, prefs.names, prefs.minimap, setPrefs, toggleLife, toggleSky]);
+  }, [fullscreen, savePng, followTrain, prefs.names, prefs.minimap, prefs.panels, setPrefs, toggleLife, toggleSky]);
 
   // The clock (wallpaper and live mode) and the live sky: tick every few seconds
   useEffect(() => {
@@ -599,7 +614,19 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
         </section>
       )}
 
-      {!wallpaper && (
+      {!wallpaper && !prefs.panels && (
+        <button
+          type="button"
+          className="panels-show"
+          onClick={() => setPrefs({ panels: true })}
+          aria-label="Show the panels"
+          title="Show the panels (H)"
+        >
+          <Icon d={ICONS.show} />
+        </button>
+      )}
+
+      {!wallpaper && prefs.panels && (
         <>
           <header className="panel title">
             {/* The heading stays for screen readers; on screen the search box stands alone */}
@@ -802,6 +829,14 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
               >
                 <Icon d={ICONS.help} />
               </button>
+              <button
+                type="button"
+                onClick={() => setPrefs({ panels: false })}
+                aria-label="Hide the panels"
+                title="Hide the panels: only the map (H)"
+              >
+                <Icon d={ICONS.hide} />
+              </button>
             </div>
           </div>
 
@@ -895,7 +930,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
         </>
       )}
 
-      <footer className={`credits${credits ? " is-open" : ""}${wallpaper ? " is-quiet" : ""}`}>
+      <footer className={`credits${credits ? " is-open" : ""}${wallpaper || !prefs.panels ? " is-quiet" : ""}`}>
         {credits ? (
           <span className="panel credits-full">
             Map data:{" "}
@@ -932,15 +967,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
             </a>{" "}
             © DLR (CC BY 4.0) · Pixel art drawn in your browser
           </span>
-        ) : (
-          <span className="credits-short">
-            ©{" "}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-              OpenStreetMap
-            </a>{" "}
-            · OpenMapTiles · NASA · Natural Earth · GeoNames · DLR
-          </span>
-        )}
+        ) : null}
         <button
           type="button"
           className="credits-toggle"
