@@ -18,7 +18,7 @@
 import type { Grid, Layer } from "./geometry";
 import { walkFeature } from "./geometry";
 import { hash } from "./hash";
-import { LAND, OSM_ROAD } from "./osmCodes";
+import { estimateHeight, LAND, OSM_ROAD } from "./osmCodes";
 
 /** How buildings are laid out in a region. */
 export type SettleStyle = "detached" | "compact" | "tin" | "slab" | "panel";
@@ -89,6 +89,8 @@ export interface SettleInput {
   bld: Uint16Array;
   /** The tile's streets, to turn houses to face them (close up only). */
   roads: Layer | null;
+  /** The average building height (metres) around a pixel, where known (GHSL), else 0. */
+  heightAt?: ((i: number, j: number) => number) | null;
 }
 
 /** Laid-out buildings, in the grid's pixels: centre, long axis, half length and half width. */
@@ -106,6 +108,8 @@ export interface Settlement {
   flat: Uint8Array;
   /** Which of the region's roof colours (most of a district alike). */
   tone: Uint8Array;
+  /** The lot's own hash (fixed to the world, not the tile): its roof shape and details. */
+  seed: Uint32Array;
 }
 
 export const NO_SETTLEMENT: Settlement = {
@@ -119,6 +123,7 @@ export const NO_SETTLEMENT: Settlement = {
   height: new Uint16Array(0),
   flat: new Uint8Array(0),
   tone: new Uint8Array(0),
+  seed: new Uint32Array(0),
 };
 
 let seedBuf = new Int32Array(0);
@@ -252,7 +257,10 @@ export function settle(inp: SettleInput): Settlement {
     height: [] as number[],
     flat: [] as number[],
     tone: [] as number[],
+    seed: [] as number[],
   };
+  // The lattice cell being laid out (each lays out one building at most)
+  let lot = 0;
   const blocked = (x: number, y: number) => {
     const i = Math.floor(x);
     const j = Math.floor(y);
@@ -307,9 +315,13 @@ export function settle(inp: SettleInput): Settlement {
     out.ay.push(ay);
     out.half.push(a);
     out.width.push(b);
+    // As tall as the buildings around it are on average, where that is known
+    const avg = inp.heightAt?.(cx, cy) ?? 0;
+    if (avg > 0) hDm = estimateHeight(avg, 4 * a * b * inp.mPerPx * inp.mPerPx, ((lot >>> 8) & 1023) / 1023) * 10;
     out.height.push(Math.min(65535, Math.round(hDm)));
     out.flat.push(flat ? 1 : 0);
     out.tone.push(tone);
+    out.seed.push(lot);
   };
 
   // Lots covering the grid, a little past it so a house across the edge is laid out in both tiles
@@ -321,6 +333,7 @@ export function settle(inp: SettleInput): Settlement {
   for (let cy = r0; cy < r1; cy++)
     for (let cx = c0; cx < c1; cx++) {
       const h = hash(cx, cy + 7919);
+      lot = h >>> 0;
       const px = (cx + 0.5) * cell - g.ox;
       const py = (cy + 0.5) * cell - g.oy;
       const pi = Math.floor(px);
@@ -425,6 +438,7 @@ export function settle(inp: SettleInput): Settlement {
     height: Uint16Array.from(out.height),
     flat: Uint8Array.from(out.flat),
     tone: Uint8Array.from(out.tone),
+    seed: Uint32Array.from(out.seed),
   };
 }
 

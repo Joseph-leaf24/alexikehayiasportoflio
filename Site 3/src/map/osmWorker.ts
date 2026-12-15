@@ -11,6 +11,9 @@ import {
   LANDCOVER,
   LAND_SUBCLASS,
   colour565,
+  estimateHeight,
+  HEIGHTS_GRID,
+  roofWord,
   OSM_LABEL,
   OSM_ROAD,
   PLACE_RANK,
@@ -28,6 +31,8 @@ import {
   ROAD_RANK,
   WATER,
   WATERWAY,
+  AERIAL,
+  AERIAL_CLASS,
   type OsmLayerName,
 } from "./osmCodes";
 
@@ -44,6 +49,8 @@ interface Feat {
   attr: number;
   rank: number;
   rings: number[][];
+  /** A second word (buildings: the roof, see ROOF_SHAPE); a layer has them if any feature does. */
+  more?: number;
 }
 
 /** Pack features into the geometry.ts layout: u32 header, per-feature and per-ring words, f32 coords. */
@@ -55,7 +62,9 @@ export function packLayer(feats: Feat[]): ArrayBuffer {
     for (const r of f.rings) nf += r.length;
   }
   const words = 3 + feats.length * 2 + nr;
-  const buf = new ArrayBuffer(words * 4 + nf * 4);
+  // The second words, if any, after the coordinates (one per feature)
+  const more = feats.some((f) => f.more);
+  const buf = new ArrayBuffer(words * 4 + nf * 4 + (more ? feats.length * 4 : 0));
   const u = new Uint32Array(buf, 0, words);
   const c = new Float32Array(buf, words * 4, nf);
   u[0] = feats.length;
@@ -73,6 +82,7 @@ export function packLayer(feats: Feat[]): ArrayBuffer {
       c.set(r, o);
       o += r.length;
     }
+  if (more) new Uint32Array(buf, (words + nf) * 4, feats.length).set(feats.map((f) => f.more ?? 0));
   return buf;
 }
 
@@ -126,11 +136,138 @@ function eachFeature(
   }
 }
 
-/** Decode one tile into packed layers. */
-export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, ArrayBuffer>; labels: OsmLabelRec[] } {
+/** A tile's average building heights (GHSL, metres by cell, 0 where none) and its metres per unit. */
+export interface TileHeights {
+  grid: Uint8Array;
+  /** Metres across the tile (its coordinates run 0 – 1). */
+  metres: number;
+}
+
+/** The average height under tile point (x, y), or 0. */
+function averageAt(t: TileHeights, x: number, y: number) {
+  const N = HEIGHTS_GRID;
+  const i = Math.max(0, Math.min(N - 1, Math.floor(x * N)));
+  const j = Math.max(0, Math.min(N - 1, Math.floor(y * N)));
+  return t.grid[j * N + i];
+}
+
+/** A building with no mapped height: estimated from where it stands, when the heights are in. */
+function unmappedHeight(poly: number[][], heights: TileHeights | null) {
+  if (!heights) return 7;
+  const r = poly[0];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < r.length; i += 2) {
+    x += r[i];
+    y += r[i + 1];
+  }
+  x /= r.length / 2;
+  y /= r.length / 2;
+  const area = (Math.abs(ringArea(r)) / 2) * heights.metres * heights.metres;
+  // Fixed to the place (not the tile), so a building keeps its height from load to load
+  const rnd = (Math.imul(Math.round(x * 1e6) ^ Math.imul(Math.round(y * 1e6), 0x9e3779b1), 0x85ebca6b) >>> 0) / 2 ** 32;
+  return estimateHeight(averageAt(heights, x, y), area, rnd);
+}
+
+/** Overture's mapped height for a building or part (metres), or its floors at about 3.2 m; 0 if neither. */
+const overtureHeight = (p: Props) => Number(p.height) || (Number(p.num_floors) || 0) * 3.2;
+
+/** Height (decimetres) and wall colour, as the building layer's first word. */
+const buildingAttr = (h: number, colour: unknown) =>
+  (Math.min(60000, Math.round(h * 10)) | (colour565(colour) << 16)) >>> 0;
+
+/**
+ * All of a tile's buildings from Overture, in place of OpenStreetMap's: OSM's own (with their
+ * parts, roof shapes, materials and colours, which the map tiles leave out) and the outlines OSM
+ * lacks (Microsoft's, Google's and Esri's, traced from aerial imagery). An outline that has parts
+ * comes down to its lowest part, so a tower stands stepped on its podium rather than as one block
+ * at its full height. Returns whether the tile had any.
+ */
+export function overtureBuildings(data: ArrayBuffer, into: Feat[], heights: TileHeights | null = null): boolean {
+  if (!data.byteLength) return false;
+  const tile = new VectorTile(new PbfReader(new Uint8Array(data)));
+  // The parts first, bucketed by the middle of each (a 64 × 64 grid over the tile) with its height
+  const GRID = 64;
+  const cells = new Map<number, number[]>();
+  const cellOf = (x: number, y: number) =>
+    Math.max(-1, Math.min(GRID, Math.floor(x * GRID))) * 1000 + Math.max(-1, Math.min(GRID, Math.floor(y * GRID)));
+  const boxOf = (r: number[]) => {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let i = 0; i < r.length; i += 2) {
+      x0 = Math.min(x0, r[i]);
+      x1 = Math.max(x1, r[i]);
+      y0 = Math.min(y0, r[i + 1]);
+      y1 = Math.max(y1, r[i + 1]);
+    }
+    return [x0, y0, x1, y1];
+  };
+  let any = false;
+  eachFeature(tile.layers.building_part, (p, type, rings) => {
+    if (type !== 3 || p.is_underground === true) return;
+    const mapped = overtureHeight(p);
+    const more = roofWord(p.roof_shape, p.roof_material, p.roof_color);
+    for (const poly of splitPolygons(rings)) {
+      const h = mapped || unmappedHeight(poly, heights);
+      into.push({ attr: buildingAttr(h, p.facade_color), rank: 0, rings: poly, more });
+      const [x0, y0, x1, y1] = boxOf(poly[0]);
+      const c = cellOf((x0 + x1) / 2, (y0 + y1) / 2);
+      const list = cells.get(c);
+      if (list) list.push((x0 + x1) / 2, (y0 + y1) / 2, h);
+      else cells.set(c, [(x0 + x1) / 2, (y0 + y1) / 2, h]);
+      any = true;
+    }
+  });
+  eachFeature(tile.layers.building, (p, type, rings) => {
+    if (type !== 3 || p.is_underground === true) return;
+    const mapped = overtureHeight(p);
+    const more = roofWord(p.roof_shape, p.roof_material, p.roof_color);
+    for (const poly of splitPolygons(rings)) {
+      let hh = mapped || unmappedHeight(poly, heights);
+      if (p.has_parts === true) {
+        // The lowest part standing on it (by its middle, within the outline's box)
+        const [x0, y0, x1, y1] = boxOf(poly[0]);
+        let low = Infinity;
+        const i0 = Math.max(-1, Math.floor(x0 * GRID));
+        const i1 = Math.min(GRID, Math.floor(x1 * GRID));
+        const j0 = Math.max(-1, Math.floor(y0 * GRID));
+        const j1 = Math.min(GRID, Math.floor(y1 * GRID));
+        for (let i = i0; i <= i1; i++)
+          for (let j = j0; j <= j1; j++) {
+            const list = cells.get(i * 1000 + j);
+            if (!list) continue;
+            for (let k = 0; k < list.length; k += 3)
+              if (list[k] >= x0 && list[k] <= x1 && list[k + 1] >= y0 && list[k + 1] <= y1)
+                low = Math.min(low, list[k + 2]);
+          }
+        if (low < hh) hh = low;
+      }
+      into.push({ attr: buildingAttr(hh, p.facade_color), rank: 0, rings: poly, more });
+      any = true;
+    }
+  });
+  return any;
+}
+
+/** Decode one tile into packed layers (with Overture's buildings for it, when there are any). */
+export function decodeTile(
+  data: ArrayBuffer,
+  extra: ArrayBuffer | null = null,
+  heights: TileHeights | null = null
+): { layers: Record<OsmLayerName, ArrayBuffer>; labels: OsmLabelRec[] } {
   const tile = new VectorTile(new PbfReader(new Uint8Array(data)));
   const L = tile.layers;
-  const out: Record<OsmLayerName, Feat[]> = { water: [], land: [], building: [], road: [], rail: [], waterway: [] };
+  const out: Record<OsmLayerName, Feat[]> = {
+    water: [],
+    land: [],
+    building: [],
+    road: [],
+    rail: [],
+    waterway: [],
+    aerial: [],
+  };
 
   eachFeature(L.water, (p, type, rings) => {
     if (type !== 3 || p.brunnel === "tunnel") return;
@@ -161,16 +298,23 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
     out.land.push({ attr: code | (type === 2 ? 1 << 8 : 0), rank: 3 + code, rings });
   });
 
-  eachFeature(L.building, (p, type, rings) => {
-    if (type !== 3) return;
-    const h = Number(p.render_height ?? 0) || 0;
-    // Height in decimetres; untagged buildings read as a two-storey house
-    // Height in the low 16 bits; the building's own colour (if OSM has one) as RGB565 above it
-    const attr = (Math.min(60000, Math.round((h > 0 ? h : 7) * 10)) | (colour565(p.colour) << 16)) >>> 0;
-    // The tiles merge every building of one height into one feature: split it back into one per
-    // building (an outer ring and its courtyards), so each gets its own roof and colour
-    for (const poly of splitPolygons(rings)) out.building.push({ attr, rank: 0, rings: poly });
-  });
+  // Overture's buildings when its tile came (OSM's own among them, in more detail), else OSM's
+  const overture = extra !== null && overtureBuildings(extra, out.building, heights);
+  if (!overture)
+    eachFeature(L.building, (p, type, rings) => {
+      if (type !== 3) return;
+      const h = Number(p.render_height ?? 0) || 0;
+      // Height in decimetres; untagged buildings read as a two-storey house
+      // Height in the low 16 bits; the building's own colour (if OSM has one) as RGB565 above it
+      // The tiles merge every building of one height into one feature: split it back into one per
+      // building (an outer ring and its courtyards), so each gets its own roof and colour
+      for (const poly of splitPolygons(rings))
+        out.building.push({
+          attr: buildingAttr(h > 0 ? h : unmappedHeight(poly, heights), p.colour),
+          rank: 0,
+          rings: poly,
+        });
+    });
 
   eachFeature(L.transportation, (p, type, rings) => {
     if (type === 3) {
@@ -194,6 +338,14 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
     const cls = String(p.class);
     const brunnel = String(p.brunnel ?? "");
     if (brunnel === "tunnel") return;
+    if (cls === "aerialway") {
+      // Zip lines and goods lifts carry no one; any lift not named above is a drag lift
+      const sub = String(p.subclass ?? "");
+      if (sub === "zip_line" || sub === "goods" || sub === "pylon" || sub === "station") return;
+      const attr = AERIAL_CLASS[sub] ?? AERIAL.Drag;
+      out.aerial.push({ attr, rank: attr, rings });
+      return;
+    }
     if (cls === "rail" || cls === "transit") {
       const sub = String(p.subclass ?? "rail");
       if (sub === "subway") return;
@@ -387,6 +539,10 @@ export function decodeTile(data: ArrayBuffer): { layers: Record<OsmLayerName, Ar
 interface Job {
   id: number;
   url: string;
+  /** Overture's buildings tile for the same place, if wanted. */
+  extra?: string;
+  /** The average building heights over it (a HEIGHTS_GRID² grid of bytes), if wanted. */
+  heights?: string;
   z: number;
   x: number;
   y: number;
@@ -397,18 +553,37 @@ const scope = globalThis as unknown as { WorkerGlobalScope?: unknown };
 if (typeof scope.WorkerGlobalScope !== "undefined") {
   const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
   self.onmessage = async (e: MessageEvent<Job>) => {
-    const { id, url } = e.data;
+    const { id, url, extra, z, y } = e.data;
+    // Overture's buildings come side by side with the tile; without them (offline, say) it is drawn as before
+    const more = extra
+      ? fetch(extra)
+          .then((r) => (r.ok && r.status !== 204 ? r.arrayBuffer() : null))
+          .catch(() => null)
+      : Promise.resolve(null);
+    // The heights likewise: without them a building with none mapped is a two-storey house
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
+    const tall: Promise<TileHeights | null> = e.data.heights
+      ? fetch(e.data.heights)
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((b) =>
+            b && b.byteLength === HEIGHTS_GRID * HEIGHTS_GRID
+              ? { grid: new Uint8Array(b), metres: (40075016.686 * Math.cos(lat)) / 2 ** z }
+              : null
+          )
+          .catch(() => null)
+      : Promise.resolve(null);
     try {
+      const heights = await tall;
       const res = await fetch(url);
       if (res.status === 204 || res.status === 404) {
         // No data here (open sea): an empty tile
-        const { layers, labels } = decodeTile(new ArrayBuffer(0));
-        post({ id, layers, labels }, Object.values(layers));
+        const { layers, labels } = decodeTile(new ArrayBuffer(0), await more, heights);
+        post({ id, layers, labels, heights: heights?.grid }, Object.values(layers));
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { layers, labels } = decodeTile(await res.arrayBuffer());
-      post({ id, layers, labels }, Object.values(layers));
+      const { layers, labels } = decodeTile(await res.arrayBuffer(), await more, heights);
+      post({ id, layers, labels, heights: heights?.grid }, Object.values(layers));
     } catch (err) {
       post({ id, error: String(err) });
     }

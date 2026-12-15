@@ -4,6 +4,7 @@ import type { Elevation } from "../map/dem";
 import type { ColourStore } from "../map/colour";
 import { markerSprite, type MarkerKind } from "../map/labels";
 import { Life, type Filter, type FollowState, type TrainInfo } from "../map/life";
+import type { PlayHud } from "../map/play";
 import type { OsmStore } from "../map/osm";
 import type { TilePool } from "../map/tilePool";
 import { latToY, lonToX, screenToWorld, wrapDx, xToLon, yToLat, type View } from "../map/mercator";
@@ -150,6 +151,7 @@ const ICONS = {
   minimap: "M0 0h7v7H0zM1 1v5h5V1zM2 2h2v2H2z",
   camera: "M2 0h3v1h2v6H0V1h2zM2 2v3h3V2zM3 3h1v1H3z",
   follow: "M1 0h5v1h1v4H6v1h1v1H5V6H2v1H0V6h1V5H0V1h1zM1 2v2h5V2z",
+  play: "M1 0h1v1h1v1h1v1h1v1H4v1H3v1H2v1H1z",
   filters: "M0 0h7v1H6v1H5v1H4v4H3V3H2V2H1V1H0z",
   home: "M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM1 4h5v3H4V5H3v2H1z",
   /** An eye: show the panels; struck through: hide them. */
@@ -189,6 +191,10 @@ const SHORTCUTS: [string, string][] = [
   ["H", "Hide or show the panels"],
   ["P", "Save the view as a PNG"],
   ["T · click a train", "Follow a train across the world"],
+  ["G", "Play: drive, fight the gangs, steal a plane (WASD, Space, F, Esc)"],
+  ["Shift+G", "Play, starting in a jet in the air"],
+  ["1 to 0", "Flying: hold a speed, from 500 km/h (1) up to 100,000 km/h (0)"],
+  ["Wheel, + and −", "In play: zoom the camera out over the city, or back in"],
   ["Mouse on the map", "Height and land under it"],
   ["Mouse on a train", "Its route and next stop"],
   ["?", "This help"],
@@ -238,6 +244,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
   const tipFrame = useRef(0);
   /** The train being followed (its card), the Filters panel, and where a press on the map began. */
   const [follow, setFollow] = useState<FollowState | null>(null);
+  const [play, setPlay] = useState<PlayHud | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const pressed = useRef<{ x: number; y: number } | null>(null);
   /** What lies under the mouse: shown in the status line. */
@@ -295,27 +302,54 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     let cardAt = 0;
     l.onFollow = (f) => {
       if (!f) return setFollow(null);
+      // A flight somewhere else (search, overview map, home) lets go of the train
+      if (c.flying) return l.follow(false);
       const v = c.view;
-      c.setView({ cx: v.cx + wrapDx(f.x - v.cx) * 0.2, cy: v.cy + (f.y - v.cy) * 0.2 });
+      // Without cancelling a zoom under way
+      c.glideTo(v.cx + wrapDx(f.x - v.cx) * 0.2, v.cy + (f.y - v.cy) * 0.2);
       const t = performance.now();
       if (t - cardAt > 250) {
         cardAt = t;
         setFollow(f);
       }
     };
+    l.onPlay = setPlay;
     l.setEnabled(loadLife());
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
+    // Moving the window to a screen of another pixel ratio keeps the CSS size: no resize fires
+    let dprQuery: MediaQueryList | null = null;
+    const onDpr = () => {
+      fit();
+      watchDpr();
+    };
+    const watchDpr = () => {
+      dprQuery?.removeEventListener("change", onDpr);
+      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      dprQuery.addEventListener("change", onDpr);
+    };
+    watchDpr();
     // Any touch of the map pauses the wallpaper tour for a while
     const touch = () => (touched.current = performance.now());
     for (const ev of ["pointerdown", "wheel", "keydown"] as const) canvas.addEventListener(ev, touch);
+    // A link pasted into the address bar of the open page (the map's own rewrites fire no event)
+    const onHash = () => {
+      const to = parseHash(location.hash);
+      if (!to) return;
+      c.setView({ cx: lonToX(to.lon), cy: latToY(to.lat), zoom: to.zoom });
+      publish();
+    };
+    window.addEventListener("hashchange", onHash);
     setCtrl(c);
     // Handy when debugging in the console
     if (import.meta.env.DEV) Object.assign(window, { map: c, life: l });
     return () => {
       for (const ev of ["pointerdown", "wheel", "keydown"] as const) canvas.removeEventListener(ev, touch);
+      window.removeEventListener("hashchange", onHash);
       ro.disconnect();
+      dprQuery?.removeEventListener("change", onDpr);
       cancelAnimationFrame(pending);
+      clearTimeout(hashTimer);
       l.stop();
       life.current = null;
       c.destroy();
@@ -381,6 +415,20 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     if (ctrl && (ctrl.view.zoom < 6 || ctrl.view.zoom > 9.5)) ctrl.setView({ zoom: 7.5 });
   }, [ctrl, toggleLife]);
 
+  /** Play mode: drive the streets from the middle of the view, or leave it. */
+  const togglePlay = useCallback(
+    (inPlane = false) => {
+      const l = life.current;
+      if (!l) return;
+      if (l.play.active) return l.stopPlay();
+      if (!l.enabled) toggleLife();
+      l.follow(false);
+      setWallpaper(false);
+      l.startPlay(inPlane);
+    },
+    [toggleLife]
+  );
+
   /** Download what the map shows (tiles, names and everything moving) as a PNG, e.g. for a wallpaper. */
   const savePng = useCallback(() => {
     const map = canvasRef.current;
@@ -427,6 +475,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       else if (k === "h") setPrefs({ panels: !prefs.panels });
       else if (k === "p") savePng();
       else if (k === "t") followTrain();
+      else if (k === "g") togglePlay(e.shiftKey);
       else if (k === "?") setHelp((h) => !h);
       else if (k === "escape") {
         setWallpaper(false);
@@ -437,7 +486,18 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen, savePng, followTrain, prefs.names, prefs.minimap, prefs.panels, setPrefs, toggleLife, toggleSky]);
+  }, [
+    fullscreen,
+    savePng,
+    followTrain,
+    togglePlay,
+    prefs.names,
+    prefs.minimap,
+    prefs.panels,
+    setPrefs,
+    toggleLife,
+    toggleSky,
+  ]);
 
   // The clock (wallpaper and live mode) and the live sky: tick every few seconds
   useEffect(() => {
@@ -581,7 +641,63 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
         </div>
       )}
       <canvas ref={lifeRef} className="map-life" aria-hidden="true" style={{ filter: LOOKS[prefs.look].css }} />
-      {follow && !wallpaper && (
+      {play && (
+        <section className="panel play-hud" aria-label="Play mode">
+          <span className="play-row">
+            <strong>${play.cash}</strong>
+            <span
+              className={`play-heat${play.searching ? " searching" : ""}`}
+              aria-label={`Wanted ${play.heat} of 6${play.searching ? ", they are searching" : ""}`}
+            >
+              {[1, 2, 3, 4, 5, 6].map((k) => (
+                <i key={k} className={k <= play.heat ? "on" : ""} />
+              ))}
+            </span>
+            <span>
+              {play.mode === "foot"
+                ? "On foot"
+                : play.mode === "plane" && play.alt > 0
+                  ? `${play.kmh.toLocaleString("en")} km/h${play.cruiseKmh !== null ? ` (holding ${play.cruiseKmh.toLocaleString("en")})` : ""} · ${play.alt.toLocaleString("en")} m up`
+                  : `${play.kmh} km/h`}
+            </span>
+          </span>
+          <span className="follow-bar play-hp" aria-label={`Health ${play.hp}%`}>
+            <i style={{ width: `${play.hp}%` }} />
+          </span>
+          {play.health !== null && (
+            <span
+              className="follow-bar play-health"
+              aria-label={`${play.mode === "plane" ? "Plane" : "Car"} ${play.health}%`}
+            >
+              <i style={{ width: `${play.health}%` }} />
+            </span>
+          )}
+          {play.turf && (
+            <span className="train-meta" style={{ color: play.turf.colour }}>
+              {play.turf.name} turf{play.turf.hostile ? ": at war with you" : ""}
+            </span>
+          )}
+          {play.job && (
+            <span className="train-meta">
+              <i className="play-dot" style={{ background: play.job.colour }} />
+              {play.job.text} ·{" "}
+              {play.job.metres >= 1000 ? `${(play.job.metres / 1000).toFixed(1)} km` : `${play.job.metres} m`}
+              {play.job.secondsLeft !== null &&
+                ` · ${Math.floor(play.job.secondsLeft / 60)}:${String(play.job.secondsLeft % 60).padStart(2, "0")}`}
+            </span>
+          )}
+          {play.hint && <span className="train-meta">{play.hint}</span>}
+          {play.message && <span className="train-hint">{play.message}</span>}
+          <span className="play-keys">
+            {play.mode === "plane"
+              ? "W faster · S slower · 1–0 hold a speed (0 = 100,000 km/h) · A D turn · Space down · F out (stopped) · wheel zoom · Esc quit"
+              : play.mode === "foot"
+                ? "WASD walk · Shift run · Space shoot · F get in · Esc quit"
+                : "WASD drive · Space slide · F get out · wheel zoom · Esc quit"}
+          </span>
+        </section>
+      )}
+      {follow && !wallpaper && !play && (
         <section className="panel follow" aria-label="Following a train">
           <span className="train-livery" aria-hidden="true">
             {follow.info.colours.map((c, i) => (
@@ -706,6 +822,24 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
               </label>
             )}
             <div className="seg" role="group" aria-label="Trains and filters">
+              <button
+                type="button"
+                aria-pressed={play !== null}
+                onClick={() => togglePlay()}
+                title="Play: drive the streets from here (G)"
+              >
+                <Icon d={ICONS.play} />
+                Play
+              </button>
+              {play === null && (
+                <button
+                  type="button"
+                  onClick={() => togglePlay(true)}
+                  title="Play, starting in a jet in the air (Shift+G)"
+                >
+                  Fly
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={follow !== null}
@@ -965,7 +1099,31 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
             <a href="https://geoservice.dlr.de/web/maps/eoc:wsf2019" target="_blank" rel="noreferrer">
               World Settlement Footprint 2019
             </a>{" "}
-            © DLR (CC BY 4.0) · Pixel art drawn in your browser
+            © DLR (CC BY 4.0) · More building outlines:{" "}
+            <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer">
+              Overture Maps Foundation
+            </a>{" "}
+            (Microsoft, Google and Esri, ODbL) · Building heights:{" "}
+            <a href="https://human-settlement.emergency.copernicus.eu/" target="_blank" rel="noreferrer">
+              GHSL
+            </a>{" "}
+            © European Union (CC BY 4.0) · Flight routes:{" "}
+            <a href="https://openflights.org/data" target="_blank" rel="noreferrer">
+              OpenFlights
+            </a>{" "}
+            (ODbL) · Shipping lanes:{" "}
+            <a href="https://datacatalog.worldbank.org/search/dataset/0037580" target="_blank" rel="noreferrer">
+              World Bank / IMF ship density
+            </a>{" "}
+            (CC BY 4.0) · Volcanoes:{" "}
+            <a href="https://volcano.si.edu/" target="_blank" rel="noreferrer">
+              Smithsonian Global Volcanism Program
+            </a>{" "}
+            · Power stations:{" "}
+            <a href="https://datasets.wri.org/dataset/globalpowerplantdatabase" target="_blank" rel="noreferrer">
+              WRI Global Power Plant Database
+            </a>{" "}
+            (CC BY 4.0) · Pixel art drawn in your browser
           </span>
         ) : null}
         <button

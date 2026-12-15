@@ -45,3 +45,6 @@ __pycache__/
 
 # Raw downloads for the data build (scripts/build-data.mjs)
 .cache/
+
+# Offline copies of the streamed data (scripts/local-data.mjs): this PC only, never committed
+local-data/

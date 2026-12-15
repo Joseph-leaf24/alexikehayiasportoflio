@@ -168,10 +168,11 @@ export class ColourStore {
     const i = this.info;
     if (!i) return false;
     this.tick++;
+    // The right and bottom edges are exclusive: a tile ending on a chunk's edge doesn't need the next
     const c0 = Math.floor(((x0 - i.x0) / (i.x1 - i.x0)) * i.w);
-    const c1 = Math.floor(((x1 - i.x0) / (i.x1 - i.x0)) * i.w);
+    const c1 = Math.ceil(((x1 - i.x0) / (i.x1 - i.x0)) * i.w) - 1;
     const r0 = Math.floor(((y0 - i.y0) / (i.y1 - i.y0)) * i.h);
-    const r1 = Math.floor(((y1 - i.y0) / (i.y1 - i.y0)) * i.h);
+    const r1 = Math.ceil(((y1 - i.y0) / (i.y1 - i.y0)) * i.h) - 1;
     let all = true;
     for (let cy = Math.max(0, Math.floor(r0 / i.chunk)); cy <= Math.min(i.rows - 1, Math.floor(r1 / i.chunk)); cy++)
       for (let cx = Math.max(0, Math.floor(c0 / i.chunk)); cx <= Math.min(i.cols - 1, Math.floor(c1 / i.chunk)); cx++) {

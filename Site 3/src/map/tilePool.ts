@@ -55,10 +55,10 @@ export class TilePool {
     }
   }
 
-  /** One worker per spare core, two to four of them. */
+  /** One worker per spare core: two to four of them, six on a machine with 12 cores or more. */
   static defaultSize() {
     const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
-    return Math.max(2, Math.min(4, cores - 1));
+    return Math.max(2, Math.min(cores >= 12 ? 6 : 4, cores - 1));
   }
 
   /** Whether any worker is ready to draw. */
@@ -93,6 +93,7 @@ export class TilePool {
           labels: job.osm.labels,
           full: job.osm.full,
           built: job.osm.built,
+          heights: job.osm.heights,
         });
         slot.osm.add(osmKey);
         if (slot.osm.size > WORKER_OSM_CACHE) slot.osm.delete(slot.osm.values().next().value!);

@@ -51,6 +51,7 @@ export interface OsmMessage {
   labels: OsmLabel[];
   full?: boolean;
   built?: Uint8Array;
+  heights?: Uint8Array;
 }
 
 export interface RenderReply {
@@ -86,7 +87,15 @@ async function init(base: string, shared?: SharedData) {
 function acceptOsm(m: OsmMessage) {
   const n = 2 ** m.z;
   const origin = { ox: m.x / n, oy: m.y / n, k: 1 / n };
-  const tile = { z: m.z, x: m.x, y: m.y, labels: m.labels, full: m.full, built: m.built } as OsmTile;
+  const tile = {
+    z: m.z,
+    x: m.x,
+    y: m.y,
+    labels: m.labels,
+    full: m.full,
+    built: m.built,
+    heights: m.heights,
+  } as OsmTile;
   for (const name of OSM_LAYERS) tile[name] = parseLayer(m.layers[name], origin);
   osmTiles.set(m.key, tile);
   // Keep the cache bounded: the oldest go first
@@ -94,6 +103,8 @@ function acceptOsm(m: OsmMessage) {
 }
 
 async function render(r: RenderRequest) {
+  // Taken now: while the waits below run, the next job's OSM tile could push this one out of the cache
+  const osm = r.osmKey ? (osmTiles.get(r.osmKey) ?? null) : null;
   await ready;
   const d = data!;
   const tn = 2 ** r.z;
@@ -111,7 +122,6 @@ async function render(r: RenderRequest) {
   const day = new Uint32Array(art * art);
   const night = r.wantNight ? new Uint32Array(art * art) : null;
   const feat = new Uint16Array(art * art);
-  const osm = r.osmKey ? (osmTiles.get(r.osmKey) ?? null) : null;
   renderTile(
     d,
     r.z,

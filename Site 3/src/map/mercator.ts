@@ -28,6 +28,28 @@ export interface Bounds {
 
 export const worldPx = (zoom: number, tilePx: number) => tilePx * 2 ** zoom;
 
+/** View zooms over which tiles are drawn a level finer than the zoom, so whole cities show sooner. */
+const FINE_FROM = 11.5;
+const FINE_TO = 15;
+/** Fewest device pixels an art pixel may cover there, so the pixel art stays crisp. */
+const MIN_DEVICE_PX = 2;
+
+/**
+ * The tile zoom a view draws from. Over the city zooms it runs up to one level ahead of the view
+ * (as far as the screen has the pixels for), so the real streets and buildings of zoom 13 show from
+ * zoom 12 rather than a blown-up zoom-12 tile; elsewhere it is the view's own whole zoom.
+ * `artPerTile`: art pixels across a tile.
+ */
+export function tileZoom(zoom: number, tilePx: number, artPerTile: number, dpr = 1, max = 22) {
+  const z = Math.max(0, zoom + 1e-6);
+  let ahead = 0;
+  if (z >= FINE_FROM && z < FINE_TO) {
+    const devicePerArt = (tilePx / artPerTile) * dpr;
+    ahead = Math.min(1, Math.max(0, Math.log2(devicePerArt / MIN_DEVICE_PX)));
+  }
+  return Math.min(max, Math.floor(z + ahead));
+}
+
 /** The world repeats east and west: x brought back into [0, 1). */
 export const wrapX = (x: number) => x - Math.floor(x);
 /** The shortest way east (+) or west (−) between two x, round the back of the world if nearer. */

@@ -110,8 +110,8 @@ function inside(s: Shape, a: number, b: number) {
   return inPoly;
 }
 
-/** Puts one sprite pixel on the canvas (see life.ts). */
-export type PutPx = (x: number, y: number, c: string, outline?: boolean) => void;
+/** Puts one sprite pixel on the canvas (see life.ts), `size` device pixels square (one sprite pixel by default). */
+export type PutPx = (x: number, y: number, c: string, outline?: boolean, size?: number) => void;
 
 const SHADOW = "rgba(10,12,20,0.3)";
 
@@ -172,10 +172,8 @@ export function drawSprite(
           break;
         }
       if (hit) {
-        if (cell === u) put(i * cell, j * cell, hit.c, outline && !hit.soft);
-        else
-          for (let y = 0; y < cell; y += u)
-            for (let x = 0; x < cell; x += u) put(i * cell + x, j * cell + y, hit.c, outline && !hit.soft);
+        // A coarse cell is one square, not (cell / u)² sprite pixels
+        put(i * cell, j * cell, hit.c, outline && !hit.soft, cell);
         continue;
       }
       if (!shadow) continue;
@@ -184,10 +182,7 @@ export function drawSprite(
       const sb = (-(ox - shadow) * dy + (oy - shadow) * dx) * inv;
       for (let k = 0; k < shapes.length; k++)
         if (shapes[k].solid && inside(shapes[k], sa, sb)) {
-          if (cell === u) put(i * cell, j * cell, SHADOW, false);
-          else
-            for (let y = 0; y < cell; y += u)
-              for (let x = 0; x < cell; x += u) put(i * cell + x, j * cell + y, SHADOW, false);
+          put(i * cell, j * cell, SHADOW, false, cell);
           break;
         }
     }
@@ -393,8 +388,10 @@ export function locomotive(colour: string, stripe: string, dark: boolean, L = 20
 
 /** A freight wagon: containers, a tank, an open wagon of coal, ore or gravel, or timber. */
 export function wagon(look: number, dark: boolean, L = 18, B = 3): Sprite {
+  // Everything below comes from the low 7 bits, so equal keys are equal wagons
+  look %= 128;
   const kind = look % 5;
-  return memo(`wagon|${look % 40}|${dark}|${L}`, () => {
+  return memo(`wagon|${look}|${dark}|${L}`, () => {
     const h = L / 2;
     const c = CARGO[(look >> 3) % CARGO.length];
     const night = (x: string) => (dark ? shade(x, -0.35) : x);
@@ -526,7 +523,8 @@ function bridge(s: Shape[], at: number, len: number, B: number, funnel: string, 
 
 /** A cargo ship: container ship, tanker or bulk carrier, by its look; `big` for the largest. */
 export function ship(look: number, big: boolean, dark: boolean, moving: boolean): Sprite {
-  return memo(`ship|${look % 64}|${big}|${dark}|${moving}`, () => {
+  look %= 64;
+  return memo(`ship|${look}|${big}|${dark}|${moving}`, () => {
     const type = (look >> 2) % 3;
     const L = big ? 290 : type === 0 ? 180 : 160 + (look % 4) * 15;
     const B = big ? 46 : L / 6.5;
@@ -628,7 +626,8 @@ export function ferry(colours: [string, string, string], dark: boolean, moving: 
 
 /** A river barge: a long low hull, a hold of coal, sand or containers, the wheelhouse aft. */
 export function barge(look: number, dark: boolean, moving: boolean, L = 85, B = 10): Sprite {
-  return memo(`barge|${look % 16}|${dark}|${moving}`, () => {
+  look %= 16;
+  return memo(`barge|${look}|${dark}|${moving}`, () => {
     const s: Shape[] = moving ? wake(L, B, 0.45) : [];
     const pts = hullPts(L, B, 0.06);
     s.push(poly(pts, "#1e2126", true));
@@ -724,7 +723,7 @@ export function yacht(tack: 1 | -1, dark: boolean, moving: boolean, L = 10, B = 
 
 /** A car from above: body, roof, windscreen and rear window; lamps and beams at night. */
 export function car(colour: string, dark: boolean, L = 4.5, B = 1.9): Sprite {
-  return memo(`carv|${colour}|${dark}`, () => {
+  return memo(`carv|${colour}|${dark}|${L}|${B}`, () => {
     const s: Shape[] = [
       rect(-L / 2, -B / 2, L / 2, B / 2, shade(colour, -0.35), true),
       rect(-L / 2 + 0.15, -B / 2 + 0.12, L / 2 - 0.15, B / 2 - 0.12, colour),
@@ -750,9 +749,40 @@ export function car(colour: string, dark: boolean, L = 4.5, B = 1.9): Sprite {
   });
 }
 
+/**
+ * A lift from above, hanging under its rope: a cable car's big cabin (`type` 0), a gondola's small
+ * one (1) or a chair with its riders (2). `look` picks the cabin's colour and the riders' coats.
+ */
+export function cabin(type: number, look: number, dark: boolean): Sprite {
+  const COATS = ["#c8281e", "#1f4fa0", "#f0c419", "#2a2c33", "#5c7a52", "#d94f8a"];
+  const colour = type === 0 ? ["#d9a82a", "#c8281e"][look & 1] : ["#c8281e", "#e6e1d6", "#2f7d9a", "#2a2c33"][look & 3];
+  return memo(`cabin|${type}|${colour}|${look % 6}|${dark}`, () => {
+    if (type === 2) {
+      // The seat across the rope's line, a rider or two in their coats
+      const s: Shape[] = [rect(-0.5, -1.3, 0.5, 1.3, "#3a3d44", true)];
+      for (let k = 0; k < 2; k++) {
+        const b = -0.65 + k * 1.3;
+        if (k && look & 8) continue;
+        s.push(rect(-0.35, b - 0.4, 0.35, b + 0.4, COATS[(look + k * 3) % COATS.length]));
+      }
+      return sprite(s);
+    }
+    const L = type === 0 ? 9 : 2.6;
+    const B = type === 0 ? 4 : 2.2;
+    const s: Shape[] = [
+      rect(-L / 2, -B / 2, L / 2, B / 2, shade(colour, -0.35), true),
+      rect(-L / 2 + 0.15, -B / 2 + 0.15, L / 2 - 0.15, B / 2 - 0.15, colour),
+      // The roof's hanger onto the rope
+      rect(-L * 0.12, -0.25, L * 0.12, 0.25, "#4a4c52"),
+    ];
+    if (dark) s.push(rect(-L / 2 + 0.3, -B / 2 + 0.3, -L * 0.2, B / 2 - 0.3, LAMP));
+    return sprite(s);
+  });
+}
+
 /** An airliner from above: fuselage, swept wings with their engines, tailplane, the tail's colour. */
 export function plane(tail: string, dark: boolean, L = 45, S = 40): Sprite {
-  return memo(`plane|${tail}|${dark}`, () => {
+  return memo(`plane|${tail}|${dark}|${L}|${S}`, () => {
     const body = "#f7f5ef";
     const s: Shape[] = [
       // Wings
@@ -792,6 +822,110 @@ export function plane(tail: string, dark: boolean, L = 45, S = 40): Sprite {
     if (dark) {
       s.push(rect(-L * 0.2, -S / 2, -L * 0.16, -S / 2 + 0.8, "#ff3a2a"));
       s.push(rect(-L * 0.2, S / 2 - 0.8, -L * 0.16, S / 2, "#3aff6a"));
+    }
+    return sprite(s);
+  });
+}
+
+/**
+ * A helicopter from above (the rotor is drawn turning on top of it): cabin, tail boom, tail rotor,
+ * skids; a police one in dark blue and white.
+ */
+export function heli(colour: string, dark: boolean): Sprite {
+  return memo(`heli|${colour}|${dark}`, () => {
+    const s: Shape[] = [
+      // Skids either side
+      rect(-1.6, -1.3, 1.8, -1.1, "#2a2c33", true),
+      rect(-1.6, 1.1, 1.8, 1.3, "#2a2c33", true),
+      // Cabin, a rounded nose of glass
+      rect(-1.8, -0.9, 1.6, 0.9, shade(colour, -0.3), true),
+      rect(-1.6, -0.75, 1.4, 0.75, colour),
+      poly([1.4, -0.75, 2.4, -0.35, 2.4, 0.35, 1.4, 0.75], GLASS, true),
+      rect(-0.6, -0.75, 0.4, 0.75, "#e6e8ec"),
+      // Tail boom and its rotor
+      rect(-6, -0.22, -1.8, 0.22, shade(colour, -0.15), true),
+      rect(-6.3, -0.9, -5.9, 0.9, "#3a3d44"),
+    ];
+    if (dark) s.push(rect(2.2, -0.2, 2.5, 0.2, LAMP));
+    return sprite(s);
+  });
+}
+
+/** A van from above: a long roof over the load, the cab's windscreen ahead. */
+export function van(colour: string, dark: boolean, L = 5.6, B = 2.1): Sprite {
+  return memo(`van|${colour}|${dark}`, () => {
+    const s: Shape[] = [
+      rect(-L / 2, -B / 2, L / 2, B / 2, shade(colour, -0.35), true),
+      rect(-L / 2 + 0.12, -B / 2 + 0.12, L / 2 - 0.15, B / 2 - 0.12, colour),
+      rect(L * 0.22, -B / 2 + 0.2, L * 0.36, B / 2 - 0.2, GLASS),
+      rect(-L / 2 + 0.4, -B / 2 + 0.35, L * 0.15, B / 2 - 0.35, shade(colour, 0.12)),
+    ];
+    if (dark) {
+      s.push(rect(L / 2 - 0.2, -B / 2 + 0.15, L / 2, -B / 2 + 0.5, LAMP));
+      s.push(rect(L / 2 - 0.2, B / 2 - 0.5, L / 2, B / 2 - 0.15, LAMP));
+    }
+    return sprite(s);
+  });
+}
+
+/** A taxi: a car with its roof sign. */
+export function taxi(colour: string, sign: string, dark: boolean): Sprite {
+  return memo(`taxi|${colour}|${sign}|${dark}`, () => {
+    const base = car(colour, dark, 4.7, 1.9);
+    return sprite([...base.shapes, rect(-0.35, -0.45, 0.15, 0.45, dark ? LAMP : sign)]);
+  });
+}
+
+/**
+ * An articulated lorry from above: the cab ahead with its windscreen, a gap, and the long trailer
+ * (a box, or a curtain-sider with its ribs).
+ */
+export function truck(cab: string, trailer: string, ribs: boolean, dark: boolean, L = 16.5, B = 2.55): Sprite {
+  return memo(`truck|${cab}|${trailer}|${ribs}|${dark}`, () => {
+    const cabL = 2.4;
+    const front = L / 2;
+    const s: Shape[] = [
+      // Cab
+      rect(front - cabL, -B / 2 + 0.05, front, B / 2 - 0.05, shade(cab, -0.35), true),
+      rect(front - cabL + 0.1, -B / 2 + 0.15, front - 0.1, B / 2 - 0.15, cab),
+      rect(front - 0.55, -B / 2 + 0.25, front - 0.15, B / 2 - 0.25, GLASS),
+      // Trailer
+      rect(-L / 2, -B / 2, front - cabL - 0.4, B / 2, shade(trailer, -0.3), true),
+      rect(-L / 2 + 0.1, -B / 2 + 0.1, front - cabL - 0.5, B / 2 - 0.1, trailer),
+    ];
+    if (ribs)
+      for (let a = -L / 2 + 1.2; a < front - cabL - 1; a += 1.4)
+        s.push(rect(a, -B / 2 + 0.1, a + 0.15, B / 2 - 0.1, shade(trailer, -0.12)));
+    if (dark) {
+      s.push(rect(front - 0.2, -B / 2 + 0.2, front, -B / 2 + 0.55, LAMP));
+      s.push(rect(front - 0.2, B / 2 - 0.55, front, B / 2 - 0.2, LAMP));
+      s.push(rect(-L / 2, -B / 2 + 0.1, -L / 2 + 0.2, B / 2 - 0.1, "#ff3a2a"));
+    }
+    return sprite(s);
+  });
+}
+
+/**
+ * A bus from above: a long roof with its vents, a stripe along the side, the windscreen ahead; a
+ * double-decker's upper deck windows round the roof.
+ */
+export function bus(colour: string, stripe: string, double: boolean, dark: boolean, L = 12, B = 2.55): Sprite {
+  return memo(`bus|${colour}|${stripe}|${double}|${dark}`, () => {
+    const s: Shape[] = [
+      rect(-L / 2, -B / 2, L / 2, B / 2, shade(colour, -0.35), true),
+      rect(-L / 2 + 0.12, -B / 2 + 0.12, L / 2 - 0.12, B / 2 - 0.12, colour),
+      rect(-L / 2 + 0.4, B / 2 - 0.32, L / 2 - 0.4, B / 2 - 0.12, stripe),
+      rect(L / 2 - 0.6, -B / 2 + 0.2, L / 2 - 0.12, B / 2 - 0.2, GLASS),
+      rect(-L * 0.1, -0.4, L * 0.1, 0.4, shade(colour, -0.15)),
+    ];
+    if (double) {
+      // The upper deck's windows all round
+      s.push(rect(-L / 2 + 0.5, -B / 2 + 0.15, L / 2 - 0.8, -B / 2 + 0.35, dark ? LAMP : GLASS));
+      s.push(rect(-L / 2 + 0.5, B / 2 - 0.55, L / 2 - 0.8, B / 2 - 0.35, dark ? LAMP : GLASS));
+    } else if (dark) s.push(rect(-L / 2 + 0.5, -B / 2 + 0.15, L / 2 - 0.8, -B / 2 + 0.3, LAMP));
+    if (dark) {
+      s.push(rect(L / 2 - 0.2, -B / 2 + 0.2, L / 2, -B / 2 + 0.55, LAMP));
+      s.push(rect(L / 2 - 0.2, B / 2 - 0.55, L / 2, B / 2 - 0.2, LAMP));
     }
     return sprite(s);
   });

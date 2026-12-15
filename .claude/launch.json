@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "site3",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "Site 3", "run", "dev", "--", "--open=false"],
+      "port": 8082
+    }
+  ]
+}

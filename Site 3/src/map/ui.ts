@@ -10,7 +10,9 @@ export function parseHash(hash: string) {
   const m = /^#(-?[\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)(?:\/-?[\d.]+\/-?[\d.]+)?$/.exec(hash);
   if (!m) return null;
   const [zoom, lat, lon] = m.slice(1, 4).map(Number);
-  return Number.isFinite(zoom + lat + lon) ? { zoom, lat, lon } : null;
+  if (!Number.isFinite(zoom + lat + lon)) return null;
+  // The map ends at about 85° north and south: a latitude past 90° has no Mercator y at all (NaN)
+  return { zoom, lat: Math.max(-85, Math.min(85, lat)), lon };
 }
 
 export const formatHash = (v: View) => `#${v.zoom.toFixed(2)}/${yToLat(v.cy).toFixed(4)}/${xToLon(v.cx).toFixed(4)}`;
@@ -20,8 +22,9 @@ export function scaleBar(v: View, tilePx: number, maxPx = 110) {
   const kmPerPx = kmPerUnit(yToLat(v.cy)) / worldPx(v.zoom, tilePx);
   const maxKm = kmPerPx * maxPx;
   const steps = [1, 2, 5];
-  let best = 0.01;
-  for (let e = -2; e <= 4; e++) for (const s of steps) if (s * 10 ** e <= maxKm) best = s * 10 ** e;
+  // From 1 m: at zoom 22 even 10 m is several hundred pixels wide
+  let best = 0.001;
+  for (let e = -3; e <= 4; e++) for (const s of steps) if (s * 10 ** e <= maxKm) best = s * 10 ** e;
   return { px: best / kmPerPx, label: best >= 1 ? `${best} km` : `${Math.round(best * 1000)} m` };
 }
 

@@ -20,6 +20,7 @@ import {
   fillZoom,
   fitZoom,
   screenToWorld,
+  tileZoom,
   visibleTiles,
   worldPx,
   worldToScreen,
@@ -53,6 +54,11 @@ export const LABEL_SCALE = 2;
 const FRAME_BUDGET = 12;
 /** Drawn tiles kept (about 220 kB each with their night pixels): a 4K screen shows about 80. */
 const TILE_CACHE = 300;
+/**
+ * How long a new tile with a stand-in on screen may wait for its OpenStreetMap tile before it is
+ * drawn without it: drawn at once it would be drawn again as soon as the streets arrive.
+ */
+const OSM_WAIT = 1500;
 
 /** Day, night, or the real sky right now (with a time offset). */
 export type TimeMode = "day" | "night" | "live";
@@ -176,6 +182,8 @@ export class MapController {
   showLabels = true;
   /** Tiles being drawn by the workers right now. */
   private inFlight = new Set<string>();
+  /** When each tile still waiting for its OpenStreetMap tile was first wanted. */
+  private osmWait = new Map<string, number>();
 
   constructor(
     protected canvas: HTMLCanvasElement,
@@ -191,6 +199,11 @@ export class MapController {
 
   get tilePx() {
     return this.data.meta.tilePx;
+  }
+
+  /** The tile zoom the view draws from (see tileZoom in mercator.ts). */
+  get tileZoom() {
+    return tileZoom(this.view.zoom, this.tilePx, this.data.meta.art, this.dpr, MAX_ZOOM);
   }
 
   /** The zoom that shows the whole world (the home view) in the current viewport. */
@@ -209,6 +222,19 @@ export class MapController {
     this.minZoom = Math.max(1, fillZoom(this.data.meta.bounds, width, height, this.tilePx));
     if (first) this.view = { ...this.view, zoom: this.homeZoom() };
     this.view = clampView(this.view, this.data.meta.bounds, this.minZoom, MAX_ZOOM, this.tilePx);
+    // A zoom still easing out past the new minimum would never arrive (and never stop asking for frames)
+    if (this.zoomTarget) this.zoomTarget.zoom = Math.max(this.minZoom, this.zoomTarget.zoom);
+    this.requestFrame();
+  }
+
+  /** Whether a flight (search, overview map, home) is under way. */
+  get flying() {
+    return this.fly !== null;
+  }
+
+  /** Move the centre without cancelling a running zoom: the view gliding after a followed train. */
+  glideTo(cx: number, cy: number) {
+    this.view = clampView({ ...this.view, cx, cy }, this.data.meta.bounds, this.minZoom, MAX_ZOOM, this.tilePx);
     this.requestFrame();
   }
 
@@ -266,6 +292,13 @@ export class MapController {
         this.raf = 0;
         this.frame(t);
       });
+  }
+
+  /** Draw now, not at the next frame: play mode moves the view and draws the car over it at once. */
+  renderNow() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.frame(performance.now());
   }
 
   destroy() {
@@ -457,7 +490,9 @@ export class MapController {
 
   /** Whether the drawn map shows water at a Mercator point (null where no tile is drawn yet). */
   waterAt(x: number, y: number): boolean | null {
-    const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(this.view.zoom + 1e-6)));
+    // Tiles are keyed in [0, 1): a ship or a spawn just past the date line is round the world
+    x -= Math.floor(x);
+    const tz = this.tileZoom;
     const art = this.data.meta.art;
     for (let up = 0; up <= 4 && tz - up >= 0; up++) {
       const n = 2 ** (tz - up);
@@ -538,7 +573,8 @@ export class MapController {
     day: Uint32Array,
     night: Uint32Array | null,
     feat: Uint16Array,
-    lit: boolean
+    lit: boolean,
+    dem: number
   ) {
     const entry = this.entryFor(job.z, job.x, job.y);
     entry.day = day;
@@ -552,9 +588,14 @@ export class MapController {
     entry.colour = job.colourLevel;
     entry.winter = job.winter;
     entry.month = job.month;
-    entry.dem = job.relief ? this.elevation!.loadedZoom(job.z, job.x, job.y) : -1;
+    entry.dem = dem;
     entry.shown = "";
     return entry;
+  }
+
+  /** The elevation zoom a tile's job was drawn with (-1 without relief). */
+  protected demOf(job: TileJob) {
+    return job.relief ? this.elevation!.loadedZoom(job.z, job.x, job.y) : -1;
   }
 
   /** Draw a tile here on the page (when there are no workers), straight into the cache. */
@@ -586,7 +627,15 @@ export class MapController {
       night,
       feat
     );
-    return this.applyTile(job, this.placesVersion(z, x, y), day, night, feat, this.data.lights !== null);
+    return this.applyTile(
+      job,
+      this.placesVersion(z, x, y),
+      day,
+      night,
+      feat,
+      this.data.lights !== null,
+      this.demOf(job)
+    );
   }
 
   /** Ask the workers for a tile (once at a time per tile); the frame after it arrives shows it. */
@@ -596,6 +645,8 @@ export class MapController {
     const job = this.tileJob(z, x, y, lod);
     const style = this.theme.style;
     const placesVersion = this.placesVersion(z, x, y);
+    // The heights the job was given, not those loaded by the time it comes back (or the finer ones never show)
+    const dem = this.demOf(job);
     const done = this.pool.render(job);
     if (!done) return;
     this.inFlight.add(key);
@@ -603,7 +654,7 @@ export class MapController {
       this.inFlight.delete(key);
       // A style change since redraws everything anyway
       if (r.error || !r.day || !r.feat || style !== this.theme.style) return;
-      this.applyTile(job, placesVersion, r.day, r.night ?? null, r.feat, !!r.lit);
+      this.applyTile(job, placesVersion, r.day, r.night ?? null, r.feat, !!r.lit, dem);
       this.requestFrame();
     });
   }
@@ -687,7 +738,7 @@ export class MapController {
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = css(show === "n" ? night(st.depth[2]) : st.depth[2]);
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(v.zoom + 1e-6)));
+    const tz = this.tileZoom;
     const n = 2 ** tz;
     const range = visibleTiles(v, this.tilePx, tz);
     const lodWant = this.data.lodFor(tz);
@@ -721,7 +772,7 @@ export class MapController {
       let entry = this.tiles.get(key);
       // Whether the tile is out of date, worked out once a frame (it looks through several stores)
       let stale = !entry || this.tileStale(entry, tz, x, y, wantNight);
-      if (stale && !this.inFlight.has(key)) {
+      if (stale && !this.inFlight.has(key) && !this.holdForOsm(key, entry, tz, x, y)) {
         const want = this.data.readyLod(lodWant, (x + 0.5) / n, (y + 0.5) / n);
         if (this.pool?.ready) this.requestTile(tz, x, y, want);
         else if (!busy()) {
@@ -751,11 +802,33 @@ export class MapController {
         break;
       }
     }
-    if (this.tiles.size > TILE_CACHE) {
+    // Room for three screens of tiles (a big screen over the city zooms shows well over a hundred)
+    const keep = Math.max(TILE_CACHE, list.length * 3);
+    if (this.tiles.size > keep) {
       const old = [...this.tiles.entries()].sort((a, b) => a[1].used - b[1].used);
-      for (const [k] of old.slice(0, this.tiles.size - TILE_CACHE)) this.tiles.delete(k);
+      for (const [k] of old.slice(0, this.tiles.size - keep)) this.tiles.delete(k);
     }
+    if (this.osmWait.size > 4 * list.length) this.osmWait.clear();
     return pending;
+  }
+
+  /**
+   * Whether a tile not drawn yet should wait for its OpenStreetMap tile (on its way) rather than be
+   * drawn now and again in a moment. Only while a parent stands in for it, and for OSM_WAIT at most.
+   */
+  private holdForOsm(key: string, entry: TileEntry | undefined, z: number, x: number, y: number) {
+    if ((entry && entry.shown) || !this.osm?.waiting(z, x, y)) {
+      this.osmWait.delete(key);
+      return false;
+    }
+    let parent = false;
+    for (let up = 1; up <= 5 && z - up >= 0 && !parent; up++)
+      parent = !!this.tiles.get(this.tileKey(z - up, Math.floor(x / 2 ** up), Math.floor(y / 2 ** up)))?.shown;
+    if (!parent) return false;
+    const now = performance.now();
+    const since = this.osmWait.get(key);
+    if (since === undefined) this.osmWait.set(key, now);
+    return since === undefined || now - since < OSM_WAIT;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -905,7 +978,7 @@ export class MapController {
   osmTilesInView(): OsmTile[] {
     if (!this.osm) return [];
     const v = this.view;
-    const tz = Math.max(0, Math.min(MAX_ZOOM, Math.floor(v.zoom + 1e-6)));
+    const tz = this.tileZoom;
     const r = visibleTiles(v, this.tilePx, tz);
     const n = 2 ** tz;
     const seen = new Set<OsmTile>();
@@ -969,7 +1042,8 @@ export class MapController {
         else if (l.kind === OSM_LABEL.Neighbourhood) areas.push(l);
         else if (l.kind === OSM_LABEL.Park) parks.push(l);
         else if (l.kind === OSM_LABEL.Water) waters.push(l);
-        else pois.push(l);
+        // Road numbers are shields (below zoom 16), never markers
+        else if (l.kind !== OSM_LABEL.RoadRef) pois.push(l);
       }
     const style = (color: keyof LabelTheme, l: OsmLabel) => {
       const th = this.labelTheme(l.x, l.y);
@@ -1149,6 +1223,8 @@ export class MapController {
     });
 
     on("keydown", (e) => {
+      // Ctrl/Cmd with + - 0 is the browser's own page zoom
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const step = 120;
       const keys: Record<string, () => void> = {
         "+": () => this.zoomBy(1),

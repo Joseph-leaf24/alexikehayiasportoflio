@@ -261,10 +261,12 @@ export function paintBiomes(
       let x = gx / scale;
       let y = yc;
       if (warp) {
-        // Smooth noise bends the edges; a pinch of per-pixel jitter keeps them pixel-art ragged
-        const jit = (LATTICE[(gx & 255) | ((gy & 255) << 8)] - 0.5) * 0.3;
-        x += (vnoise(gx * f1, gy * f1, 11) * 1.35 + jit) * px;
-        y += (vnoise(gx * f1, gy * f1, 17) * 1.35 - jit) * px;
+        // Smooth noise bends the edges; a pinch of per-pixel jitter keeps them pixel-art ragged. The
+        // jitter is at most about half an art pixel: measured in satellite pixels it would scatter
+        // pixels of one biome hundreds of art pixels into the next close up (grass like static)
+        const jit = (LATTICE[(gx & 255) | ((gy & 255) << 8)] - 0.5) * 0.3 * Math.min(px, 3 / scale);
+        x += vnoise(gx * f1, gy * f1, 11) * 1.35 * px + jit;
+        y += vnoise(gx * f1, gy * f1, 17) * 1.35 * px - jit;
       }
       const lon = x * 360 - 180;
       const hgt = relief ? relief[j * W + i] : 0;

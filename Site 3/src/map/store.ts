@@ -49,6 +49,11 @@ export class MapData {
     this.chunkHave = meta.lods.map((_, i) => new Set(meta.chunks?.have[i] ?? []));
   }
 
+  /** Any other file beside the map's data (the flight routes, the shipping lanes…). */
+  file(name: string) {
+    return this.fetcher(name);
+  }
+
   /** Whether level `lod` comes in chunks. */
   private chunked(lod: number) {
     return lod > 0 && !!this.meta.chunks;

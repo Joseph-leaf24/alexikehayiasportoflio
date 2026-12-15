@@ -654,6 +654,76 @@ body {
   background: var(--gold);
 }
 
+/* Play mode's HUD, top centre: cash, heat, speed, the car's damage, the job */
+.play-hud {
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 3px;
+  width: min(360px, calc(100vw - 28px));
+  font-size: 12px;
+  line-height: 1.35;
+  z-index: 4;
+}
+
+.play-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.play-row strong {
+  font-size: 15px;
+  color: var(--gold);
+}
+
+.play-heat {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.play-heat i {
+  width: 9px;
+  height: 9px;
+  background: var(--panel-2);
+}
+
+.play-heat i.on {
+  background: #ff3a2a;
+}
+
+.play-hp i {
+  background: #e84a4a;
+}
+
+.play-health i {
+  background: #3ad27a;
+}
+
+/* Out of sight, the police are searching: the stars flash */
+.play-heat.searching i.on {
+  animation: play-search 0.8s steps(2) infinite;
+}
+
+@keyframes play-search {
+  50% {
+    background: var(--panel-2);
+  }
+}
+
+.play-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+}
+
+.play-keys {
+  opacity: 0.7;
+  font-size: 11px;
+}
+
 .follow .seg {
   margin-top: 4px;
 }

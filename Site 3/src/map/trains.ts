@@ -301,7 +301,11 @@ export function fleetOf(a3: string) {
   if (!f) {
     // Nowhere in particular (off the coast of the outline, say): plain trains
     const home = a3 ? TRAINS.filter((t) => t.country === a3 && t.service !== "tourist") : [];
-    f = { home: home.length ? home : GENERIC, visiting: TRAINS.filter((t) => t.abroad?.includes(a3)) };
+    f = {
+      home: home.length ? home : GENERIC,
+      // A tourist train never runs as a line's own (its weight is nothing anyway)
+      visiting: TRAINS.filter((t) => t.abroad?.includes(a3) && t.service !== "tourist"),
+    };
     fleets.set(a3, f);
   }
   return f;

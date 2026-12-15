@@ -6,11 +6,14 @@
  *   u32 [attr, ringCount] × features
  *   u32 ringPoints × rings
  *   f32 [x, y, ...] Web Mercator coordinates, or tile-local ones (see Layer.k)
+ *   u32 a second word × features (optional: streamed building tiles, see Layer.more)
  * A ring of one point is a "dot": a feature too small to fill at that level of detail.
  */
 
 export interface Layer {
   attrs: Uint32Array;
+  /** A second word per feature, when the layer has them (buildings: the roof, see ROOF_SHAPE). */
+  more?: Uint32Array;
   /** Index of each feature's first ring, and its ring count. */
   featRing: Uint32Array;
   featRings: Uint32Array;
@@ -97,7 +100,9 @@ export function parseLayer(buf: ArrayBuffer, origin = { ox: 0, oy: 0, k: 1 }): L
     featBox[f * 4 + 2] = x1;
     featBox[f * 4 + 3] = y1;
   }
-  return { attrs, featRing, featRings, ringOffset, ringPoints, coords, ox, oy, k, ringBox, featBox };
+  const more =
+    buf.byteLength >= (words + nfloat + nf) * 4 && nf ? new Uint32Array(buf, (words + nfloat) * 4, nf) : undefined;
+  return { attrs, more, featRing, featRings, ringOffset, ringPoints, coords, ox, oy, k, ringBox, featBox };
 }
 
 /**

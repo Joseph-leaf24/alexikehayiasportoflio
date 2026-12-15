@@ -3,7 +3,19 @@ import { describe, expect, it } from "vitest";
 import { PbfWriter } from "pbf";
 import { parseLayer } from "../map/geometry";
 import { mergeBuildings, OsmStore, osmLevel, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
-import { LAND, OSM_LABEL, OSM_LAYERS, OSM_ROAD, ROAD_BRIDGE, ROAD_ONEWAY, ROAD_REVERSE } from "../map/osmCodes";
+import {
+  LAND,
+  OSM_LABEL,
+  OSM_LAYERS,
+  OSM_ROAD,
+  ROAD_BRIDGE,
+  ROAD_ONEWAY,
+  ROAD_REVERSE,
+  ROOF_MAT,
+  ROOF_SHAPE,
+  estimateHeight,
+  HEIGHTS_GRID,
+} from "../map/osmCodes";
 import { decodeTile, packLayer, splitPolygons } from "../map/osmWorker";
 import { osmRoadWidth } from "../map/render";
 
@@ -27,7 +39,7 @@ function geometry(points: [number, number][], closed: boolean) {
 
 interface TestFeature {
   type: 1 | 2 | 3;
-  props: Record<string, string | number>;
+  props: Record<string, string | number | boolean>;
   points: [number, number][];
 }
 
@@ -36,7 +48,7 @@ function vectorTile(layers: Record<string, TestFeature[]>) {
   const pbf = new PbfWriter();
   for (const [name, feats] of Object.entries(layers)) {
     const keys: string[] = [];
-    const values: (string | number)[] = [];
+    const values: (string | number | boolean)[] = [];
     const index = <T>(list: T[], v: T) => {
       const i = list.indexOf(v);
       return i >= 0 ? i : list.push(v) - 1;
@@ -64,8 +76,9 @@ function vectorTile(layers: Record<string, TestFeature[]>) {
         for (const v of values)
           pbf.writeMessage(
             4,
-            (val: string | number) => {
+            (val: string | number | boolean) => {
               if (typeof val === "string") pbf.writeStringField(1, val);
+              else if (typeof val === "boolean") pbf.writeBooleanField(7, val);
               else if (val < 0) pbf.writeSVarintField(6, val);
               else pbf.writeVarintField(5, val);
             },
@@ -79,6 +92,97 @@ function vectorTile(layers: Record<string, TestFeature[]>) {
   const bytes = pbf.finish();
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
+
+describe("Overture buildings", () => {
+  const square = (x: number): [number, number][] => [
+    [x, 0],
+    [x + 50, 0],
+    [x + 50, 50],
+    [x, 50],
+  ];
+  it("takes every building from Overture, with heights, roofs and stepped parts", () => {
+    const osm = vectorTile({ building: [{ type: 3, props: { render_height: 20 }, points: square(0) }] });
+    const box = (x: number, w: number): [number, number][] => [
+      [x, 0],
+      [x + w, 0],
+      [x + w, w],
+      [x, w],
+    ];
+    const extra = vectorTile({
+      building: [
+        {
+          type: 3,
+          props: { "@geometry_source": "OpenStreetMap", height: 20, roof_shape: "gabled", roof_material: "roof_tiles" },
+          points: square(0),
+        },
+        { type: 3, props: { "@geometry_source": "Microsoft ML Buildings", num_floors: 4 }, points: square(100) },
+        { type: 3, props: { "@geometry_source": "Google Open Buildings", height: 9 }, points: square(200) },
+        { type: 3, props: { "@geometry_source": "Google Open Buildings" }, points: square(300) },
+        // A tower of 140 m on a 30 m podium: the outline comes down to the podium
+        { type: 3, props: { height: 140, has_parts: true, roof_color: "#ff0000" }, points: box(1000, 400) },
+      ],
+      building_part: [
+        { type: 3, props: { height: 30 }, points: box(1000, 400) },
+        { type: 3, props: { height: 140, roof_shape: "flat" }, points: box(1100, 100) },
+      ],
+    });
+    const plain = parseLayer(decodeTile(osm).layers.building);
+    const both = parseLayer(decodeTile(osm, extra).layers.building);
+    expect(plain.attrs.length).toBe(1);
+    expect(plain.more).toBeUndefined();
+    // Four floors are about 12.8 m; no height, a house; the outline with parts at its lowest part
+    const heights = [...both.attrs].map((a) => a & 0xffff);
+    expect([...heights].sort((a, b) => a - b)).toEqual([70, 90, 128, 200, 300, 300, 1400]);
+    const roofOf = (h: number) => both.more![heights.indexOf(h)];
+    expect(roofOf(200) & 7).toBe(ROOF_SHAPE.Gable);
+    expect((roofOf(200) >> 3) & 15).toBe(ROOF_MAT.Tiles);
+    expect(roofOf(1400) & 7).toBe(ROOF_SHAPE.Flat);
+    expect(roofOf(90)).toBe(0);
+    // Without Overture's tile (offline, say) OSM's buildings are drawn as before
+    expect(parseLayer(decodeTile(osm, new ArrayBuffer(0)).layers.building).attrs.length).toBe(1);
+  });
+
+  it("gives buildings with no height the average where they stand, small ones kept low", () => {
+    const extra = vectorTile({
+      building: [
+        { type: 3, props: { "@geometry_source": "Google Open Buildings" }, points: square(0) },
+        { type: 3, props: { "@geometry_source": "Google Open Buildings" }, points: square(3000) },
+        { type: 3, props: { "@geometry_source": "Google Open Buildings", height: 9 }, points: square(1000) },
+      ],
+    });
+    // 40 m everywhere but the westernmost column of cells, where nothing is built
+    const grid = new Uint8Array(HEIGHTS_GRID * HEIGHTS_GRID).fill(40);
+    for (let j = 0; j < HEIGHTS_GRID; j++) grid[j * HEIGHTS_GRID] = 0;
+    // A tile 2 km across: each 50-unit square is about 600 m², so it takes 70 – 130% of 40 m
+    const layer = parseLayer(decodeTile(new ArrayBuffer(0), extra, { grid, metres: 2000 }).layers.building);
+    const h = [...layer.attrs].map((a) => (a & 0xffff) / 10);
+    expect(h[0]).toBe(7);
+    expect(h[1]).toBeGreaterThanOrEqual(28);
+    expect(h[1]).toBeLessThanOrEqual(40);
+    expect(h[2]).toBe(9);
+  });
+
+  it("estimates a height from the average, the footprint and its own share", () => {
+    expect(estimateHeight(0, 500, 0.5)).toBe(7);
+    expect(estimateHeight(30, 40, 1)).toBe(6);
+    expect(estimateHeight(30, 5000, 0)).toBeCloseTo(21);
+    expect(estimateHeight(30, 5000, 1)).toBeCloseTo(39);
+    expect(estimateHeight(2, 5000, 0)).toBe(3);
+  });
+
+  it("keeps the roofs when four children are merged", () => {
+    const a = packLayer([{ attr: 70, rank: 0, rings: [[0, 0, 1, 0, 1, 1]], more: 5 }]);
+    const b = packLayer([{ attr: 80, rank: 0, rings: [[0, 0, 1, 0, 1, 1]] }]);
+    const merged = parseLayer(
+      mergeBuildings([
+        { buf: a, dx: 0, dy: 0 },
+        { buf: b, dx: 1, dy: 0 },
+      ])
+    );
+    expect([...merged.attrs]).toEqual([70, 80]);
+    expect([...merged.more!]).toEqual([5, 0]);
+  });
+});
 
 describe("OpenStreetMap tiles", () => {
   it("packs features into the layer format the renderer reads", () => {

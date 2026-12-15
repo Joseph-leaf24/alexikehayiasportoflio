@@ -5,15 +5,20 @@
  * for the zoom being looked at; zooming out lets the fine ones fall out of the cache again.
  */
 import { parseLayer, type Layer } from "./geometry";
+import { LOCAL_DATA } from "./local";
 import { OSM_LAYERS, type OsmLayerName } from "./osmCodes";
 
-export const OSM_TILEJSON = "https://tiles.openfreemap.org/planet";
+/** OpenFreeMap's TileJSON, or the offline planet's when this PC has it. */
+export const OSM_TILEJSON = LOCAL_DATA.osm ? "/local-data/osm/tiles.json" : "https://tiles.openfreemap.org/planet";
 /** Map zoom from which OSM detail replaces the bundled roads and rails. */
 export const OSM_FROM = 7;
 /** Deepest zoom OpenFreeMap serves; deeper map tiles reuse it. */
 export const OSM_MAX = 14;
 const MAX_IN_FLIGHT = 6;
+/** Decoded tiles kept at least; more when the view needs more (a big screen at zoom 12 – 13). */
 const CACHE = 260;
+/** A failed tile is asked for again after this long, and streaming pauses this long after a run of failures. */
+const RETRY_MS = 30000;
 /**
  * OpenMapTiles thins the buildings at zoom 13 (about two in three are kept, the small ones go):
  * a zoom-13 tile takes every footprint from its four zoom-14 children instead.
@@ -31,7 +36,8 @@ export const BUILT_TO = 14;
 /** Pixels across the footprint image of a tile: 10 m a pixel at zoom 14. */
 const builtSize = (z: number) => (z >= 14 ? 256 : 128);
 const WSF_WMS =
-  "https://geoservice.dlr.de/eoc/land/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=WSF_2019&STYLES=" +
+  (LOCAL_DATA.wsf ? "/local-data/wsf" : "https://geoservice.dlr.de/eoc/land/wms") +
+  "?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=WSF_2019&STYLES=" +
   "&CRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true";
 const WSF_IN_FLIGHT = 4;
 const R = 20037508.342789244;
@@ -58,6 +64,8 @@ export type OsmTile = Record<OsmLayerName, Layer> & {
   full?: boolean;
   /** Share of each art pixel built over (0 – 255, art × art), from the settlement footprint. */
   built?: Uint8Array;
+  /** The average building height (metres) on a HEIGHTS_GRID² grid over the tile, where known. */
+  heights?: Uint8Array;
 };
 
 /** How complete a tile is: 0 none, then one more for the full footprints and the built-up area. */
@@ -71,14 +79,19 @@ export function mergeBuildings(parts: { buf: ArrayBuffer; dx: number; dy: number
   let nf = 0;
   let nr = 0;
   let nfl = 0;
+  // (the roofs' second words come along if any child has them; 0 for the others)
+  let more = false;
   for (const p of parts) {
     const h = new Uint32Array(p.buf, 0, 3);
     nf += h[0];
     nr += h[1];
     nfl += h[2];
+    if (p.buf.byteLength >= (3 + h[0] * 3 + h[1] + h[2]) * 4 && h[0]) more = true;
   }
   const words = 3 + nf * 2 + nr;
-  const out = new ArrayBuffer((words + nfl) * 4);
+  const out = new ArrayBuffer((words + nfl + (more ? nf : 0)) * 4);
+  const extra = more ? new Uint32Array(out, (words + nfl) * 4, nf) : null;
+  let eo = 0;
   const u = new Uint32Array(out, 0, words);
   const c = new Float32Array(out, words * 4, nfl);
   u.set([nf, nr, nfl]);
@@ -94,6 +107,8 @@ export function mergeBuildings(parts: { buf: ArrayBuffer; dx: number; dy: number
     fo += pf * 2;
     ro += pr;
     const pc = new Float32Array(p.buf, pw * 4, pfl);
+    if (extra && p.buf.byteLength >= (pw + pfl + pf) * 4) extra.set(new Uint32Array(p.buf, (pw + pfl) * 4, pf), eo);
+    eo += pf;
     for (let i = 0; i < pfl; i += 2) {
       c[co + i] = (pc[i] + p.dx) / 2;
       c[co + i + 1] = (pc[i + 1] + p.dy) / 2;
@@ -117,6 +132,7 @@ interface Reply {
   id: number;
   layers?: Record<OsmLayerName, ArrayBuffer>;
   labels?: OsmLabel[];
+  heights?: Uint8Array;
   error?: string;
 }
 
@@ -133,16 +149,27 @@ export class OsmStore {
   private template: string | null = null;
   private templateLoading = false;
   private failures = 0;
+  /** After a run of failures (offline) nothing is asked for until then; failed tiles wait before another try. */
+  private pausedUntil = 0;
+  private failedAt = new Map<string, number>();
   private worker: Worker | null = null;
   /** Zoom-13 tiles with their children's footprints merged in. */
   private full = new Map<string, OsmTile>();
   private wsfQueue: OsmTile[] = [];
   private wsfBusy = 0;
   private wsfFailures = 0;
+  private wsfPausedUntil = 0;
   /** Tiles whose built-up area has been asked for, and the tiles the view draws from. */
   private wsfAsked = new WeakSet<OsmTile>();
   private wantBuilt = new Set<string>();
-  enabled = true;
+  /** Tiles asked for since the last resetQueue, and the most any frame has asked for lately. */
+  private asked = 0;
+  private need = 0;
+  /** False for good only without a worker; a pause after failures ends by itself. */
+  private off = false;
+  get enabled() {
+    return !this.off && Date.now() >= this.pausedUntil;
+  }
 
   constructor(private makeWorker: () => Worker | null = defaultWorker) {}
 
@@ -196,10 +223,19 @@ export class OsmStore {
     return tile;
   }
 
-  /** Whether the tile map tile (z, x, y) draws from is queued or on its way. */
+  /**
+   * Whether the tile map tile (z, x, y) draws from is queued or on its way (for a zoom-13 tile, also
+   * the four children that lend it their footprints).
+   */
   waiting(z: number, x: number, y: number) {
     const t = osmTileFor(z, x, y);
-    return !!t && this.enabled && this.tiles.get(keyOf(t.z, t.x, t.y)) === "loading";
+    if (!t || !this.enabled) return false;
+    if (this.tiles.get(keyOf(t.z, t.x, t.y)) === "loading") return true;
+    if (t.z !== FULL || this.full.has(keyOf(t.z, t.x, t.y))) return false;
+    for (let dy = 0; dy < 2; dy++)
+      for (let dx = 0; dx < 2; dx++)
+        if (this.tiles.get(keyOf(t.z + 1, t.x * 2 + dx, t.y * 2 + dy)) === "loading") return true;
+    return false;
   }
 
   /** Ask for the tile map tile (z, x, y) draws from; the latest requests go first. */
@@ -207,6 +243,7 @@ export class OsmStore {
     if (!this.enabled) return;
     const t = osmTileFor(z, x, y);
     if (!t) return;
+    this.asked += t.z === FULL ? 5 : 1;
     // The four children first: the queue serves the newest first, so the tile itself comes before
     if (t.z === FULL)
       for (let dy = 1; dy >= 0; dy--) for (let dx = 1; dx >= 0; dx--) this.ask(t.z + 1, t.x * 2 + dx, t.y * 2 + dy);
@@ -220,7 +257,12 @@ export class OsmStore {
   }
 
   private askBuilt(tile: OsmTile) {
-    if (!this.worker || tile.built || tile.z < BUILT_FROM || tile.z > BUILT_TO || this.wsfFailures >= 10) return;
+    if (!this.worker || tile.built || tile.z < BUILT_FROM || tile.z > BUILT_TO) return;
+    // After a run of failures, a pause before the built-up area is tried again
+    if (this.wsfFailures >= 10) {
+      if (Date.now() < this.wsfPausedUntil) return;
+      this.wsfFailures = 0;
+    }
     const k = keyOf(tile.z, tile.x, tile.y);
     if (!this.wantBuilt.has(k) || this.wsfAsked.has(tile)) return;
     this.wsfAsked.add(tile);
@@ -238,6 +280,11 @@ export class OsmStore {
       if (have !== "loading" && have !== "failed") this.used.set(k, this.tick);
       return;
     }
+    const failed = this.failedAt.get(k);
+    if (failed !== undefined) {
+      if (Date.now() - failed < RETRY_MS) return;
+      this.failedAt.delete(k);
+    }
     this.tiles.set(k, "loading");
     this.queue.push({ ...t, k });
     this.pump();
@@ -246,13 +293,27 @@ export class OsmStore {
   /** Drop queued requests the view no longer needs (once per frame, before new requests). */
   resetQueue() {
     this.tick++;
-    for (const q of this.queue) this.tiles.delete(q.k);
+    // Room for what the view needs and as much again, so panning back finds its tiles still here
+    this.need = Math.max(this.asked, Math.floor(this.need * 0.999));
+    this.asked = 0;
+    for (const q of this.queue) {
+      this.tiles.delete(q.k);
+      // Asked for again next frame if still wanted
+      this.wantBuilt.delete(q.k);
+    }
     this.queue = [];
   }
 
   /** Accept a decoded tile (from the worker, or directly in tests). */
-  accept(z: number, x: number, y: number, layers: Record<OsmLayerName, ArrayBuffer>, labels: OsmLabel[] = []) {
-    const tile = { z, x, y, raw: layers } as OsmTile;
+  accept(
+    z: number,
+    x: number,
+    y: number,
+    layers: Record<OsmLayerName, ArrayBuffer>,
+    labels: OsmLabel[] = [],
+    heights?: Uint8Array
+  ) {
+    const tile = { z, x, y, raw: layers, heights } as OsmTile;
     const n = 2 ** z;
     const origin = { ox: x / n, oy: y / n, k: 1 / n };
     for (const name of OSM_LAYERS) tile[name] = parseLayer(layers[name], origin);
@@ -285,7 +346,7 @@ export class OsmStore {
         },
         () => {
           this.wsfBusy--;
-          this.wsfFailures++;
+          if (++this.wsfFailures === 10) this.wsfPausedUntil = Date.now() + RETRY_MS;
           this.wsfAsked.delete(tile);
           this.pumpWsf();
         }
@@ -302,7 +363,7 @@ export class OsmStore {
       this.template = tj.tiles[0];
       this.pump();
     } catch {
-      this.enabled = false;
+      this.pausedUntil = Date.now() + RETRY_MS;
     } finally {
       this.templateLoading = false;
     }
@@ -316,7 +377,7 @@ export class OsmStore {
     if (!this.worker) {
       this.worker = this.makeWorker();
       if (!this.worker) {
-        this.enabled = false;
+        this.off = true;
         return;
       }
       this.worker.onmessage = (e: MessageEvent<Reply>) => this.onReply(e.data);
@@ -326,7 +387,13 @@ export class OsmStore {
       const id = this.nextId++;
       this.pending.set(id, q);
       const url = this.template.replace("{z}", String(q.z)).replace("{x}", String(q.x)).replace("{y}", String(q.y));
-      this.worker.postMessage({ id, url, z: q.z, x: q.x, y: q.y });
+      // The deepest tiles also take Overture's buildings OSM lacks (zoom 13 merges them from these)
+      const extra =
+        LOCAL_DATA.overture && q.z === OSM_MAX ? `/local-data/overture/${q.z}/${q.x}/${q.y}.mvt` : undefined;
+      // and the average building heights, for the buildings with none mapped
+      const heights =
+        LOCAL_DATA.heights && q.z === OSM_MAX ? `/local-data/heights/${q.z}/${q.x}/${q.y}.bin` : undefined;
+      this.worker.postMessage({ id, url, z: q.z, x: q.x, y: q.y, extra, heights });
     }
   }
 
@@ -336,11 +403,16 @@ export class OsmStore {
     if (q) {
       if (r.layers) {
         this.failures = 0;
-        this.accept(q.z, q.x, q.y, r.layers, r.labels);
+        this.accept(q.z, q.x, q.y, r.layers, r.labels, r.heights);
       } else {
-        this.tiles.set(q.k, "failed");
-        // Offline or blocked: stop asking, the bundled data carries on
-        if (++this.failures >= 10) this.enabled = false;
+        // Tried again later; offline or blocked, a pause (the bundled data carries on meanwhile)
+        this.tiles.delete(q.k);
+        if (this.failedAt.size > 4096) this.failedAt.clear();
+        this.failedAt.set(q.k, Date.now());
+        if (++this.failures >= 10) {
+          this.failures = 0;
+          this.pausedUntil = Date.now() + RETRY_MS;
+        }
       }
     }
     this.pump();
@@ -348,11 +420,12 @@ export class OsmStore {
 
   private trim() {
     const loaded = [...this.tiles.entries()].filter(([, v]) => v !== "loading" && v !== "failed");
-    if (loaded.length <= CACHE) return;
+    const keep = Math.max(CACHE, this.need * 2);
+    if (loaded.length <= keep) return;
     loaded
       .map(([k]) => k)
       .sort((a, b) => (this.used.get(a) ?? 0) - (this.used.get(b) ?? 0))
-      .slice(0, loaded.length - CACHE)
+      .slice(0, loaded.length - keep)
       .forEach((k) => {
         this.tiles.delete(k);
         this.used.delete(k);
@@ -389,8 +462,30 @@ async function loadBuilt(z: number, x: number, y: number) {
   const ctx = cv.getContext("2d")!;
   ctx.drawImage(bmp, 0, 0, n2, n2);
   const px = ctx.getImageData(0, 0, n2, n2).data;
-  const out = new Uint8Array(n2 * n2);
-  for (let i = 0; i < out.length; i++) out[i] = px[i * 4 + 3];
+  const raw = new Uint8Array(n2 * n2);
+  for (let i = 0; i < raw.length; i++) raw[i] = px[i * 4 + 3];
+  // Coarser than the footprint's own 10 m each pixel is one sample of it, built or not: a speckle
+  // of dots over a suburb. The share of the pixels round about says how built up the ground is.
+  return z >= 14 ? raw : spread(raw, n2, z >= 12 ? 2 : 1);
+}
+
+/** Box blur of an n × n image, radius r (summed-area table). */
+export function spread(img: Uint8Array, n: number, r: number) {
+  const sat = new Float64Array((n + 1) * (n + 1));
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++)
+      sat[(j + 1) * (n + 1) + i + 1] =
+        img[j * n + i] + sat[j * (n + 1) + i + 1] + sat[(j + 1) * (n + 1) + i] - sat[j * (n + 1) + i];
+  const out = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const x0 = Math.max(0, i - r);
+      const y0 = Math.max(0, j - r);
+      const x1 = Math.min(n, i + r + 1);
+      const y1 = Math.min(n, j + r + 1);
+      const sum = sat[y1 * (n + 1) + x1] - sat[y0 * (n + 1) + x1] - sat[y1 * (n + 1) + x0] + sat[y0 * (n + 1) + x0];
+      out[j * n + i] = Math.round(sum / ((x1 - x0) * (y1 - y0)));
+    }
   return out;
 }
 

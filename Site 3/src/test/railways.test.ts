@@ -79,6 +79,31 @@ describe("railways", () => {
     }
   });
 
+  it("stops at the stations both ways, and says which one while it waits", () => {
+    const l = net().find((r) => r.route.name === "ICE Hamburg–Munich")!;
+    const stood = (dir: 1 | -1) => {
+      const at = new Set<number>();
+      for (let t = 0; t < l.minutes; t += 0.25) {
+        const r = runningAt(l, dir, 0, t)!;
+        if (!r.standing) continue;
+        // Standing only ever at a stop, and the card names that stop
+        expect(l.stopAt[r.next]).toBeCloseTo(r.s, 12);
+        at.add(r.next);
+      }
+      return at;
+    };
+    // Every station between the ends, each way (the ends only at departure)
+    for (const dir of [1, -1] as const)
+      for (let i = 1; i < l.stopAt.length - 1; i++) expect(stood(dir).has(i)).toBe(true);
+  });
+
+  it("runs the busiest lines more often with more trains, never less", () => {
+    expect(headway(5, 1.5)).toBe(5);
+    expect(headway(10, 1.5)).toBe(10);
+    expect(headway(30, 1.5)).toBe(20);
+    expect(headway(1440, 1.5)).toBe(1440);
+  });
+
   it("keeps a steady timetable: departures every so often, each way", () => {
     const all = net();
     const now = Date.UTC(2026, 11, 13, 12);

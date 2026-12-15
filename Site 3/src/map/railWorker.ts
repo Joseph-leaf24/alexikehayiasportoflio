@@ -12,7 +12,8 @@ import type { Timetabled } from "./railways";
 export type WireRoute = Omit<LaidRoute<Timetabled>, "route"> & { i: number };
 
 export interface RailBatch {
-  kind: "rail" | "sea";
+  /** "error": the data didn't load, nothing more will come. */
+  kind: "rail" | "sea" | "error";
   laid: WireRoute[];
   done: boolean;
 }
@@ -46,7 +47,13 @@ function run(kind: RailBatch["kind"], net: { laid: LaidRoute<Timetabled>[]; read
 
 self.onmessage = async (e: MessageEvent<{ rails: string; land: string }>) => {
   const { rails, land } = e.data;
-  const coast = load(land);
-  run("rail", new RailNet(await load(rails), ROUTES));
-  run("sea", new SeaNet(await coast, FERRIES));
+  try {
+    const coast = load(land);
+    // Not left unhandled while the railways are laid
+    coast.catch(() => {});
+    run("rail", new RailNet(await load(rails), ROUTES));
+    run("sea", new SeaNet(await coast, FERRIES));
+  } catch {
+    postMessage({ kind: "error", laid: [], done: true } satisfies RailBatch);
+  }
 };

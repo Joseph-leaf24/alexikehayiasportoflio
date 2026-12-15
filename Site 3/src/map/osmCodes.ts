@@ -145,8 +145,19 @@ export const ROAD_CLASS: Record<string, number> = {
   ferry: OSM_ROAD.Ferry,
 };
 
+/** Cable cars and lifts: big cabins, small gondolas, chairs, drag lifts (T-bars and ropes). */
+export const AERIAL = { CableCar: 0, Gondola: 1, Chair: 2, Drag: 3 } as const;
+export const AERIAL_CLASS: Record<string, number> = {
+  cable_car: AERIAL.CableCar,
+  gondola: AERIAL.Gondola,
+  mixed_lift: AERIAL.Gondola,
+  chair_lift: AERIAL.Chair,
+};
+/** Metres from a lift's line to each of its two ropes (up one, down the other). */
+export const ropeGap = (cls: number) => (cls === AERIAL.CableCar ? 5 : cls === AERIAL.Drag ? 0 : 2.5);
+
 /** Names of the layers a decoded tile carries. */
-export const OSM_LAYERS = ["water", "land", "building", "road", "rail", "waterway"] as const;
+export const OSM_LAYERS = ["water", "land", "building", "road", "rail", "waterway", "aerial"] as const;
 export type OsmLayerName = (typeof OSM_LAYERS)[number];
 
 /** Named things streamed with the tiles: points of interest by kind, peaks, streets. */
@@ -301,4 +312,79 @@ export function from565(v: number) {
   const g = Math.round(((v >> 5) & 63) * 4.048);
   const b = Math.round((v & 31) * 8.226);
   return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+}
+
+/**
+ * A building's roof, from Overture's `roof_shape` and `roof_material` (OSM's roof:shape and
+ * roof:material): packed with its roof colour into the building layer's second word per feature
+ * (shape in bits 0 – 2, material in 3 – 6, colour as RGB565 in 16 – 31). 0 means not known.
+ */
+export const ROOF_SHAPE = { Flat: 1, Gable: 2, Hip: 3, Dome: 4, Skillion: 5 } as const;
+export const ROOF_MAT = {
+  Tiles: 1,
+  Slate: 2,
+  Metal: 3,
+  Copper: 4,
+  Concrete: 5,
+  Glass: 6,
+  Grass: 7,
+  Thatch: 8,
+  Wood: 9,
+} as const;
+
+const SHAPE_OF: Record<string, number> = {
+  flat: ROOF_SHAPE.Flat,
+  gabled: ROOF_SHAPE.Gable,
+  saltbox: ROOF_SHAPE.Gable,
+  gambrel: ROOF_SHAPE.Gable,
+  round: ROOF_SHAPE.Gable,
+  hipped: ROOF_SHAPE.Hip,
+  half_hipped: ROOF_SHAPE.Hip,
+  pyramidal: ROOF_SHAPE.Hip,
+  mansard: ROOF_SHAPE.Hip,
+  dome: ROOF_SHAPE.Dome,
+  onion: ROOF_SHAPE.Dome,
+  spherical: ROOF_SHAPE.Dome,
+  skillion: ROOF_SHAPE.Skillion,
+};
+
+const MAT_OF: Record<string, number> = {
+  roof_tiles: ROOF_MAT.Tiles,
+  tiles: ROOF_MAT.Tiles,
+  slate: ROOF_MAT.Slate,
+  stone: ROOF_MAT.Slate,
+  eternit: ROOF_MAT.Slate,
+  metal: ROOF_MAT.Metal,
+  plastic: ROOF_MAT.Metal,
+  copper: ROOF_MAT.Copper,
+  concrete: ROOF_MAT.Concrete,
+  tar_paper: ROOF_MAT.Concrete,
+  asphalt: ROOF_MAT.Concrete,
+  gravel: ROOF_MAT.Concrete,
+  glass: ROOF_MAT.Glass,
+  grass: ROOF_MAT.Grass,
+  thatch: ROOF_MAT.Thatch,
+  wood: ROOF_MAT.Wood,
+};
+
+/** A roof's shape, material and colour as one word (see ROOF_SHAPE). */
+export function roofWord(shape: unknown, material: unknown, colour: unknown): number {
+  const s = SHAPE_OF[String(shape ?? "")] ?? 0;
+  const m = MAT_OF[String(material ?? "")] ?? 0;
+  return (s | (m << 3) | (colour565(colour) << 16)) >>> 0;
+}
+
+/** Cells across a tile's building-height grid (as the local-data server sends it). */
+export const HEIGHTS_GRID = 32;
+
+/**
+ * A height (metres) for a building with none mapped, from the average building height where it
+ * stands (GHSL's 100 m cells): small footprints stay low however tall their neighbours (a hut is
+ * not a tower), big ones take the whole of it, and each its own share (`rnd`, 0 – 1), so a block
+ * is not all one height. No average (nothing built there, as far as GHSL saw): a two-storey house.
+ */
+export function estimateHeight(average: number, areaM2: number, rnd: number): number {
+  if (!(average > 0)) return 7;
+  const cap = areaM2 < 50 ? 6 : areaM2 < 120 ? 10 : areaM2 < 300 ? 18 : areaM2 < 1000 ? 40 : Infinity;
+  return Math.max(3, Math.min(cap, average * (0.7 + 0.6 * rnd)));
 }

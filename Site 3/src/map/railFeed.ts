@@ -16,10 +16,27 @@ export interface Laying<R extends Timetabled> {
   step(ms: number): void;
 }
 
+/** Filled in by the worker, or (should it fail) laid on this thread after all. */
 class Fed<R extends Timetabled> implements Laying<R> {
-  laid: LaidRoute<R>[] = [];
-  ready = false;
-  step() {}
+  private own: LaidRoute<R>[] = [];
+  private done = false;
+  private instead: Laying<R> | null = null;
+  get laid() {
+    return this.instead ? this.instead.laid : this.own;
+  }
+  get ready() {
+    return this.instead ? this.instead.ready : this.done;
+  }
+  add(laid: LaidRoute<R>[], done: boolean) {
+    for (const l of laid) this.own.push(l);
+    this.done = done;
+  }
+  fallBack(net: Laying<R>) {
+    if (!this.done) this.instead = net;
+  }
+  step(ms: number) {
+    this.instead?.step(ms);
+  }
 }
 
 /** Start laying both nets. `urls` are the railway and coast files; `local` loads them here instead. */
@@ -32,14 +49,30 @@ export function layNets(
       const worker = new Worker(new URL("./railWorker.ts", import.meta.url), { type: "module" });
       const rail = new Fed<Route>();
       const sea = new Fed<FerryLine>();
+      // A worker that fails (its data didn't load, say): whatever isn't laid yet is laid here
+      let failed = false;
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        worker.terminate();
+        const both = local();
+        rail.fallBack(new Lazy<Route>(both.then(([r]) => new RailNet(r))));
+        sea.fallBack(new Lazy<FerryLine>(both.then(([, land]) => new SeaNet(land) as Laying<FerryLine>)));
+      };
+      worker.onerror = fail;
       worker.onmessage = (e: MessageEvent<RailBatch>) => {
         const { kind, laid, done } = e.data;
-        if (kind === "rail") {
-          for (const w of laid) rail.laid.push({ ...w, route: ROUTES[w.i] });
-          rail.ready = done;
-        } else {
-          for (const w of laid) sea.laid.push({ ...w, route: FERRIES[w.i] });
-          sea.ready = done;
+        if (kind === "error") fail();
+        else if (kind === "rail")
+          rail.add(
+            laid.map((w) => ({ ...w, route: ROUTES[w.i] })),
+            done
+          );
+        else {
+          sea.add(
+            laid.map((w) => ({ ...w, route: FERRIES[w.i] })),
+            done
+          );
           if (done) worker.terminate();
         }
       };

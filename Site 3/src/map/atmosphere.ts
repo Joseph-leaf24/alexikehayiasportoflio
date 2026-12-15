@@ -1,11 +1,14 @@
 /**
  * The sky over the map: clouds drifting with the wind (their shadows sliding over the ground
  * beneath), sunlight glinting on the water, flocks of birds crossing in V formation, gulls wheeling
- * over harbours, smoke rising from industry, and the northern lights over the far north at night.
+ * over harbours, smoke rising from industry, power stations and volcanoes (a glowing crater by
+ * night), and the
+ * northern lights over the far north at night.
  * Everything is anchored to the map, so it pans and zooms with it, and drawn as pixel art.
  */
+import type { Volcano } from "./extras";
 import type { Layer } from "./geometry";
-import type { View } from "./mercator";
+import { wrapDx, type View } from "./mercator";
 import type { OsmTile } from "./osm";
 import { LAND } from "./osmCodes";
 
@@ -17,6 +20,18 @@ export interface SkyHost {
   waterAt(x: number, y: number): boolean | null;
   /** The streamed tiles in view (for smoke over industry). */
   osmTiles(): OsmTile[];
+  /** The volcanoes active lately, once loaded (asking loads them). */
+  volcanoes?(): Volcano[] | null;
+  /** The power stations' chimneys and cooling towers in view: smoke (kind 2) or steam (1). */
+  plumes?(): readonly Plume[];
+}
+
+/** A power station's chimney or cooling tower: smoke (kind 2) or steam (1). */
+export interface Plume {
+  x: number;
+  y: number;
+  kind: number;
+  big: boolean;
 }
 
 /** Projection for one frame: Mercator to device pixels. */
@@ -149,6 +164,10 @@ interface Puff {
   born: number;
   life: number;
   r: number;
+  /** From a volcano or a power station: ash or smoke (2), or steam (1). */
+  plume?: number;
+  /** The zoom a plume's puff shows at its natural size (they shrink less than the map further out). */
+  grow?: number;
 }
 
 interface Flock {
@@ -177,8 +196,11 @@ export class Atmosphere {
   private puffs: Puff[] = [];
   private flocks: Flock[] = [];
   private gulls: Gull[] = [];
-  private emitters: { x: number; y: number; next: number }[] = [];
+  private emitters: { x: number; y: number; next: number; level?: number }[] = [];
+  private craters: { x: number; y: number; next: number; level: number }[] = [];
   private emitKey = "";
+  private plumesFrom: readonly Plume[] | null = null;
+  private stacks: { x: number; y: number; kind: number; big: boolean; next: number }[] = [];
   private gullKey = "";
 
   constructor(private host: SkyHost) {}
@@ -212,16 +234,58 @@ export class Atmosphere {
     }
 
     // Smoke: from the bigger industrial sites in view, close up
-    const key = `${Math.round(v.zoom)}/${Math.round(v.cx * 2 ** v.zoom)}/${Math.round(v.cy * 2 ** v.zoom)}`;
+    // and from the volcanoes active lately: ash from those erupting, a wisp of steam from the rest
+    const volcanoes = v.zoom >= 4 ? (this.host.volcanoes?.() ?? null) : null;
+    const key = `${Math.round(v.zoom)}/${Math.round(v.cx * 2 ** v.zoom)}/${Math.round(v.cy * 2 ** v.zoom)}/${!!volcanoes}`;
     if (key !== this.emitKey) {
       this.emitKey = key;
       this.emitters =
         v.zoom >= 11 && v.zoom < 19 ? this.findIndustry(x0, y0, x0 + v.width / f.W, y0 + v.height / f.W) : [];
+      this.craters = [];
+      // Kept next to the view (not wrapped back into [0, 1)), so the plumes show across 180°
+      for (const c of volcanoes ?? []) {
+        const x = v.cx + wrapDx(c.x - v.cx);
+        if (inView(x, c.y, 40 / f.W)) this.craters.push({ x, y: c.y, next: 0, level: c.level });
+      }
+      this.craters.sort((a, b) => b.level - a.level).splice(12);
     }
     for (const e of this.emitters)
       if (f.t >= e.next) {
         e.next = f.t + 260 + Math.random() * 380;
         this.puffs.push({ x: e.x, y: e.y, born: f.t, life: 5000 + Math.random() * 3000, r: 0.6 + Math.random() * 0.6 });
+      }
+    for (const c of this.craters)
+      if (f.t >= c.next) {
+        const ash = c.level === 2;
+        c.next = f.t + (ash ? 280 + Math.random() * 300 : 900 + Math.random() * 900);
+        this.puffs.push({
+          x: c.x,
+          y: c.y,
+          born: f.t,
+          life: ash ? 8000 + Math.random() * 4000 : 4000 + Math.random() * 2000,
+          r: ash ? 0.8 + Math.random() * 0.7 : 0.5 + Math.random() * 0.4,
+          plume: c.level,
+          grow: 8,
+        });
+      }
+    // Power stations: coal and oil smoke, steam from the cooling towers and the gas turbines
+    const plumes = v.zoom >= 5 ? (this.host.plumes?.() ?? null) : null;
+    if (plumes !== this.plumesFrom) {
+      this.plumesFrom = plumes;
+      this.stacks = (plumes ?? []).map((p) => ({ ...p, next: 0 }));
+    }
+    for (const s of this.stacks)
+      if (f.t >= s.next) {
+        s.next = f.t + (s.big ? 220 : 420) + Math.random() * 400;
+        this.puffs.push({
+          x: s.x,
+          y: s.y,
+          born: f.t,
+          life: 5000 + Math.random() * 3000,
+          r: (s.big ? 0.7 : 0.45) + Math.random() * 0.4,
+          plume: s.kind,
+          grow: 11,
+        });
       }
     this.puffs = this.puffs.filter((p) => f.t - p.born < p.life);
     if (this.puffs.length > 600) this.puffs.splice(0, this.puffs.length - 600);
@@ -326,17 +390,46 @@ export class Atmosphere {
       const k = age / (p.life / 1000);
       const X = (p.x * f.W + f.ox) * f.dpr + age * wind * f.dpr;
       const Y = (p.y * f.W + f.oy) * f.dpr - age * wind * 0.35 * f.dpr;
-      const r = (2 + age * 2.4) * p.r * f.dpr * Math.min(2.5, 2 ** (v.zoom - 13));
+      const r =
+        (2 + age * 2.4) *
+        p.r *
+        f.dpr *
+        (p.plume ? Math.min(3, Math.max(0.5, 2 ** ((v.zoom - (p.grow ?? 8)) / 2))) : Math.min(2.5, 2 ** (v.zoom - 13)));
       const dark = this.host.darkAt(p.x, p.y) > 0.5;
-      ctx.fillStyle = dark
-        ? `rgba(70,74,90,${(0.35 * (1 - k)).toFixed(3)})`
-        : `rgba(236,236,232,${(0.55 * (1 - k)).toFixed(3)})`;
+      // A power station's puffs thicken just above the stack, so the chimney or tower shows
+      const fade = (1 - k) * (p.grow === 11 ? Math.min(1, k / 0.1) * 0.7 : 1);
+      ctx.fillStyle =
+        p.plume === 2
+          ? dark
+            ? `rgba(60,52,52,${(0.5 * fade).toFixed(3)})`
+            : `rgba(120,116,112,${(0.6 * fade).toFixed(3)})`
+          : dark
+            ? `rgba(70,74,90,${(0.35 * fade).toFixed(3)})`
+            : `rgba(236,236,232,${(0.55 * fade).toFixed(3)})`;
       // A chunky pixel puff
       const n = Math.max(1, Math.round(r / u));
       for (let j = -n; j <= n; j++) {
         const w = Math.round(Math.sqrt(Math.max(0, n * n - j * j)));
         ctx.fillRect(Math.round(X / u - w) * u, Math.round(Y / u + j) * u, (w * 2 + 1) * u, u);
       }
+    }
+    // An erupting volcano's crater glows by night, flickering, lighting its plume from below
+    for (const c of this.craters) {
+      if (c.level !== 2 || this.host.darkAt(c.x, c.y) < 0.5) continue;
+      const X = Math.round(((c.x * f.W + f.ox) * f.dpr) / u) * u;
+      const Y = Math.round(((c.y * f.W + f.oy) * f.dpr) / u) * u;
+      const flicker = 0.75 + 0.25 * Math.sin(f.t / 230 + c.x * 1e4);
+      const n = Math.max(3, Math.min(10, Math.round(1.5 * 2 ** (v.zoom - 7))));
+      for (let j = -n; j <= n; j++)
+        for (let i = -n; i <= n; i++) {
+          const d = Math.hypot(i, j) / n;
+          if (d > 1) continue;
+          ctx.fillStyle =
+            d < 0.35
+              ? "rgb(255,224,140)"
+              : `rgba(255,${Math.round(130 - d * 70)},30,${((1 - d * 0.6) * flicker).toFixed(2)})`;
+          ctx.fillRect(X + i * u, Y + j * u, u, u);
+        }
     }
     if (this.clouds) this.drawClouds(ctx, f, true);
 

@@ -1628,7 +1628,8 @@ export class RailGraph {
         }
       }
     }
-    if (dist[to] > limit) return null;
+    // Unreachable too (Infinity is not more than an Infinity limit)
+    if (!(dist[to] <= limit)) return null;
     const path: number[] = [];
     for (let v = to; v >= 0; v = prev[v]) path.push(v);
     return path.reverse();
@@ -1700,26 +1701,39 @@ export class RailGraph {
 
 /**
  * How far along a laid route a train is, `minutes` after it left its first station: running at
- * the route's speed between stops (easing in and out of each), waiting at each.
+ * the route's speed between stops (easing in and out of each), waiting at each. `stopAt` is the
+ * distances of the stops in the order it calls at them (from the far end for the way back).
  */
-export function positionAt(laid: LaidRoute<Timetabled>, minutes: number) {
+export function positionAt(laid: LaidRoute<Timetabled>, minutes: number, stopAt = laid.stopAt) {
   const perMin = laid.route.speed / 60 / laid.kmPer; // Mercator units a minute
   let t = Math.max(0, minutes);
-  for (let i = 1; i < laid.stopAt.length; i++) {
-    const leg = laid.stopAt[i] - laid.stopAt[i - 1];
+  for (let i = 1; i < stopAt.length; i++) {
+    const leg = stopAt[i] - stopAt[i - 1];
     const run = leg / perMin;
     if (t <= run) {
       // Smooth start and stop: a cosine ease over the leg
       const f = run > 0 ? t / run : 1;
-      return laid.stopAt[i - 1] + leg * (0.5 - Math.cos(f * Math.PI) / 2);
+      return stopAt[i - 1] + leg * (0.5 - Math.cos(f * Math.PI) / 2);
     }
     t -= run;
-    if (i < laid.stopAt.length - 1) {
-      if (t <= DWELL) return laid.stopAt[i];
+    if (i < stopAt.length - 1) {
+      if (t <= DWELL) return stopAt[i];
       t -= DWELL;
     }
   }
-  return laid.stopAt[laid.stopAt.length - 1];
+  return stopAt[stopAt.length - 1];
+}
+
+/** The stops of a laid route as distances from its far end, in the order the way back calls at them. */
+const backStops = new WeakMap<object, number[]>();
+function stopsBack(l: LaidRoute<Timetabled>) {
+  let b = backStops.get(l);
+  if (!b) {
+    const total = l.cum[l.cum.length - 1];
+    b = l.stopAt.map((a) => total - a).reverse();
+    backStops.set(l, b);
+  }
+  return b;
 }
 
 /** Whether a distance along a route is out of sight (a tunnel, a train ferry, a gap in the data). */
@@ -1783,11 +1797,14 @@ export function runningAt<R extends Timetabled>(
   if (t < 0 || t >= l.minutes) return null;
   const total = l.cum[l.cum.length - 1];
   const last = l.stopAt.length - 1;
-  const along = positionAt(l, t);
-  const s = dir === 1 ? along : total - along;
-  const standing = l.stopAt.some((a) => Math.abs(a - s) < 1e-12);
+  // The way back waits at the same stations, counted from the far end
+  const s = dir === 1 ? positionAt(l, t) : total - positionAt(l, t, stopsBack(l));
+  const at = l.stopAt.findIndex((a) => Math.abs(a - s) < 1e-12);
+  const standing = at >= 0;
   let next = dir === 1 ? last : 0;
-  if (dir === 1) {
+  // Standing at a station, that station ("At …"), otherwise the one it is heading for
+  if (standing) next = at;
+  else if (dir === 1) {
     const i = l.stopAt.findIndex((a) => a > s + 1e-12);
     if (i >= 0) next = i;
   } else
@@ -1801,7 +1818,7 @@ export function runningAt<R extends Timetabled>(
 
 /** Minutes between departures with `density` times the timetable's trains (daily ones stay daily). */
 export const headway = (every: number, density: number) =>
-  every >= 720 || density === 1 ? every : Math.max(15, Math.round(every / density));
+  every >= 720 || density === 1 ? every : Math.max(Math.min(15, every), Math.round(every / density));
 
 /**
  * The trains running on every route at a moment: departures every `every` minutes each way from

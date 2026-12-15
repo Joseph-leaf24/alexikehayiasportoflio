@@ -6,7 +6,15 @@
  * AWS as you zoom in, down to about 20 m a pixel. Until a fine tile arrives, or if it never does
  * (offline), the coarser source stands in.
  */
+import { LOCAL_DATA } from "./local";
 import { inflate } from "../map/terrain";
+
+/** Catmull-Rom weights of the four samples around a point a fraction `t` past the second. */
+function catmull(t: number): [number, number, number, number] {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return [(-t3 + 2 * t2 - t) / 2, (3 * t3 - 5 * t2 + 2) / 2, (-3 * t3 + 4 * t2 + t) / 2, (t3 - t2) / 2];
+}
 
 export interface GridInfo {
   x0: number;
@@ -17,11 +25,17 @@ export interface GridInfo {
   h: number;
 }
 
+/** Terrain Tiles on AWS, or the offline copy when this PC has one. */
 export const TERRARIUM = (z: number, x: number, y: number) =>
-  `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-/** Zoom from which map tiles stand on streamed elevation, and the deepest elevation zoom fetched. */
+  LOCAL_DATA.terrain
+    ? `/local-data/terrarium/${z}/${x}/${y}.png`
+    : `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+/**
+ * Zoom from which map tiles stand on streamed elevation, and the deepest elevation zoom fetched
+ * (the offline copy goes as deep as it was downloaded; deeper map tiles share its finest tiles).
+ */
 export const STREAM_FROM = 4;
-export const STREAM_MAX = 15;
+export const STREAM_MAX = LOCAL_DATA.terrain || 15;
 const MAX_IN_FLIGHT = 6;
 /** Streamed elevation tiles kept (256 kB each): a 4K screen needs about 80. */
 const MAX_TILES = 200;
@@ -48,7 +62,10 @@ export function decodeTerrarium(rgba: Uint8ClampedArray | Uint8Array, out: Float
   return out;
 }
 
-const keyOf = (z: number, x: number, y: number) => z * 0x4000000 + x * 0x2000 + y;
+// 20 bits each for x and y (zoom 15 has 32 768 columns): exact far below 2^53
+const keyOf = (z: number, x: number, y: number) => z * 2 ** 40 + x * 2 ** 20 + y;
+/** A failed tile is asked for again after this long, and streaming pauses this long after a run of failures. */
+const RETRY_MS = 30000;
 
 export class Elevation {
   /** Bumped when a streamed tile arrives. */
@@ -59,8 +76,10 @@ export class Elevation {
   private queue: { z: number; x: number; y: number; k: number }[] = [];
   private inFlight = 0;
   private tick = 0;
-  /** Streaming stays off after repeated failures (offline). */
+  /** Streaming pauses after repeated failures (offline), and failed tiles wait before another try. */
   private failures = 0;
+  private pausedUntil = 0;
+  private failedAt = new Map<number, number>();
 
   constructor(
     readonly info: GridInfo | null,
@@ -121,10 +140,19 @@ export class Elevation {
     const cy = Math.min(254, Math.max(0, Math.floor(fy)));
     const tx = Math.min(1, Math.max(0, fx - cx));
     const ty = Math.min(1, Math.max(0, fy - cy));
-    const i = cy * 256 + cx;
-    const top = t[i] + (t[i + 1] - t[i]) * tx;
-    const bottom = t[i + 256] + (t[i + 257] - t[i + 256]) * tx;
-    return top + (bottom - top) * ty;
+    // Catmull-Rom across 4 × 4 samples: the slope runs on smoothly from one sample to the next.
+    // Straight lines between them (bilinear) break the slope at every sample, and zoomed in past
+    // the elevation data the hill shading turns those breaks into straight wedges and rays
+    const wx = catmull(tx);
+    const wy = catmull(ty);
+    let h = 0;
+    for (let b = 0; b < 4; b++) {
+      const row = Math.min(255, Math.max(0, cy + b - 1)) * 256;
+      let r = 0;
+      for (let a = 0; a < 4; a++) r += t[row + Math.min(255, Math.max(0, cx + a - 1))] * wx[a];
+      h += r * wy[b];
+    }
+    return h;
   }
 
   /** Best height known at a Mercator point, for detail up to zoom `z`. */
@@ -184,7 +212,7 @@ export class Elevation {
   /** Ask for the streamed elevation map tile (z, x, y) needs; the newest requests go first. */
   request(z: number, x: number, y: number) {
     const dz = Elevation.wantedZoom(z);
-    if (!dz || !this.stream) return;
+    if (!dz || !this.stream || Date.now() < this.pausedUntil) return;
     const s = 2 ** (z - dz);
     const tx = Math.floor(x / s);
     const ty = Math.floor(y / s);
@@ -193,6 +221,11 @@ export class Elevation {
     if (have) {
       if (have instanceof Float32Array) this.used.set(k, this.tick);
       return;
+    }
+    const failed = this.failedAt.get(k);
+    if (failed !== undefined) {
+      if (Date.now() - failed < RETRY_MS) return;
+      this.failedAt.delete(k);
     }
     this.tiles.set(k, "loading");
     this.queue.push({ z: dz, x: tx, y: ty, k });
@@ -220,8 +253,14 @@ export class Elevation {
           this.onChange();
         })
         .catch(() => {
-          this.tiles.set(q.k, "failed");
-          if (++this.failures >= 8) this.stream = false;
+          // Tried again later: a dropped connection or a server hiccup isn't for the whole session
+          this.tiles.delete(q.k);
+          if (this.failedAt.size > 4096) this.failedAt.clear();
+          this.failedAt.set(q.k, Date.now());
+          if (++this.failures >= 8) {
+            this.failures = 0;
+            this.pausedUntil = Date.now() + RETRY_MS;
+          }
         })
         .finally(() => {
           this.inFlight--;
