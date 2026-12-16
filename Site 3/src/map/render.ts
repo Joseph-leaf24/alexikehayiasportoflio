@@ -41,7 +41,7 @@ import {
   ropeGap,
 } from "./osmCodes";
 import { CITY_GLOW, CITY_LIGHTS, LIGHTS, STYLES, darken, mix, night, rgba, type StyleName } from "./palette";
-import { coniferShare, sandAt, townColours, TOWN_REGIONS } from "./regional";
+import { coniferShare, palmShare, sandAt, townColours, TOWN_REGIONS, waterTowersAt } from "./regional";
 import { hash } from "./hash";
 import { FOAM, crest, seaColour, seaGlint } from "./sea";
 import { reliefExaggeration, shadeAt } from "./relief";
@@ -135,6 +135,8 @@ function getScratch(size: number): Scratch {
   return s;
 }
 
+/** Cell size (pixels) of the grid saying where a tile's car parks have real aisles. */
+const AISLE_CELL = 16;
 /** Width of a parking strip along a town street (metres). */
 const PARK_M = 2.3;
 /** Real widths in metres of one OpenStreetMap line by road class (a carriageway for dual ones). */
@@ -182,12 +184,23 @@ const refMetresPerPx = (z: number) => (40075016 * Math.cos((48 * Math.PI) / 180)
 
 let treeU = 0;
 let treeV = 0;
+/** Whether the crown treeAt last found is a palm's. */
+let treePalm = false;
 /**
  * Trees on a jittered grid of `cell` pixels, one in a cell with chance `prob`, crowns `rMin` –
  * `rMax` pixels across the radius: 1 inside a crown (treeU / treeV then give the offset from its
  * centre, in radii), 2 in a crown's shadow to the south-east, 0 elsewhere.
  */
-function treeAt(gx: number, gy: number, cell: number, prob: number, rMin: number, rMax: number, seed: number) {
+function treeAt(
+  gx: number,
+  gy: number,
+  cell: number,
+  prob: number,
+  rMin: number,
+  rMax: number,
+  seed: number,
+  palms = 0
+) {
   const cx = Math.floor(gx / cell);
   const cy = Math.floor(gy / cell);
   let best = -1;
@@ -201,12 +214,27 @@ function treeAt(gx: number, gy: number, cell: number, prob: number, rMin: number
       const r = rMin + (((th >>> 26) & 63) / 63) * (rMax - rMin);
       const ux = gx + 0.5 - tx;
       const uy = gy + 0.5 - ty;
+      if (palms && ((th >>> 3) & 7) < palms) {
+        // A palm: a star of fronds, its shadow a thin trunk and a star further off
+        const u = ux / r;
+        const v = uy / r;
+        if (u * u + v * v <= 1 && frond(u, v, th)) {
+          if (th > best) {
+            best = th;
+            treeU = u;
+            treeV = v;
+            treePalm = true;
+          }
+        } else if (palmShadow(u, v, th)) shadow = true;
+        continue;
+      }
       if (ux * ux + uy * uy <= r * r) {
         // Where crowns overlap, the taller one (by its hash) is on top
         if (th > best) {
           best = th;
           treeU = ux / r;
           treeV = uy / r;
+          treePalm = false;
         }
       } else {
         const sx = ux - r * 0.75;
@@ -215,6 +243,26 @@ function treeAt(gx: number, gy: number, cell: number, prob: number, rMin: number
       }
     }
   return best >= 0 ? 1 : shadow ? 2 : 0;
+}
+
+/** Whether a point of a palm's crown (in radii from its middle) is on a frond, or the heart. */
+function frond(u: number, v: number, th: number) {
+  const d = Math.hypot(u, v);
+  if (d < 0.2) return true;
+  const k = 6 + (th & 1);
+  const t = ((Math.atan2(v, u) / (2 * Math.PI) + ((th >>> 12) & 63) / 63) * k) % 1;
+  const off = Math.abs(t - Math.floor(t) - 0.5);
+  return off > 0.5 - (0.3 * (1 - d) + 0.06);
+}
+
+/** A palm's shadow (in radii from its crown): the trunk's thin line, then the crown's star. */
+function palmShadow(u: number, v: number, th: number) {
+  const along = (u + v) * Math.SQRT1_2;
+  const across = (u - v) * Math.SQRT1_2;
+  if (along > 0.2 && along < 1.6 && Math.abs(across) < 0.09) return true;
+  const su = u - 1.3;
+  const sv = v - 1.3;
+  return su * su + sv * sv <= 0.8 && frond(su / 0.9, sv / 0.9, th);
 }
 
 /** A wood's canopy from zoom 11 to 15: crowns of 1.2 – 2.1 pixels on a 3.4-pixel jittered grid. */
@@ -427,6 +475,26 @@ const ROOF_PLANT = [rgba("#c4c6c9"), rgba("#8e9196")];
 const FAN = rgba("#3e4147");
 const ANTENNA = rgba("#d8dadd");
 const TANK_DARK = [rgba("#232528"), rgba("#3a3d42")];
+/** New York's wooden water towers: weathered staves, the cone's shaded and lit sides. */
+const WOOD_TANK = [rgba("#5e4331"), rgba("#7e5c43"), rgba("#a07a58")];
+/** Blue and grey tarpaulins weighed down on roofs against the monsoon, and their creases. */
+const TARP = [rgba("#2f6fb3"), rgba("#3f86c6"), rgba("#6f7f8c")];
+/** Landfills: bare soil, wet patches, fresh cover soil, the grassed cap and its benches, haul roads, the compactors. */
+const LANDFILL = {
+  soil: rgba("#6f604c"),
+  wet: rgba("#54493c"),
+  cover: rgba("#977f5e"),
+  cap: rgba("#8b9a58"),
+  bench: rgba("#a59a74"),
+  haul: rgba("#b9ae95"),
+  machine: rgba("#e0b52a"),
+  cab: rgba("#2b3946"),
+  wheel: rgba("#2a2b2e"),
+};
+/** Rubbish on the working face: paper and plastic, blue and red bags, black sacks, green waste. */
+const RUBBISH = ["#e9e6dc", "#8fb3cc", "#c8503a", "#e0c24a", "#2a2c30", "#6f8f5a", "#d9d2c0"].map((h) => rgba(h));
+/** Palm fronds: a yellower, brighter green than broadleaf crowns. */
+const PALM = [rgba("#4c7a2e"), rgba("#93b84a")];
 const RUST = rgba("#8a4a32");
 /** Round bales of straw, and their lit side. */
 const BALE = [rgba("#c9a54e"), rgba("#e6c97a")];
@@ -458,6 +526,22 @@ const ROOF_MAT_COLOUR = [
 ];
 /** How long shadows are for their height (the sun about 50° up). */
 const SHADOW = 0.6;
+/**
+ * Buildings stand up close up: a roof is drawn this share of its real height north of its
+ * footprint (up the screen), its south wall showing below it, a fixed three-quarter view.
+ */
+const LIFT = 0.5;
+export const LIFT_ZOOM = 13;
+/** Curtain walls of towers: blue, teal, grey, dark and bronze glass. */
+const CURTAIN = ["#4f6f8f", "#55777a", "#69707a", "#3e4f63", "#7d6f55"].map((h) => rgba(h));
+/** Concrete, render and stone of the city's mid-rise blocks. */
+const CONCRETE = ["#cbc4b6", "#b9b3a7", "#d8cfbd", "#aaa59d", "#c4b59b", "#bfa58f"].map((h) => rgba(h));
+/** Window glass by day (dark, and catching the sky), a shopfront's glass, a window frame. */
+const WINDOW = [rgba("#34465a"), rgba("#7f97ad")];
+const SHOPFRONT = rgba("#2b3946");
+const MULLION = rgba("#c9d2d9");
+/** The red aviation lights on the corners of the highest roofs, at night. */
+const BEACON = rgba("#ff4a3a");
 
 /** A pixel of a real track: ballast (speckled), sleeper, steel rail, tram rail. */
 function trackColour(v: number, h: number) {
@@ -767,12 +851,44 @@ export interface TileOptions {
   winter?: number;
   /** The real month (0 – 11) in the live view, for the season's colours; -1 (or absent) for summer. */
   month?: number;
+  /** Landfill outlines reaching into the tile (Mercator x, y pairs). */
+  landfills?: Float32Array[] | null;
 }
 
 const each = (layer: Layer | undefined, g: Grid, fn: (f: number, attr: number) => void) => {
   if (!layer) return;
   for (let f = 0; f < layer.attrs.length; f++) if (featureHits(layer, f, g)) fn(f, layer.attrs[f]);
 };
+
+/** Fills any outline (concave too) of pixel points into an S × S buffer, by the even-odd rule. */
+function fillRing(out: Uint8Array, S: number, value: number, pts: number[]) {
+  const n = pts.length / 2;
+  if (n < 3) return;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (let k = 1; k < pts.length; k += 2) {
+    y0 = Math.min(y0, pts[k]);
+    y1 = Math.max(y1, pts[k]);
+  }
+  const xs: number[] = [];
+  for (let j = Math.max(0, Math.floor(y0)); j <= Math.min(S - 1, Math.ceil(y1)); j++) {
+    const yc = j + 0.5;
+    xs.length = 0;
+    for (let k = 0, m = n - 1; k < n; m = k++) {
+      const ay = pts[m * 2 + 1];
+      const by = pts[k * 2 + 1];
+      if (ay <= yc === by <= yc) continue;
+      const ax = pts[m * 2];
+      xs.push(ax + ((yc - ay) / (by - ay)) * (pts[k * 2] - ax));
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const i0 = Math.max(0, Math.ceil(xs[k] - 0.5));
+      const i1 = Math.min(S - 1, Math.floor(xs[k + 1] - 0.5));
+      for (let i = i0; i <= i1; i++) out[j * S + i] = value;
+    }
+  }
+}
 
 /** The casters still in reach along one diagonal (height and the step their shadow ends at). */
 let queueH = new Uint16Array(1024);
@@ -849,8 +965,30 @@ export function renderTile(
   const px = (m: number, min = 1) => Math.max(min, Math.round(m / mPerPx));
   const close = z >= 15;
   const terrain = opts.style === "terrain";
+  /** Car-park bays laid out along the real aisles (1), close up. */
+  const lotPave = new Uint8Array(z >= 17 && terrain ? S * S : 0);
+  /** Cells of the tile (16 px) near real aisles. */
+  const aisleCols = Math.ceil(S / AISLE_CELL);
+  const aisleCell = new Uint8Array(aisleCols * aisleCols);
+  /** Of every eight trees in town, how many are palms (none in the map style). */
+  const palms = terrain ? palmShare(((tx + 0.5) / 2 ** z) * 360 - 180, yToLat((ty + 0.5) / 2 ** z)) : 0;
   /** A street tree's crown (shaded 1 – 4 from rim to the lit side) and its shadow (5), into `stree`. */
-  const plantTree = (cx: number, cy: number, r: number) => {
+  const plantTree = (cx: number, cy: number, r: number, palm = -1) => {
+    if (palm >= 0) {
+      // A palm: fronds 6 – 9 (shaded from the rim to the lit side), its trunk's and star's shadow
+      const reach = r * 2.3;
+      for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(S - 1, Math.ceil(cy + reach)); j++)
+        for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(S - 1, Math.ceil(cx + reach)); i++) {
+          const u = (i + 0.5 - cx) / r;
+          const v = (j + 0.5 - cy) / r;
+          const q = j * S + i;
+          if (u * u + v * v <= 1 && frond(u, v, palm)) {
+            const lit = -(u + v) * Math.SQRT1_2;
+            stree[q] = u * u + v * v > 0.7 ? 6 : lit > 0.3 ? 9 : lit < -0.25 ? 7 : 8;
+          } else if (!stree[q] && palmShadow(u, v, palm)) stree[q] = 5;
+        }
+      return;
+    }
     const sh = r * 0.75;
     for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(S - 1, Math.ceil(cy + r + sh)); j++)
       for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(S - 1, Math.ceil(cx + r + sh)); i++) {
@@ -911,7 +1049,7 @@ export function renderTile(
           fr.cx + fr.ax * (a + aa) - fr.ay * (b + bb),
           fr.cy + fr.ay * (a + aa) + fr.ax * (b + bb),
         ];
-        const L = (34 + ((ph >> 4) % 12)) * m;
+        const L = (34 + ((ph >>> 4) % 12)) * m;
         const span = L * 0.9;
         // Nose along the apron's short axis, as at a gate
         const q = (u: number, v: number) => at(v, u);
@@ -1005,7 +1143,7 @@ export function renderTile(
           for (const back of [0, 2.6 * m]) {
             const sh = hash(Math.round(a * 13 + b * 7 + back), f + 5);
             if ((sh & 7) === 0) continue; // an empty pitch
-            const colour = DECO_AWNING + ((sh >> 3) % 5);
+            const colour = DECO_AWNING + ((sh >>> 3) % 5);
             const striped = (sh >> 6) & 1;
             for (let aa = 0; aa < 3 * m; aa += 0.5)
               for (let bb = 0; bb < 2.5 * m; bb += 0.5) {
@@ -1230,6 +1368,13 @@ export function renderTile(
     return built![v * builtRes + u];
   };
   const builtAt = (p: number) => builtIJ(p % S, (p / S) | 0);
+  // Landfills from their own file, over whatever land use the base map gave the ground there
+  if (opts.landfills)
+    for (const ring of opts.landfills) {
+      const pts: number[] = [];
+      for (let k = 0; k < ring.length; k += 2) pts.push(ring[k] * g.scale - g.ox, ring[k + 1] * g.scale - g.oy);
+      fillRing(lu, S, LAND.Landfill, pts);
+    }
   if (built) for (let p = 0; p < S * S; p++) if (!lu[p] && builtAt(p) >= 48) lu[p] = LAND.Residential;
   /** Mapped buildings, and those laid out where OSM has none (their ids follow OSM's). */
   const nOsm = osm ? osm.building.attrs.length : 0;
@@ -1498,7 +1643,9 @@ export function renderTile(
               const th = hash(Math.floor((g.ox + x) / every) * 2 + k, Math.floor((g.oy + y) / every) + 3);
               if ((th & 7) === 0) continue; // a gap now and then
               const o = k * (w / 2 + side * 0.55);
-              plantTree(x - ty * o, y + tx * o, r * (0.8 + ((th >>> 4) & 7) / 20));
+              // (a street is palms or broadleaf trees all along, as it was planted)
+              const palm = palms && (hash(f, 41) & 7) < palms ? th : -1;
+              plantTree(x - ty * o, y + tx * o, r * (palm >= 0 ? 0.85 : 0.8 + ((th >>> 4) & 7) / 20), palm);
             }
           },
           treePad
@@ -1781,6 +1928,82 @@ export function renderTile(
           }
         });
       });
+      // Car parks: rows of bays square to each service road (the lot's aisles) through shops',
+      // works' and public land, cars parked nose to the aisle, so the painted rows follow the real
+      // aisles (the lot near an aisle is plain asphalt, not the stand-in grid of rows)
+      const lotLand = (q: number) => {
+        const u = lu[q];
+        return (u === LAND.Commercial || u === LAND.Industrial || u === LAND.Civic) && !bld[q] && !road[q];
+      };
+      each(osm.road, g, (f, attr) => {
+        if ((attr & 255) !== ROAD.Service || attr & ROAD_BRIDGE) return;
+        const w = px(ROAD_M[ROAD.Service]);
+        const bayW = 2.5 / mPerPx;
+        const depth = 5 / mPerPx;
+        const L = 2.2 / mPerPx;
+        const B = 0.85 / mPerPx;
+        const lotAt = (x: number, y: number) => {
+          const i = Math.floor(x);
+          const j = Math.floor(y);
+          return i >= 0 && j >= 0 && i < S && j < S && lotLand(j * S + i);
+        };
+        walkFeature(
+          osm.road,
+          f,
+          g,
+          bayW,
+          (x, y, tx, ty) => {
+            for (const sideK of [1, -1]) {
+              // Across the bay (away from the aisle) and along the aisle
+              const nx = -ty * sideK;
+              const ny = tx * sideK;
+              const at = (a: number, b: number): [number, number] => [x + nx * a + tx * b, y + ny * a + ty * b];
+              const a0 = w / 2 + 0.5;
+              const a1 = a0 + depth;
+              const corners = [
+                at(a0, -bayW / 2),
+                at(a0, bayW / 2),
+                at(a1, -bayW / 2),
+                at(a1, bayW / 2),
+                at(a0 + depth / 2, 0),
+              ];
+              if (!corners.every(([cx, cy]) => lotAt(cx, cy))) continue;
+              const quad = (p0: number, p1: number, q0: number, q1: number) => [
+                ...at(p0, q0),
+                ...at(p1, q0),
+                ...at(p1, q1),
+                ...at(p0, q1),
+              ];
+              // The bay's asphalt, with a little more behind it for the row of bays beyond
+              fillPolygon(lotPave, S, 1, quad(a0 - 1, a1 + 1.5 / mPerPx, -bayW / 2 - 0.5, bayW / 2 + 0.5));
+              // Its painted sides
+              const [sx0, sy0] = at(a0, -bayW / 2);
+              const [sx1, sy1] = at(a1, -bayW / 2);
+              segment(mark, S, 1, sx0, sy0, sx1, sy1);
+              const hp = hash(Math.floor((g.ox + x) / bayW) * 2 + sideK, Math.floor((g.oy + y) / bayW) + 523);
+              if ((hp & 3) === 0) continue;
+              // A parked car, nose to the aisle: its body, the windscreen, the rear window
+              const mid = a0 + depth / 2;
+              fillPolygon(car, S, 1 + ((hp >>> 4) % PARKED.length), quad(mid - L, mid + L, -B, B));
+              fillPolygon(car, S, CAR_GLASS, quad(mid - L * 0.55, mid - L * 0.15, -B * 0.8, B * 0.8));
+              fillPolygon(car, S, CAR_GLASS, quad(mid + L * 0.6, mid + L * 0.85, -B * 0.8, B * 0.8));
+            }
+          },
+          Math.ceil(w / 2 + 6 / mPerPx + 2)
+        );
+      });
+      // Which parts of the tile have real aisles (a cell and its neighbours): no stand-in rows there
+      for (let q = 0; q < S * S; q++) {
+        if (!lotPave[q]) continue;
+        const ci = Math.floor((q % S) / AISLE_CELL);
+        const cj = Math.floor(Math.floor(q / S) / AISLE_CELL);
+        for (let dj = -1; dj <= 1; dj++)
+          for (let di = -1; di <= 1; di++) {
+            const ii = ci + di;
+            const jj = cj + dj;
+            if (ii >= 0 && jj >= 0 && ii < aisleCols && jj < aisleCols) aisleCell[jj * aisleCols + ii] = 1;
+          }
+      }
       if (z >= 18)
         for (const l of osm.labels) {
           if (l.kind !== OSM_LABEL.Food) continue;
@@ -1792,7 +2015,7 @@ export function renderTile(
           if (lx < -reach || ly < -reach || lx > S + reach || ly > S + reach) continue;
           const lh = hash(Math.round(l.x * 1e7), Math.round(l.y * 1e7));
           const parasols = (lh & 3) !== 0;
-          const colour = DECO_PARASOL + ((lh >> 2) % 5);
+          const colour = DECO_PARASOL + ((lh >>> 2) % 5);
           const cell = 2.6 / mPerPx;
           const near = Math.round(4 / mPerPx);
           const r = (parasols ? 1.1 : 0.45) / mPerPx;
@@ -1908,6 +2131,9 @@ export function renderTile(
   const tileLat = yToLat((ty + 0.5) / 2 ** z);
   /** How the region builds (water tanks on flat roofs, tin, pools in the yards). */
   const way = settleStyle(tileLon, tileLat);
+  /** Wooden water towers on New York's roofs; tarpaulins on South Asia's against the monsoon. */
+  const nycTanks = waterTowersAt(tileLon, tileLat);
+  const tarps = look === TOWN_REGIONS.southAsia;
   /** Cycle paths are red asphalt in the Netherlands and Belgium. */
   const cycleRed = tileLat > 50.6 && tileLat < 53.7 && tileLon > 2.5 && tileLon < 7.3;
   /** Back gardens with swimming pools: the sunbelt, the Mediterranean, Australia… */
@@ -1923,7 +2149,9 @@ export function renderTile(
    */
   const yardShare = (p: number) => {
     const b = built ? builtAt(p) / 255 : 0;
-    return Math.min(bare ? 0.85 : 0.6, b * (bare ? 1.1 : 0.75) + (bare ? 0.2 : 0));
+    // (where houses have gardens they stay mostly green however close the houses stand: lawns,
+    // hedges and a patio, never the bare earth that made a mapped lawn stand out as a green block)
+    return Math.min(bare ? 0.85 : 0.28, b * (bare ? 1.1 : 0.4) + (bare ? 0.2 : 0));
   };
   const yardGround = (ground: number, k: number) =>
     k <= 0 ? ground : mix(ground, bare ? (way === "tin" ? YARD_LATERITE : YARD_EARTH) : st.urban, k);
@@ -2004,7 +2232,9 @@ export function renderTile(
    * Where the flat roof is the rule (from Morocco and Egypt to India, and in Latin America's
    * cities), most mapped buildings have one too, whatever their size.
    */
-  const flatRegion = (hb: number) => way === "compact" && (hb & 7) !== 0;
+  // (and the American north-east's row houses and tenements, three storeys and up, are flat-topped)
+  const flatRegion = (hb: number, hm: number) =>
+    (way === "compact" && (hb & 7) !== 0) || (look === TOWN_REGIONS.northeast && hm >= 9.5);
   /** Whether a laid-out building (not a mapped one) has a flat roof. */
   const synthFlat = (id: number) => id > nOsm && synth.flat[id - 1 - nOsm] === 1;
   // A laid-out building's ids differ from tile to tile (its index in each tile's own layout): its
@@ -2115,16 +2345,20 @@ export function renderTile(
     flat =
       !church &&
       (synthFlat(id) ||
-        flatRegion(hb) ||
+        flatRegion(hb, hm) ||
         hm > 22 ||
         area > 1200 ||
+        // (a block of four storeys and more, bigger than a villa: flat or a low mansard, never
+        // one huge hip over the lot)
+        (area > 650 && hm >= 12) ||
         (use === LAND.Industrial && area > 250) ||
         ((use === LAND.Commercial || use === LAND.Civic) && area > 600));
     // The roof as mapped, where Overture knows it (its colour or material is already in base)
     const roofW = id <= nOsm ? (osm!.building.more?.[id - 1] ?? 0) : 0;
     const shape = roofW & 7;
     const known = roofW >>> 16 !== 0 || ((roofW >> 3) & 15) !== 0;
-    if (shape && !church) flat = shape === ROOF_SHAPE.Flat;
+    // (a whole city block mapped as one outline is a run of roofs, not one giant hip: flat-topped)
+    if (shape && !church) flat = shape === ROOF_SHAPE.Flat || shape === ROOF_SHAPE.Dome || area > 2500;
     const dx = bi + 0.5 - fr.cx;
     const dy = bj + 0.5 - fr.cy;
     const a = dx * fr.ax + dy * fr.ay;
@@ -2132,15 +2366,28 @@ export function renderTile(
     const eave = bld[p + 1] !== id || bld[p - 1] !== id || bld[p + S] !== id || bld[p - S] !== id;
     // Its own colour where OSM gives one (brick, plaster), shown on the shaded south and east edges
     const own = id <= nOsm ? osm!.building.attrs[id - 1] >>> 16 : 0;
-    const wall = own ? from565(own) : look.walls;
+    const wall = own ? from565(own) : look.wallTones[(hb >>> 5) % look.wallTones.length];
     const southEast = bld[p + 1] !== id || bld[p + S] !== id;
     // Round buildings (tanks, silos, gasholders): a pale cylinder lit from the north-west
     const ellipse = Math.PI * fr.half * fr.width;
     // A circle fills about π/4 of its box: a square (or any box shape) fills more, so it is not round
-    const round = fr.half < fr.width * 1.15 && fr.area > 0.86 * ellipse && fr.area < 1.1 * ellipse && area > 25;
-    if (shape === ROOF_SHAPE.Dome && !church) {
+    // (tanks, silos and gasholders: none bigger than about 90 m across, nor towers)
+    const round =
+      fr.half < fr.width * 1.15 &&
+      fr.area > 0.86 * ellipse &&
+      fr.area < 1.1 * ellipse &&
+      area > 25 &&
+      hm < 60 &&
+      // (an octagon or a cross-shaped hall fills its box much as a circle does: big round roofs
+      // are only taken for tanks out in the works and the docks, where gasholders and silos stand)
+      (area < 1200 || (area < 6500 && (use === LAND.Industrial || use === LAND.Farmland)));
+    // A big building tagged with a dome has one dome on it (a reading room, a rotunda), not a dome
+    // across its whole footprint: a dome only fills the roof of a round building or a small one
+    const domeR =
+      round || area < 1500 ? 1 : (Math.min(fr.half, fr.width) * 0.5) / Math.max(1, (fr.half + fr.width) / 2);
+    if (shape === ROOF_SHAPE.Dome && !church && Math.hypot(dx, dy) / Math.max(1, (fr.half + fr.width) / 2) < domeR) {
       // A dome in the roof's own colour, lit from the north-west
-      const r = Math.hypot(dx, dy) / Math.max(1, (fr.half + fr.width) / 2);
+      const r = Math.hypot(dx, dy) / Math.max(1, (fr.half + fr.width) / 2) / domeR;
       const litR = -(dx + dy) / Math.max(1, Math.hypot(dx, dy)) / Math.SQRT2;
       if (r > 0.92) return darken(base, 0.68);
       return litR > 0.2 ? mix(base, 0xffffffff, 0.12 + 0.18 * (1 - r)) : litR < -0.2 ? darken(base, 0.78) : base;
@@ -2155,7 +2402,7 @@ export function renderTile(
     if (flat) {
       // A helipad on big hospitals and on some towers: a dark square, a white ring and the H
       const hospital = clinics.has(id) && area > 2500;
-      if ((hm > 55 && area > 500 && (hb >> 6) % 3 === 0) || hospital) {
+      if ((hm > 55 && area > 500 && (hb >>> 6) % 3 === 0) || hospital) {
         const pad = 7 / mPerPx;
         const ar = Math.abs(a);
         const br = Math.abs(b);
@@ -2193,9 +2440,19 @@ export function renderTile(
         const pa = Lh * 0.36;
         const pb = Wh * 0.45;
         if (hm > 110 && Math.hypot(a, b) < Math.max(0.8, 0.8 * m1)) return ANTENNA;
-        if (inBox(a, b, 0, 0, pa, pb))
-          return Math.abs(a) > pa - 1 || Math.abs(b) > pb - 1 ? darken(ROOF_PLANT[0], 0.82) : ROOF_PLANT[0];
+        if (inBox(a, b, 0, 0, pa, pb)) {
+          if (Math.abs(a) > pa - 1 || Math.abs(b) > pb - 1) return darken(ROOF_PLANT[0], 0.82);
+          // (louvres along a big plant room)
+          return hm > 50 && pa > 4 && Math.floor(a + pa) % 3 === 0 ? darken(ROOF_PLANT[0], 0.9) : ROOF_PLANT[0];
+        }
         if (inBox(sa, sb, 0, 0, pa, pb)) c = darken(c, 0.78);
+        // High towers: the cleaning gantry's track round the roof, just inside the parapet
+        if (hm > 60 && Lh > 9 * m1 && Wh > 7 * m1) {
+          const ea = Lh - Math.abs(a);
+          const eb = Wh - Math.abs(b);
+          const e = Math.min(ea, eb);
+          if (e > 1.2 * m1 && e < 1.2 * m1 + Math.max(1, 0.5 * m1)) c = mix(c, 0xffffffff, 0.22);
+        }
       } else if (hm >= 12 && Lh > 14 * m1 && Wh < 9 * m1) {
         // A long block of flats: a stair and lift housing over each entrance, every 25 m or so
         const every = 25 * m1;
@@ -2207,11 +2464,45 @@ export function renderTile(
         const hb2 = Math.min(Wh * 0.55, 2.6 * m1);
         if (inBox(a, b, ca, 0, ha, hb2)) return Math.abs(a - ca) > ha - 1 ? darken(ROOF_PLANT[0], 0.85) : ROOF_PLANT[0];
         if (inBox(sa, sb, cs, 0, ha, hb2)) c = darken(c, 0.8);
-      } else if ((use === LAND.Industrial || area > 1500) && hm < 20 && (hb >> 3) % 3 === 0) {
+      } else if ((use === LAND.Industrial || area > 1500) && hm < 20 && (hb >>> 3) % 3 === 0) {
         // A big shed: north-light skylights in strips across it
         const every = 9 * m1;
         const at = (((a + Lh) % every) + every) % every;
         if (at < 1.8 * m1 && Math.abs(b) < Wh - 1.5 * m1) return at < 0.6 * m1 ? GLASS_FRAME : GLASS_PANE;
+      }
+      if (nycTanks && hm >= 14 && hm <= 90 && area > 150 && (hb >>> 5) % 3 !== 0 && z >= 17) {
+        // A wooden water tower on stilts: its cone lit from the north-west, a long shadow
+        const r = 2.3 * m1;
+        const ta = (((hb >> 9) & 7) / 7 - 0.5) * Math.max(0, Lh - r * 1.6) * 2;
+        const tb = (((hb >> 12) & 7) / 7 - 0.5) * Math.max(0, Wh - r * 1.6) * 2;
+        const da = a - ta;
+        const db = b - tb;
+        const d = Math.hypot(da, db);
+        if (d < r) {
+          if (d > r - Math.max(0.7, 0.3 * m1)) return WOOD_TANK[0];
+          if (d < r * 0.15) return darken(WOOD_TANK[0], 0.8);
+          // (back from the roof's frame to the screen, where the light comes from)
+          const sx = da * fr.ax - db * fr.ay;
+          const sy = da * fr.ay + db * fr.ax;
+          const lit = -(sx + sy) / (d * Math.SQRT2);
+          return lit > 0.3 ? WOOD_TANK[2] : lit < -0.3 ? WOOD_TANK[0] : WOOD_TANK[1];
+        }
+        const s2 = 2.6 * sh;
+        const qa = (dx - s2) * fr.ax + (dy - s2) * fr.ay - ta;
+        const qb = -(dx - s2) * fr.ay + (dy - s2) * fr.ax - tb;
+        if (Math.hypot(qa, qb) < r) c = darken(c, 0.72);
+      }
+      if (tarps && hm < 16 && (hb >>> 6) % 3 === 0 && z >= 17) {
+        // A tarpaulin over part of the roof, roped down, creased where the ropes pull
+        const ta = Lh * 0.45 * (((hb >> 9) & 1) * 2 - 1) * (((hb >> 10) & 3) / 6);
+        const tb = Wh * 0.4 * (((hb >> 12) & 1) * 2 - 1) * (((hb >> 13) & 3) / 6);
+        const ha = Lh * (0.45 + ((hb >> 14) & 3) * 0.1);
+        const hb3 = Wh * (0.5 + ((hb >> 16) & 3) * 0.1);
+        if (inBox(a, b, ta, tb, ha, hb3)) {
+          const blue = TARP[(hb >>> 18) % 5 === 0 ? 2 : (hb >> 19) & 1];
+          const crease = Math.abs(((a - ta + ha) % (2.2 * m1)) - 1.1 * m1) < 0.5;
+          return crease ? darken(blue, 0.82) : (h & 7) === 0 ? mix(blue, 0xffffffff, 0.12) : blue;
+        }
       }
       if ((way === "compact" || way === "tin" || way === "slab") && area < 450 && z >= 17) {
         // Warm countries' flat roofs: a black water tank or two, a white one, a dish, the stair head
@@ -2226,7 +2517,7 @@ export function renderTile(
           const d2 = Math.hypot(a - t2a, b - t1b);
           if (d2 < r) return d2 < r * 0.4 ? TANK : darken(TANK, 0.86);
         }
-        if ((hb >> 11) % 3 === 0) {
+        if ((hb >>> 11) % 3 === 0) {
           const da = -t1a * 0.8;
           const db = -t1b * 0.8;
           if (Math.hypot(a - da, (b - db) * 1.6) < 0.5 * m1) return 0xffeeeeee;
@@ -2263,7 +2554,7 @@ export function renderTile(
       const lx = gx - cx * cell - (ch & 3) * (cell / 8);
       const ly = gy - cy * cell - ((ch >> 2) & 3) * (cell / 8);
       // (common in Europe and North America, rarer elsewhere)
-      const solar = (hb >> 8) % (way === "detached" || way === "panel" ? 8 : 24) === 0 && kind !== 6 && area > 150;
+      const solar = (hb >>> 8) % (way === "detached" || way === "panel" ? 8 : 24) === 0 && kind !== 6 && area > 150;
       if (solar) {
         // Rows of panels with walkways between them, a fine line between panels
         const row = Math.max(3, 2.4 / mPerPx);
@@ -2297,7 +2588,7 @@ export function renderTile(
       across = b + W;
       ridge = false;
     } else if (gable) {
-      const hip = shape !== ROOF_SHAPE.Gable && (hb >> 4) % 5 < 2 && L > W * 1.2;
+      const hip = shape !== ROOF_SHAPE.Gable && (hb >>> 4) % 5 < 2 && L > W * 1.2;
       const end = Math.abs(a) - (L - W);
       const onEnd = hip && end > Math.abs(b);
       ux = onEnd ? fr.ax * Math.sign(a) : -fr.ay * Math.sign(b);
@@ -2333,7 +2624,7 @@ export function renderTile(
         if (z >= 18 && Math.floor((along * mPerPx) / 0.4) & 1) c = darken(c, 0.9);
         const sheet = hash(Math.floor((along * mPerPx) / 2.4) + sid, Math.floor((across * mPerPx) / 3) + 5);
         if ((sheet & 7) === 0) c = mix(c, RUST, 0.4);
-      } else if ((hb >> 13) % 4 === 0) {
+      } else if ((hb >>> 13) % 4 === 0) {
         // An old roof: patches of darker, weathered tiles
         const patch = hash(Math.floor((along * mPerPx) / 2.5) + sid, Math.floor((across * mPerPx) / 2.5) + 9);
         if ((patch & 7) === 0) c = darken(c, 0.92);
@@ -2351,7 +2642,7 @@ export function renderTile(
     } else if (area > 30 && area < 600) {
       const slopeOk = !ridge && !eave;
       // Solar panels on a slope facing south
-      if (slopeOk && (hb >> 9) % 6 === 0 && uy > 0.55 && across > 1 && across < W * 0.8 && Math.abs(a) < L * 0.7) {
+      if (slopeOk && (hb >>> 9) % 6 === 0 && uy > 0.55 && across > 1 && across < W * 0.8 && Math.abs(a) < L * 0.7) {
         const panel = Math.max(2, Math.round(1.1 / mPerPx));
         return gx % panel === 0 || gy % panel === 0 ? SOLAR[1] : SOLAR[0];
       }
@@ -2380,7 +2671,7 @@ export function renderTile(
     if (eave) c = southEast ? darken(wall, 0.72) : darken(c, 0.82);
     if (hb % 3 !== 0 && !church) {
       // A chimney on one side of the ridge, and its shadow
-      const ca = (((hb >> 6) % 100) / 100 - 0.5) * L * 1.2;
+      const ca = (((hb >>> 6) % 100) / 100 - 0.5) * L * 1.2;
       const cb = W * 0.45 * ((hb >> 3) & 1 ? 1 : -1);
       const cs = Math.max(1, 0.9 / mPerPx);
       const da = a - ca;
@@ -2390,6 +2681,190 @@ export function renderTile(
       const sy = dy - (ca * fr.ay + cb * fr.ax) - cs * 0.7;
       if (Math.abs(sx) < cs / 2 && Math.abs(sy) < cs / 2) c = darken(c, 0.7);
     }
+    return c;
+  };
+
+  // Tall buildings stand up (close up, terrain style): every roof drawn raised to the north by its
+  // height, the south wall below it. Down each column, a footprint pixel covers itself and the
+  // pixels its height reaches north of it; where several do, the nearest (most southern) wins, as
+  // it hides the ones behind it. Buildings south of the tile reach into it too. The ground under a
+  // raised roof or a wall is hidden, so its layers are cleared there; the roof keeps its shape
+  // and detail, just moved (`rise` is how far, for the roof patterns laid out on the footprint).
+  /** 1 on a raised roof, 2 on a wall. */
+  let cover: Uint8Array | null = null;
+  /** On a wall: its height above the ground (pixels) plus one, its building, the whole wall's height. */
+  let wallU: Uint16Array | null = null;
+  let wallId: Uint16Array | null = null;
+  let wallD: Uint16Array | null = null;
+  /** On a raised roof: how far north of its footprint it is drawn. */
+  let rise: Uint16Array | null = null;
+  if (buildings && terrain && z >= LIFT_ZOOM) {
+    const perDm = LIFT / 10 / mPerPx;
+    const fb = osm!.building.featBox;
+    // The tallest building whose roof can reach the tile, from as far south as its height lifts it
+    let tallest = 0;
+    for (let f = 0; f < osm!.building.attrs.length; f++) {
+      const hDm = osm!.building.attrs[f] & 0xffff;
+      if (hDm <= tallest) continue;
+      const k = f * 4;
+      if (
+        fb[k + 2] * g.scale - g.ox >= -1 &&
+        fb[k] * g.scale - g.ox <= S + 1 &&
+        fb[k + 3] * g.scale - g.oy >= -1 &&
+        fb[k + 1] * g.scale - g.oy <= S + hDm * perDm + 1
+      )
+        tallest = hDm;
+    }
+    for (let k = 0; k < synth.count; k++) tallest = Math.max(tallest, synth.height[k]);
+    // (a skyscraper close in at zoom 20 – 22 is cut at 1200 px: by then it fills the screen)
+    const R = Math.min(1200, Math.ceil(tallest * perDm));
+    const W = S + R;
+    const wide: Grid = { size: W, scale: g.scale, ox: g.ox, oy: g.oy };
+    const wId = new Uint16Array(W * W);
+    const wH = new Uint16Array(W * W);
+    // Lowest first, so where an outline and its parts overlap each pixel keeps the tallest
+    const order: number[] = [];
+    for (let f = 0; f < osm!.building.attrs.length; f++) if (featureHits(osm!.building, f, wide)) order.push(f);
+    order.sort((a, c) => (osm!.building.attrs[a] & 0xffff) - (osm!.building.attrs[c] & 0xffff));
+    for (const f of order)
+      fillFeature(osm!.building, f, wide, wId, (f % 65535) + 1, wH, osm!.building.attrs[f] & 0xffff);
+    const room = Math.min(synth.count, 65535 - nOsm);
+    for (let k = 0; k < room; k++) fillSettled(synth, k, W, wId, nOsm + 1 + k, wH, synth.height[k]);
+    const N = S * S;
+    cover = new Uint8Array(N);
+    wallU = new Uint16Array(N);
+    wallId = new Uint16Array(N);
+    wallD = new Uint16Array(N);
+    rise = new Uint16Array(N);
+    const nbld = new Uint16Array(N);
+    const nbh = new Uint16Array(N);
+    // The footprint pixels still reaching up to the current row, nearest first; each further one
+    // kept only while it reaches higher than all the nearer ones (else it is hidden behind them)
+    const qB = new Int32Array(W);
+    const qT = new Int32Array(W);
+    for (let i = 0; i < S; i++) {
+      let head = 0;
+      let tail = 0;
+      for (let j = W - 1; j >= 0; j--) {
+        const q = j * W + i;
+        if (wId[q]) {
+          const top = j - Math.floor(wH[q] * perDm);
+          if (tail === head || top < qT[tail - 1]) {
+            qB[tail] = j;
+            qT[tail] = top;
+            tail++;
+          }
+        }
+        while (head < tail && qT[head] > j) head++;
+        if (j >= S || head === tail) continue;
+        const b = qB[head];
+        const bq = b * W + i;
+        const d = b - qT[head];
+        const o = j * S + i;
+        nbh[o] = wH[bq];
+        if (b - j === d) {
+          // The roof, `d` pixels north of its footprint (with that footprint's land use)
+          nbld[o] = wId[bq];
+          rise[o] = d;
+          cover[o] = 1;
+        } else {
+          wallU[o] = b - j + 1;
+          wallId[o] = wId[bq];
+          wallD[o] = d;
+          cover[o] = 2;
+        }
+      }
+    }
+    const hidden = [lake, ice, line, water, town, road, rail, osmWater, walk, mark, lamp, car, pitch, stree];
+    hidden.push(poleShadow, brg, boat, plane, wagon, cyc, furn, trim);
+    for (let o = 0; o < N; o++) {
+      if (!cover[o]) continue;
+      if (rise[o] && o + rise[o] * S < N) lu[o] = lu[o + rise[o] * S];
+      for (const b of hidden) b[o] = 0;
+    }
+    bld.set(nbld);
+    bh.set(nbh);
+  }
+  /** The night colour of the last facade pixel (lit windows), alongside its day colour. */
+  let facadeNight = 0;
+  /**
+   * A wall pixel: glass curtain walls on towers, a grid of windows on concrete and stone blocks,
+   * small windows and doors on houses, shopfronts under awnings on a commercial street. In the
+   * shade (the sun is in the north-west), lit at the north-west corner and the parapet.
+   */
+  const facadeAt = (p: number, gx: number, h: number) => {
+    const id = wallId![p];
+    const u = wallU![p] - 1;
+    const d = wallD![p];
+    const hm = bh[p] / 10;
+    const hb = hash(seedOf(id) + 17, 91);
+    const own = id <= nOsm ? osm!.building.attrs[id - 1] >>> 16 : 0;
+    const use = lu[p];
+    /** Metres of height per wall pixel; window widths go by the real metres per pixel. */
+    const mH = mPerPx / LIFT;
+    // (floors under two pixels are drawn two pixels tall: a little taller than real, but each
+    // still a row of windows; under about one pixel they are too thin to draw at all)
+    const realFloor = 3.3 / mH;
+    const floorPx = Math.max(2, realFloor);
+    const tower = hm >= 40;
+    const block = !tower && hm >= 11;
+    const works = use === LAND.Industrial;
+    let wall = tower
+      ? CURTAIN[hb % CURTAIN.length]
+      : own
+        ? from565(own)
+        : block || works
+          ? mix(CONCRETE[hb % CONCRETE.length], look.wallTones[(hb >>> 5) % look.wallTones.length], look.blockTone)
+          : look.wallTones[(hb >>> 5) % look.wallTones.length];
+    wall = darken(wall, 0.8);
+    let c = wall;
+    let n = night(wall);
+    const spacing = Math.max(2, Math.round((tower ? 1.6 : block ? 2.8 : 3.6) / mPerPx));
+    const col = (((gx + (hb >> 3)) % spacing) + spacing) % spacing;
+    const winW = Math.max(1, Math.round(spacing * (tower ? 1 : 0.5)));
+    const fl = Math.floor(u / Math.max(1, floorPx));
+    const v = u - fl * floorPx;
+    const cell = hash(Math.floor((gx + (hb >> 3)) / spacing) + id * 7, fl + 31);
+    // How much of a building is lit late in the evening: offices more than flats
+    const litShare = tower ? 0.45 : block ? 0.4 : 0.3;
+    const lit = (cell & 1023) / 1024 < litShare;
+    const shopFloor = use === LAND.Commercial && hm >= 6 && u < floorPx * 1.2;
+    if (realFloor >= 1.1) {
+      if (shopFloor) {
+        // A shopfront: glass, and an awning along its top in one shop's colour
+        const shop = hash(Math.floor(gx / Math.max(3, 6 / mPerPx)) + id, 5);
+        if (v >= floorPx * 0.85) c = PARASOLS[shop % PARASOLS.length];
+        else c = col === 0 ? darken(wall, 0.8) : SHOPFRONT;
+        n = c === SHOPFRONT ? ((shop >> 3) & 3 ? LIGHTS.mid : night(c)) : night(c);
+      } else if (tower) {
+        // A curtain wall: glass between thin mullions, a dark spandrel at each floor
+        const pane = mix(wall, WINDOW[1], Math.min(0.45, (u / Math.max(1, d)) * 0.5));
+        c = v < floorPx * 0.22 ? darken(wall, 0.72) : col === 0 && spacing > 2 ? mix(pane, MULLION, 0.5) : pane;
+        n = v >= floorPx * 0.22 && col !== 0 && lit ? (cell & 2048 ? LIGHTS.window : LIGHTS.mid) : night(c);
+      } else if (v >= floorPx * 0.3 && v < floorPx * 0.85 && col < winW && !works) {
+        // A window: dark glass, now and then catching the sky
+        c = (cell >>> 11) % 6 === 0 ? WINDOW[1] : WINDOW[0];
+        n = lit ? LIGHTS.window : night(c);
+      } else if (!block && !tower && !works && u < floorPx * 0.75 && (gx + hb) % (spacing * 4) === 1) {
+        c = look.door;
+        n = night(c);
+      } else if (works && v >= floorPx * 0.6 && col < winW && fl > 0) {
+        // A works shed: a band of high windows under the eaves, ribbed metal below
+        c = WINDOW[0];
+        n = lit ? LIGHTS.dim : night(c);
+      } else if (works && gx & 1) c = darken(wall, 0.9);
+    } else if ((h & 7) === 0 && u > 0) {
+      // Further out the floors are too thin to draw: a scatter of windows, lit at night
+      c = darken(wall, 0.82);
+      if ((h & 31) === 0) n = LIGHTS.window;
+    }
+    // The corners: the west one catching the light, the east one deeper in shade; the parapet's
+    // lit lip along the top; the wall's foot darkened where it meets the ground
+    if (wallId![p - 1] !== id) c = mix(c, 0xffffffff, 0.12);
+    else if (wallId![p + 1] !== id) c = darken(c, 0.85);
+    if (u === d - 1 && d >= 3) c = mix(wall, 0xffffffff, 0.18);
+    else if (u === 0) c = darken(c, 0.78);
+    facadeNight = n;
     return c;
   };
 
@@ -2512,7 +2987,8 @@ export function renderTile(
           }
         }
       } else {
-        const coast = water[p - 1] || water[p + 1] || water[p - S] || water[p + S];
+        const covered = cover !== null && cover[p] !== 0;
+        const coast = !covered && (water[p - 1] || water[p + 1] || water[p - S] || water[p + S]);
         const r = id[p + 1];
         const d = id[p + S];
         const border =
@@ -2584,7 +3060,7 @@ export function renderTile(
         let casing = -1;
         // Close up in the terrain style, kerbs and pavements take the casings' place
         const street = terrain && z >= 16;
-        if (casings && !rv && !street) {
+        if (casings && !rv && !street && !covered) {
           const nb = Math.min(road[p - 1] || 99, road[p + 1] || 99, road[p - S] || 99, road[p + S] || 99) - 1;
           if (
             nb < ROAD.Primary ||
@@ -2612,7 +3088,11 @@ export function renderTile(
           bld[p] ||
           bld[p - 1] ||
           bld[p + 1];
-        if (coast && byPool) {
+        if (covered && cover![p] === 2) {
+          c = facadeAt(p, gx, h);
+          n = facadeNight;
+          f = feat(FEAT.Facade, Math.max(1, Math.round((2 * bh[p] * BUILDING_EXAG) / 10 / mPerPx)));
+        } else if (coast && byPool) {
           // A swimming pool's stone coping
           c = POOL_EDGE;
           f = FEAT.Paved;
@@ -2787,7 +3267,7 @@ export function renderTile(
             use === LAND.Commercial ||
             use === LAND.Civic ||
             synthFlat(id8) ||
-            (id8 <= nOsm && flatRegion(hb));
+            (id8 <= nOsm && flatRegion(hb, hm));
           if (!flat && idsExact && id8 <= nOsm) {
             const fb = osm!.building.featBox;
             const k = (id8 - 1) * 4;
@@ -2824,12 +3304,15 @@ export function renderTile(
             const area = (fb[k + 2] - fb[k]) * (fb[k + 3] - fb[k + 1]) * m * m;
             glass = area > (use === LAND.Farmland ? 2500 : 9000);
           }
+          // (a raised roof keeps the patterns of its footprint, so they stay put as it rises)
+          const rz = rise ? rise[p] : 0;
           if (glass) {
+            const gy2 = gy + rz;
             const pane = Math.max(2, Math.round(3.2 / mRef));
-            const glare = (hash(Math.floor(gx / (pane * 5)), Math.floor(gy / (pane * 3))) & 3) === 0;
-            c = gx % pane === 0 || gy % (pane * 2) === 0 ? GLASS_FRAME : glare ? GLASS_GLARE : GLASS_PANE;
+            const glare = (hash(Math.floor(gx / (pane * 5)), Math.floor(gy2 / (pane * 3))) & 3) === 0;
+            c = gx % pane === 0 || gy2 % (pane * 2) === 0 ? GLASS_FRAME : glare ? GLASS_GLARE : GLASS_PANE;
             if (bld[p + 1] !== id8 || bld[p + S] !== id8) c = darken(c, 0.8);
-          } else if (roofDetail) c = roofAt(id8, hb, flat, c, bi, bj, p, gx, gy, h);
+          } else if (roofDetail) c = roofAt(id8, hb, flat, c, bi, bj + rz, p, gx, gy + rz, h);
           else {
             // Further out a roof is a few pixels: lit on its north-west side and shaded on the
             // south-east, so even a house two pixels wide reads as a little gable (one pixel
@@ -2845,7 +3328,9 @@ export function renderTile(
           // At night: further out a scatter of lit windows; close up the light shows where the
           // windows are, at the walls (the building's edge) and in skylights, not across the roof
           if (z >= 16) {
-            const edge = bld[p + 1] !== id8 || bld[p - 1] !== id8 || bld[p + S] !== id8 || bld[p - S] !== id8;
+            // (a raised roof's windows are on its wall below it instead)
+            const edge =
+              rz < 2 && (bld[p + 1] !== id8 || bld[p - 1] !== id8 || bld[p + S] !== id8 || bld[p - S] !== id8);
             // (one window in four along the walls: a dense old town would otherwise glow solid)
             n = edge
               ? (h & 3) === 0
@@ -2857,6 +3342,16 @@ export function renderTile(
                   : night(c)
                 : night(c);
           } else n = (h & 15) === 0 ? LIGHTS.window : night(c);
+          // A red light on each corner of the highest roofs
+          // (at the corners of its frame: a rotated roof's stepped edges are not corners)
+          if (hm >= 90 && z >= 15 && roofDetail) {
+            const fr = frameOf(id8);
+            const dx = bi + 0.5 - fr.cx;
+            const dy = bj + rz + 0.5 - fr.cy;
+            const a = dx * fr.ax + dy * fr.ay;
+            const b = -dx * fr.ay + dy * fr.ax;
+            if (fr.half - Math.abs(a) < 1.5 && Math.max(1, fr.width) - Math.abs(b) < 1.5) n = BEACON;
+          }
           // Grow lights: glasshouses glow orange through the night
           if (glass) n = (h & 3) === 0 ? LIGHTS.mid : mix(night(c), LIGHTS.dim, 0.45);
         } else if (use) {
@@ -2982,7 +3477,7 @@ export function renderTile(
             const yard = gx % 8 === 0 || gy % 6 === 0 || (bh8 & 3) === 0 || z < 11;
             c = yard ? mix(lc, lb, 0.3) : mix(st.roofFlat[bh8 & 1], lc, 0.4);
             if (!yard) {
-              f = feat(FEAT.Urban, 3 + ((bh8 >> 2) % 4));
+              f = feat(FEAT.Urban, 3 + ((bh8 >>> 2) % 4));
               n = (h & 7) === 0 ? LIGHTS.window : night(c);
             } else n = (h & 31) === 0 ? LIGHTS.lamp : night(c);
           } else if (use === LAND.Cemetery && trees) {
@@ -3156,9 +3651,9 @@ export function renderTile(
             c = lc;
             if (z >= 16) {
               if ((ph & 3) === 0 && ux * ux + uy * uy < r * r) c = sandAt(lat);
-              else if ((ph & 3) === 1 && Math.abs(ux) < r && Math.abs(uy) < r * 0.4) c = PLAY[(ph >> 3) % PLAY.length];
+              else if ((ph & 3) === 1 && Math.abs(ux) < r && Math.abs(uy) < r * 0.4) c = PLAY[(ph >>> 3) % PLAY.length];
               else if ((ph & 3) === 2 && (Math.abs(ux) < 1 || Math.abs(uy) < 1) && Math.abs(ux) < r && Math.abs(uy) < r)
-                c = PLAY[(ph >> 5) % PLAY.length];
+                c = PLAY[(ph >>> 5) % PLAY.length];
             }
           } else if (use === LAND.Plaza) {
             // A town square: stone slabs close up, flat paving further out
@@ -3213,9 +3708,16 @@ export function renderTile(
             // (a built-up yard has a tree only here and there)
             const t =
               use === LAND.Grass
-                ? treeAt(gx, gy, 28 / mRef, 0.25, 2.5 / mRef, 4.5 / mRef, 57)
-                : treeAt(gx, gy, 12 / mRef, 0.4 * (1 - yk * 0.8), 1.8 / mRef, 3.4 / mRef, 61);
-            c = t === 1 ? crown(treeDark, treeLight, h) : t === 2 ? darken(ground, 0.72) : ground;
+                ? treeAt(gx, gy, 28 / mRef, 0.25, 2.5 / mRef, 4.5 / mRef, 57, palms)
+                : treeAt(gx, gy, 12 / mRef, 0.4 * (1 - yk * 0.8), 1.8 / mRef, 3.4 / mRef, 61, palms);
+            c =
+              t === 1
+                ? treePalm
+                  ? crown(PALM[0], PALM[1], h)
+                  : crown(treeDark, treeLight, h)
+                : t === 2
+                  ? darken(ground, 0.72)
+                  : ground;
             if (t === 1) f = feat(FEAT.Tree, 4);
             if (use === LAND.Residential) {
               const y = yardAt(gx, gy, p);
@@ -3269,8 +3771,18 @@ export function renderTile(
             const bh8 = hash(Math.floor(gx / block) + 401, Math.floor(gy / block) + 77);
             const lot = use === LAND.Commercial ? (bh8 & 7) < 6 : (bh8 & 7) < 3;
             f = FEAT.Paved;
-            if (byWall) c = (h & 15) === 0 ? darken(APRON_CONCRETE, 0.93) : APRON_CONCRETE;
-            else if (lot) {
+            if (lotPave[p]) {
+              // A bay along a real aisle (laid out with the roads): asphalt, its paint and its car
+              c = (h & 31) === 0 ? darken(ASPHALT[2], 0.92) : ASPHALT[2];
+              if (car[p]) {
+                c = car[p] === CAR_GLASS ? GLASS : PARKED[car[p] - 1];
+                f = feat(FEAT.Roof, 1);
+              } else if (mark[p]) c = PAINT;
+            } else if (byWall) c = (h & 15) === 0 ? darken(APRON_CONCRETE, 0.93) : APRON_CONCRETE;
+            else if (lot && aisleCell[Math.floor(i / AISLE_CELL) + Math.floor(j / AISLE_CELL) * aisleCols]) {
+              // A lot with real aisles, away from their bays: plain asphalt
+              c = (h & 31) === 0 ? darken(ASPHALT[2], 0.92) : ASPHALT[2];
+            } else if (lot) {
               // Rows of 5 m bays either side of a 6 m aisle, each bay 2.5 m wide
               const period = 16 / mRef;
               const v = mod(gy, period);
@@ -3289,7 +3801,7 @@ export function renderTile(
                     u > edge + 0.25 / mRef &&
                     u < bayW - edge - 0.25 / mRef &&
                     ((back > 3 / mRef && back < 3.45 / mRef) || (back > 0.85 / mRef && back < 1.1 / mRef));
-                  c = glass ? GLASS : PARKED[(ch >> 2) % PARKED.length];
+                  c = glass ? GLASS : PARKED[(ch >>> 2) % PARKED.length];
                   f = feat(FEAT.Roof, 1);
                 }
               }
@@ -3302,7 +3814,7 @@ export function renderTile(
               const th = hash(Math.floor(gx / cell) + 71, Math.floor(gy / period) + 5);
               const on = (th & 3) !== 0 && v > 2 / mRef && v < 15.6 / mRef && u > 0.5 / mRef && u < 3.1 / mRef;
               c = on
-                ? TRAILER[(th >> 2) % TRAILER.length]
+                ? TRAILER[(th >>> 2) % TRAILER.length]
                 : (h & 15) === 0
                   ? darken(lc, 0.9)
                   : mix(lc, ASPHALT[2], 0.5);
@@ -3323,6 +3835,66 @@ export function renderTile(
             }
             const lampEvery = Math.max(6, Math.round(30 / mRef));
             n = mod(gx, lampEvery) === 0 && mod(gy, lampEvery) === 0 ? LIGHTS.lamp : mix(night(c), LIGHTS.lamp, 0.08);
+          } else if (use === LAND.Landfill && terrain) {
+            // A landfill: old mounds capped and grassed over in terraced benches, fresh soil cover,
+            // the working face where the lorries tip (bare earth strewn with rubbish, a compactor or
+            // two crawling over it), and pale haul roads winding between. Laid out in metres from a
+            // smooth field, so it is the same tip at every zoom
+            const xm = gx * mRef;
+            const ym = gy * mRef;
+            const field =
+              Math.sin(xm / 83 + Math.sin(ym / 131) * 1.7) +
+              Math.sin(ym / 97 + Math.sin(xm / 149) * 1.9) +
+              0.5 * Math.sin((xm + ym) / 61);
+            const haul = Math.sin(xm / 71 + Math.sin(ym / 113) * 2.3) - Math.sin(ym / 89);
+            const roadW = 0.12;
+            f = FEAT.Ground;
+            if (Math.abs(haul) < roadW && z >= 14) {
+              c = (h & 15) === 0 ? darken(LANDFILL.haul, 0.9) : LANDFILL.haul;
+              if (z >= 17 && Math.abs(Math.abs(haul) - roadW * 0.45) < 0.012) c = darken(LANDFILL.haul, 0.84);
+              f = FEAT.Paved;
+            } else if (field > 0.9) {
+              // The working face
+              c = (h & 7) === 0 ? LANDFILL.wet : LANDFILL.soil;
+              if (z >= 15 && (h & 7) < 3) c = RUBBISH[(h >>> 3) % RUBBISH.length];
+              if (z >= 16) {
+                // A compactor: a yellow machine on its spiked wheels, about 4 m by 7
+                const cell = 45 / mRef;
+                const ch = hash(Math.floor(gx / cell) + 91, Math.floor(gy / cell) + 17);
+                if ((ch & 3) === 0) {
+                  const lx = (gx % cell) - (0.3 + ((ch >> 2) & 3) * 0.1) * cell;
+                  const ly = (gy % cell) - (0.3 + ((ch >> 4) & 3) * 0.1) * cell;
+                  const turn = (ch >> 6) & 1;
+                  const a = (turn ? ly : lx) * mRef;
+                  const b = (turn ? lx : ly) * mRef;
+                  if (a >= 0 && a < 7 && b >= 0 && b < 4) {
+                    c =
+                      a > 4.6 && b > 0.8 && b < 3.2
+                        ? LANDFILL.cab
+                        : b < 0.7 || b > 3.3
+                          ? LANDFILL.wheel
+                          : LANDFILL.machine;
+                    f = feat(FEAT.Roof, 2);
+                  } else if (a >= 0.8 && a < 7.8 && b >= 4 && b < 5) c = darken(c, 0.7);
+                }
+              }
+            } else if (field > 0.35) {
+              // Soil spread over yesterday's rubbish, the dozers' tracks across it
+              c = (h & 15) === 0 ? LANDFILL.wet : LANDFILL.cover;
+              if (z >= 17 && Math.floor(ym / 1.6) % 3 === 0) c = darken(c, 0.93);
+            } else {
+              // Capped and grassed over, in benches round the mound
+              const bench = field * 5 - Math.floor(field * 5);
+              c = bench < 0.1 && z >= 14 ? LANDFILL.bench : (h & 7) === 0 ? darken(LANDFILL.cap, 0.9) : LANDFILL.cap;
+              // (and a gas well, a little white head, here and there on the cap)
+              if (z >= 17) {
+                const wc = 30 / mRef;
+                const wh = hash(Math.floor(gx / wc) + 7, Math.floor(gy / wc) + 3);
+                if ((wh & 3) === 0 && Math.abs((gx % wc) - wc / 2) < 0.8 && Math.abs((gy % wc) - wc / 2) < 0.8)
+                  c = 0xffeeeeee;
+              }
+            }
+            n = night(c);
           } else if (use === LAND.Residential && terrain && z >= 13) {
             // Gardens between the houses: green, with a tree here and there (not against a wall)
             const garden = yardGround(mix(GARDEN, paint ? lb : lc, 0.4), yardShare(p));
@@ -3338,7 +3910,7 @@ export function renderTile(
                 const ox = hx * 3 + ((hp >> 3) & 1);
                 const oy = hy * 3 + ((hp >> 4) & 1);
                 const wide = (hp >> 5) & 1;
-                if (gy === oy && (gx === ox || (wide && gx === ox + 1))) roof = (hp >> 6) % 3;
+                if (gy === oy && (gx === ox || (wide && gx === ox + 1))) roof = (hp >>> 6) % 3;
                 else if (gy === oy + 1 && gx >= ox && gx <= ox + wide) roof = 3;
               }
             }
@@ -3454,8 +4026,8 @@ export function renderTile(
             // Scattered trees: one 2×2 crown and a trunk in some 6×6 cells
             const th = hash(Math.floor(gx / 6) + 7919, Math.floor(gy / 6));
             if ((th & 7) < (cls === 1 || cls === 2 ? 3 : 1)) {
-              const dx = (gx % 6) - (1 + ((th >> 3) % 3));
-              const dy = (gy % 6) - (1 + ((th >> 5) % 2));
+              const dx = (gx % 6) - (1 + ((th >>> 3) % 3));
+              const dy = (gy % 6) - (1 + ((th >>> 5) % 2));
               if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) {
                 c = dx === 0 && dy === 0 ? treeLight : treeDark;
                 f = feat(FEAT.Tree, 3 + ((th >> 7) & 3));
@@ -3484,7 +4056,10 @@ export function renderTile(
         if (stree[p] && !bld[p]) {
           const v = stree[p];
           if (v === 5) c = darken(c, 0.72);
-          else {
+          else if (v >= 6) {
+            c = v === 6 ? darken(PALM[0], 0.85) : v === 7 ? PALM[0] : v === 8 ? mix(PALM[0], PALM[1], 0.5) : PALM[1];
+            f = feat(FEAT.Tree, 6);
+          } else {
             c =
               v === 1
                 ? darken(treeDark, 0.85)

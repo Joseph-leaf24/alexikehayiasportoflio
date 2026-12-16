@@ -18,7 +18,7 @@ export function crest(gx: number, gy: number) {
   const cy = Math.floor(gy / 7);
   const cx = Math.floor((gx + (cy & 1) * 6) / 12);
   const wh = hash(cx + 501, cy + 907);
-  if ((wh >> 5) % 3 !== 0) return 0;
+  if ((wh >>> 5) % 3 !== 0) return 0;
   const wx = (gx + (cy & 1) * 6) % 12;
   const wy = gy % 7;
   const ox = 2 + (wh & 7);

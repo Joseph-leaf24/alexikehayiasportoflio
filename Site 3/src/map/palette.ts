@@ -268,6 +268,7 @@ const MAP = makeStyle(
       "#e2ddd6", // bridge
       "#bfe0a0", // golf
       "#e8c4b0", // playground
+      "#d9d1bd", // landfill
     ].map((h) => rgba(h)),
     roofFlat: [rgba("#d8d2cc"), rgba("#c9c2bd")],
     pool: rgba("#bfe8ff"),
@@ -372,6 +373,7 @@ const TERRAIN = makeStyle(
       "#b3aca2", // bridge
       "#78b04e", // golf
       "#b8705a", // playground
+      "#8c7f62", // landfill
     ].map((h) => rgba(h)),
     roofFlat: [rgba("#9a948e"), rgba("#837c78")],
     pool: rgba("#5fc4ee"),

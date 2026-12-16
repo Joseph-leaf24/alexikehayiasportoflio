@@ -35,11 +35,13 @@ import {
 } from "./mercator";
 import { LABELS_DARK, LABELS_LIGHT, STYLES, css, night, type LabelTheme, type StyleName } from "./palette";
 import { OSM_LABEL } from "./osmCodes";
-import { FEAT, TOWN_ZOOM, bayer, renderTile, townRadiusKm } from "./render";
+import { FEAT, LIFT_ZOOM, TOWN_ZOOM, bayer, renderTile, townRadiusKm } from "./render";
 import { DETAIL_FROM, type ColourStore } from "./colour";
 import { BIOME_NAMES, NO_BIOME, biomeAt } from "./biome";
 import type { Elevation } from "./dem";
 import { osmLevel, type OsmLabel, type OsmStore, type OsmTile } from "./osm";
+import { LANDFILL_ZOOM, landfillsFor, parseLandfills, type Landfills } from "./landfills";
+import { inflate } from "./terrain";
 import type { TilePool, TileJob } from "./tilePool";
 import type { MapData, PlaceStore } from "./store";
 import { darkness, subsolarPoint, sunAltitude } from "./sun";
@@ -492,12 +494,40 @@ export class MapController {
     const elev = this.elevation;
     const metres = elev?.info ? Math.round(elev.heightAt(x, y, Math.floor(this.view.zoom))) : null;
     let biome: string | null = null;
-    if (water === false && this.colour?.info) {
+    // What is drawn there first (a street, a building, a town): the satellite's kilometre-wide
+    // biome would call the middle of Paris farmland
+    const drawn = water === false ? this.drawnKindAt(x, y) : -1;
+    const BUILT: Record<number, string> = {
+      [FEAT.Road]: "Street",
+      [FEAT.Rail]: "Railway",
+      [FEAT.Paved]: "Paving",
+      [FEAT.Roof]: "Building",
+      [FEAT.Facade]: "Building",
+      [FEAT.Door]: "Building",
+      [FEAT.Urban]: "Built-up area",
+    };
+    if (drawn >= 0 && BUILT[drawn]) biome = BUILT[drawn];
+    else if (water === false && this.colour?.info) {
       const at = this.colour.sampler(this.view.zoom >= DETAIL_FROM);
       const b = at ? biomeAt(at(x, y), yToLat(y), xToLon(x), Math.max(0, metres ?? 0)) : NO_BIOME;
       if (b !== NO_BIOME) biome = BIOME_NAMES[b];
     }
     return { water, metres, biome };
+  }
+
+  /** The kind (FEAT) of what the drawn map shows at a Mercator point, -1 where no tile is drawn yet. */
+  private drawnKindAt(x: number, y: number) {
+    x -= Math.floor(x);
+    const tz = this.tileZoom;
+    const art = this.data.meta.art;
+    const n = 2 ** tz;
+    const tx = Math.floor(x * n);
+    const ty = Math.floor(y * n);
+    const e = this.tiles.get(this.tileKey(tz, tx, ty));
+    if (!e?.feat || e.lod < 0) return -1;
+    const i = Math.min(art - 1, Math.floor((x * n - tx) * art));
+    const j = Math.min(art - 1, Math.floor((y * n - ty) * art));
+    return e.feat[j * art + i] & 15;
   }
 
   /** Whether the drawn map shows water at a Mercator point (null where no tile is drawn yet). */
@@ -550,6 +580,26 @@ export class MapController {
     return (e.feat[j * art + i] & 15) === FEAT.Tree;
   }
 
+  /**
+   * Whether the drawn map shows a building's raised roof or wall at a Mercator point, close up where
+   * buildings stand up: who is there is behind it, out of sight.
+   */
+  behindBuildingAt(x: number, y: number): boolean {
+    if (this.tileZoom < LIFT_ZOOM) return false;
+    x -= Math.floor(x);
+    const tz = this.tileZoom;
+    const art = this.data.meta.art;
+    const n = 2 ** tz;
+    const tx = Math.floor(x * n);
+    const ty = Math.floor(y * n);
+    const e = this.tiles.get(this.tileKey(tz, tx, ty));
+    if (!e?.feat || e.lod < 0) return false;
+    const i = Math.min(art - 1, Math.floor((x * n - tx) * art));
+    const j = Math.min(art - 1, Math.floor((y * n - ty) * art));
+    const k = e.feat[j * art + i] & 15;
+    return k === FEAT.Facade || k === FEAT.Roof;
+  }
+
   /** Everything drawing tile (z, x, y) at `lod` needs, as the workers take it. */
   protected tileJob(z: number, x: number, y: number, lod: number): TileJob {
     const art = this.data.meta.art;
@@ -561,6 +611,7 @@ export class MapController {
       const [x0, y0, x1, y1] = townBox(z, x, y);
       towns = this.places.visible(99, x0, y0, x1, y1);
     }
+    if (z >= LANDFILL_ZOOM) this.wantLandfills();
     return {
       z,
       x,
@@ -568,6 +619,7 @@ export class MapController {
       lod,
       style: this.theme.style,
       towns,
+      landfills: z >= LANDFILL_ZOOM && this.landfills ? landfillsFor(this.landfills, z, x, y) : null,
       osm: this.osm?.get(z, x, y) ?? null,
       osmLevel: osmLevel(this.osm?.get(z, x, y)),
       colourLevel: this.colourLevel(z, x, y, false),
@@ -576,6 +628,26 @@ export class MapController {
       month: this.month(),
       wantNight: this.theme.time !== "day",
     };
+  }
+
+  /** The world's landfills, once their file is in (asked for when a tile close enough first needs them). */
+  protected landfills: Landfills | null = null;
+  private landfillsAsked = false;
+
+  private wantLandfills() {
+    if (this.landfillsAsked || typeof this.data.file !== "function") return;
+    this.landfillsAsked = true;
+    this.data
+      .file("extras/landfills.bin")
+      .then(async (r) => {
+        if (!r.ok) return;
+        this.landfills = parseLandfills(await inflate(await r.arrayBuffer()));
+        // Tiles drawn before it came in are drawn again, now with their landfills
+        for (const key of [...this.tiles.keys()])
+          if (Number(key.split("/")[0]) >= LANDFILL_ZOOM) this.tiles.delete(key);
+        this.requestFrame();
+      })
+      .catch(() => {});
   }
 
   /** The cache entry for a tile, made when first needed. */

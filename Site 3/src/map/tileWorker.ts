@@ -33,6 +33,8 @@ export interface RenderRequest {
   lod: number;
   style: StyleName;
   towns: Place[];
+  /** Landfill outlines reaching into the tile (Mercator x, y pairs), from LANDFILL_ZOOM. */
+  landfills: Float32Array[] | null;
   osmKey: string | null;
   colourLevel: number;
   relief: Float32Array | null;
@@ -131,6 +133,7 @@ async function render(r: RenderRequest) {
     {
       style: r.style,
       places: r.towns,
+      landfills: r.landfills,
       osm,
       colour: sampler ? { at: sampler, px } : null,
       relief: r.relief,

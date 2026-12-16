@@ -24,6 +24,10 @@ export const VEHICLE = {
   Ambulance: 10,
   /** Farm tractors (some with a trailer) on country roads. */
   Tractor: 11,
+  /** Bin lorries working their way slowly down the residential streets. */
+  Refuse: 12,
+  /** Police patrol cars, out from the stations and about town. */
+  Police: 13,
 } as const;
 export type Vehicle = (typeof VEHICLE)[keyof typeof VEHICLE];
 
@@ -41,6 +45,8 @@ export const VEHICLE_SIZE: [number, number][] = [
   [9.5, 2.5],
   [6.2, 2.2],
   [4.4, 2.3],
+  [9.2, 2.5],
+  [4.8, 1.9],
 ];
 
 /** What each kind is called, in play messages. */
@@ -57,6 +63,8 @@ export const VEHICLE_NAMES = [
   "Fire engine",
   "Ambulance",
   "Tractor",
+  "Bin lorry",
+  "Police car",
 ];
 
 /** Kinds that run with blue lights: they drive faster and others make way. */
@@ -246,6 +254,9 @@ export function pickVehicle(cls: number, r: number, t: Traffic = TRAFFIC_BASE, z
   const town0 = cls !== OSM_ROAD.Service && cls !== OSM_ROAD.Track && !motorway;
   if (town0 && r < 0.004) return VEHICLE.FireEngine;
   if (town0 && r < 0.01) return VEHICLE.Ambulance;
+  // A police car on patrol; bin lorries on their rounds down the side streets
+  if (town0 && r < 0.017) return VEHICLE.Police;
+  if ((cls === OSM_ROAD.Minor || cls === OSM_ROAD.Tertiary) && zone !== ZONE.Farm && r < 0.03) return VEHICLE.Refuse;
   const town = cls === OSM_ROAD.Primary || cls === OSM_ROAD.Secondary || cls === OSM_ROAD.Tertiary;
   // The freight corridors: about three in ten on a motorway are lorries
   if (motorway) return r < 0.3 ? VEHICLE.Truck : r < 0.42 ? VEHICLE.Van : r < 0.45 ? VEHICLE.Bus : VEHICLE.Car;
@@ -284,6 +295,8 @@ export const HANDLING: { top: number; accel: number; steer: number; tough: numbe
   { top: 65, accel: 9, steer: 1.8, tough: 3.5 },
   { top: 90, accel: 14, steer: 2.5, tough: 1.6 },
   { top: 12, accel: 3, steer: 1.8, tough: 3 },
+  { top: 55, accel: 7, steer: 1.6, tough: 3.2 },
+  { top: 120, accel: 18, steer: 2.8, tough: 1.3 },
 ];
 
 /** What goes on where a road runs: town, factories and docks, shops and offices, or farmland. */
@@ -439,3 +452,14 @@ export const DRIVE_LEFT = new Set([
   "KIR",
   "TUV",
 ]);
+
+/** Bin lorries' bodies: municipal green, white, orange, grey. */
+export const REFUSE = ["#3f7d3a", "#e9ebe6", "#e07a2a", "#8a8f96"];
+
+/** A country's police cars (body, stripe along the side): black and white in North America, else white and blue. */
+export function policeLook(a3: string): [string, string] {
+  if (a3 === "USA" || a3 === "CAN") return ["#1d1f24", "#f4f6f8"];
+  if (a3 === "DEU" || a3 === "AUT") return ["#e9ebe6", "#2f6b8a"];
+  if (a3 === "ITA") return ["#1f3a6a", "#e9ebe6"];
+  return ["#f4f6f8", "#1f4fa0"];
+}

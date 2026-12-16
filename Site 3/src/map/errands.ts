@@ -416,10 +416,19 @@ export class Errands {
     const [h, weekday] = timeAt(this.active[0].dx * 360 - 180);
     const crowd = Math.min(2.5, people);
     for (const site of this.active) {
-      if (site.kind === SITE.Fire || site.kind === SITE.Hospital) {
+      if (site.kind === SITE.Fire || site.kind === SITE.Hospital || site.kind === SITE.Police) {
         if (now >= site.nextOut) {
-          site.nextOut = now + (site.kind === SITE.Fire ? 90000 : 60000) * (0.6 + Math.random());
-          vehicle(site.px, site.py, site.kind === SITE.Fire ? VEHICLE.FireEngine : VEHICLE.Ambulance);
+          site.nextOut =
+            now + (site.kind === SITE.Fire ? 90000 : site.kind === SITE.Police ? 75000 : 60000) * (0.6 + Math.random());
+          vehicle(
+            site.px,
+            site.py,
+            site.kind === SITE.Fire
+              ? VEHICLE.FireEngine
+              : site.kind === SITE.Police
+                ? VEHICLE.Police
+                : VEHICLE.Ambulance
+          );
         }
       }
       if (now < site.next) continue;

@@ -38,6 +38,8 @@ export const LAND = {
   Bridge: 28,
   Golf: 29,
   Playground: 30,
+  /** Rubbish tips (from their own file: the base map leaves them out). */
+  Landfill: 31,
 } as const;
 
 /** Subclasses (of land cover or land use) that get their own pattern: orchards, vines, glass, plots. */

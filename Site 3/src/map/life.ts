@@ -32,6 +32,8 @@ import { countryAt, pickTrain, WAGONS, type TrainType } from "./trains";
 import { LabelKind } from "./types";
 import {
   DRIVE_LEFT,
+  policeLook,
+  REFUSE,
   ZONE,
   isEmergency,
   isTwoWheel,
@@ -72,6 +74,8 @@ import {
   minibus,
   fireEngine,
   ambulance,
+  refuseTruck,
+  policeCar,
   drawFigure,
   figureOf,
   ROLE,
@@ -99,6 +103,8 @@ export interface LifeHost {
   setDetailCap?(z: number | null): void;
   /** Whether a tree's crown is drawn at a point (people pass unseen beneath). */
   treeAt?(x: number, y: number): boolean;
+  /** Whether a raised roof or a wall is drawn there (close up, where buildings stand up). */
+  behindBuildingAt?(x: number, y: number): boolean;
   /** The people of the town or city a point lies in (0 in the country). */
   populationAt?(x: number, y: number): number;
 }
@@ -530,7 +536,7 @@ function rightSide(mv: Mover) {
   const oneway = !!mv.path?.oneway;
   const lane = oneway ? (mv.look & 1 ? 1 : -1) * 1.75 : 1.8;
   if (isTwoWheel(vt) || vt === VEHICLE.Rickshaw) {
-    const spread = 1 + ((mv.look >> 2) % 5) * 0.6;
+    const spread = 1 + ((mv.look >>> 2) % 5) * 0.6;
     return oneway ? Math.sign(lane) * spread * 1.2 : spread + 0.4;
   }
   if (isEmergency(vt)) return oneway ? lane * 0.3 : 0.7;
@@ -548,7 +554,7 @@ const oneWayOk = (p: Path, dir: 1 | -1) => !p.oneway || dir === p.oneway;
 
 /** Metres right of a path's line a pedestrian walks: on its pavement, each at their own distance. */
 function walkerSide(cls: number, z: number, look: number, right: boolean) {
-  const spread = (((look >> 3) % 5) - 2) * 0.18;
+  const spread = (((look >>> 3) % 5) - 2) * 0.18;
   const m = pavementM(cls, z);
   return (right ? 1 : -1) * (m ? m + spread : 0.5 + Math.abs(spread));
 }
@@ -1288,8 +1294,8 @@ export class Life {
     for (const q of p.peds) {
       if (!on(q.x, q.y, 30)) continue;
       const shirt = q.gang >= 0 ? GANGS[q.gang].colour : PEOPLE[q.look % PEOPLE.length];
-      const hair = HAIR[(q.look >> 3) % HAIR.length];
-      const legs = q.gang >= 0 ? "#22242a" : TROUSERS[(q.look >> 5) % TROUSERS.length];
+      const hair = HAIR[(q.look >>> 3) % HAIR.length];
+      const legs = q.gang >= 0 ? "#22242a" : TROUSERS[(q.look >>> 5) % TROUSERS.length];
       const pose = pedPose(q);
       if (pose === "down") {
         this.drawPerson(snap(X(q.x)), snap(Y(q.y)), q.a, ps, shirt, hair, legs, pose, q.step, px, q.gang >= 0 && dark);
@@ -2934,6 +2940,8 @@ export class Life {
       if (base.vt === VEHICLE.Bike) base.speed = rand(0.3, 0.4);
       else if (base.vt === VEHICLE.Rickshaw) base.speed = rand(0.6, 0.7);
       else if (base.vt === VEHICLE.Tractor) base.speed = rand(0.35, 0.45);
+      // (a bin lorry creeps from house to house on its round)
+      else if (base.vt === VEHICLE.Refuse) base.speed = rand(0.3, 0.4);
       else if (base.vt === VEHICLE.Truck) base.speed = rand(0.85, 0.95);
       else if (isEmergency(base.vt)) base.speed = 1.5;
     }
@@ -3565,8 +3573,9 @@ export class Life {
         const Y = Math.round(fys / u) * u;
         const reach = Math.max(40 * u, dev(sizeOf(mv)[0]) * (kind === "train" ? mv.size : 1));
         if (X < -reach || Y < -reach || X > this.canvas.width + reach || Y > this.canvas.height + reach) continue;
-        // Under a tree's crown a pedestrian is out of sight
+        // Under a tree's crown a pedestrian is out of sight, and behind a building a car on the street
         if (kind === "walker" && this.underTree(fxs / dpr, fys / dpr, v, W)) continue;
+        if (kind === "car" && this.behind(fxs / dpr, fys / dpr, v, W)) continue;
         const dark = host.darkAt(at.x, at.y) > 0.5;
         if (kind === "train" && mv.path?.cls === RAIL.Subway) {
           flush();
@@ -3607,7 +3616,11 @@ export class Life {
                     ? st.mini
                     : vt === VEHICLE.Tractor
                       ? TRACTORS[mv.look % TRACTORS.length]
-                      : PEOPLE[(mv.look >> 3) % PEOPLE.length];
+                      : vt === VEHICLE.Refuse
+                        ? REFUSE[mv.look % REFUSE.length]
+                        : vt === VEHICLE.Police
+                          ? policeLook(this.countryOf(at.x, at.y))[0]
+                          : PEOPLE[(mv.look >>> 3) % PEOPLE.length];
           if (blink) P(0, 0, "#5aa8ff");
           else if (dark) P(0, 0, mv.dir === 1 ? "#ffe9a0" : "#ff4a33");
           else P(0, 0, c);
@@ -3628,7 +3641,7 @@ export class Life {
             if (vt >= VEHICLE.Truck) P(-1, 0, "#3a3d44");
           } else if (vt >= VEHICLE.Truck) {
             // A lorry: cab and a long trailer; a bus: one long body (three pixels each, from far)
-            const body = vt === VEHICLE.Truck ? TRAILERS[(mv.look >> 3) % TRAILERS.length] : c;
+            const body = vt === VEHICLE.Truck ? TRAILERS[(mv.look >>> 3) % TRAILERS.length] : c;
             P(1, 0, c);
             P(0, 0, body);
             P(-1, 0, body);
@@ -3762,8 +3775,9 @@ export class Life {
       hy: 0,
       tx: 0,
       ty: 0,
-      speed: 1.5,
-      look: Math.floor(Math.random() * 1000),
+      speed: vt === VEHICLE.Police ? 1.3 : 1.5,
+      // (a police car out of its station is on a call: its lights on)
+      look: vt === VEHICLE.Police ? Math.floor(Math.random() * 125) * 8 : Math.floor(Math.random() * 1000),
       size: 1,
       vt,
       trail: [],
@@ -3798,13 +3812,19 @@ export class Life {
       if (vt === VEHICLE.Rickshaw) return rickshaw(s.rick, s.canopy, dark);
       if (vt === VEHICLE.Minibus) return minibus(s.mini, s.band, look, dark);
       if (vt === VEHICLE.Tractor) return tractor(TRACTORS[look % TRACTORS.length], (look & 2) > 0, dark);
+      if (vt === VEHICLE.Refuse) return refuseTruck(REFUSE[look % REFUSE.length], flash, dark);
+      if (vt === VEHICLE.Police) {
+        const [body, stripe] = policeLook(this.countryOf(x, y));
+        // (one patrol in eight is out on a call, its lights on)
+        return policeCar(body, stripe, flash, (look & 7) === 0, dark);
+      }
       const motor = vt === VEHICLE.Moto;
-      const helmet = ["#2a2c33", "#e6e1d6", "#c8281e", "#1f4fa0", "#f0c419"][(look >> 4) % 5];
+      const helmet = ["#2a2c33", "#e6e1d6", "#c8281e", "#1f4fa0", "#f0c419"][(look >>> 4) % 5];
       return rider(
         motor,
         motor ? c : ["#2a2c33", "#1f4fa0", "#c8281e", "#5c7a52"][(look >> 2) & 3],
-        PEOPLE[(look >> 3) % PEOPLE.length],
-        motor ? helmet : HAIR[(look >> 5) % HAIR.length],
+        PEOPLE[(look >>> 3) % PEOPLE.length],
+        motor ? helmet : HAIR[(look >>> 5) % HAIR.length],
         dark
       );
     }
@@ -3815,8 +3835,8 @@ export class Life {
     if (vt === VEHICLE.Van) return van(VANS[look % VANS.length], dark);
     if (vt === VEHICLE.Truck) {
       // Box trailers most, then tankers, containers, flatbeds and tippers
-      const kind = [0, 0, 1, 2, 2, 3, 4][(look >> 5) % 7];
-      if (!kind) return truck(c, TRAILERS[(look >> 3) % TRAILERS.length], (look & 4) > 0, dark);
+      const kind = [0, 0, 1, 2, 2, 3, 4][(look >>> 5) % 7];
+      if (!kind) return truck(c, TRAILERS[(look >>> 3) % TRAILERS.length], (look & 4) > 0, dark);
       const body =
         kind === 1
           ? ["#c9ccd2", "#e6e1d6", "#f0c419"][look % 3]
@@ -4031,7 +4051,15 @@ export class Life {
   /** Whether the map draws a tree's crown at CSS pixel (X, Y) of the view: who walks there is beneath it. */
   private underTree(X: number, Y: number, v: View, W: number) {
     if (!this.host.treeAt || v.zoom < 16) return false;
-    return this.host.treeAt(v.cx + (X - v.width / 2) / W, v.cy + (Y - v.height / 2) / W);
+    const x = v.cx + (X - v.width / 2) / W;
+    const y = v.cy + (Y - v.height / 2) / W;
+    return this.host.treeAt(x, y) || (this.host.behindBuildingAt?.(x, y) ?? false);
+  }
+
+  /** Whether CSS pixel (X, Y) of the view is behind a raised roof or a wall. */
+  private behind(X: number, Y: number, v: View, W: number) {
+    if (!this.host.behindBuildingAt || v.zoom < 15) return false;
+    return this.host.behindBuildingAt(v.cx + (X - v.width / 2) / W, v.cy + (Y - v.height / 2) / W);
   }
 
   private drawLife(

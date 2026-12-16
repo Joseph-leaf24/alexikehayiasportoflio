@@ -60,6 +60,7 @@ for (const k of [
   LAND.Greenhouse,
   LAND.Allotment,
   LAND.Plaza,
+  LAND.Landfill,
   LAND.Platform,
   LAND.Pier,
   LAND.Bridge,
@@ -391,11 +392,11 @@ export function settle(inp: SettleInput): Settlement {
         const storeys =
           style === "slab"
             ? ((h >> 16) & 7) === 0 && ppl > 1200
-              ? 18 + ((h >> 8) % 14)
-              : 6 + ((h >> 8) % 7)
+              ? 18 + ((h >>> 8) % 14)
+              : 6 + ((h >>> 8) % 7)
             : style === "panel"
-              ? 5 + ((h >> 8) % 12)
-              : 4 + ((h >> 8) % (ppl > 4000 ? 10 : 5));
+              ? 5 + ((h >>> 8) % 12)
+              : 4 + ((h >>> 8) % (ppl > 4000 ? 10 : 5));
         if (clear(ox, oy, ax, ay, a, b)) add(ox, oy, ax, ay, a, b, storeys * 30, true, tone);
         continue;
       }
@@ -414,7 +415,7 @@ export function settle(inp: SettleInput): Settlement {
         b *= 1.2;
       }
       const flat = style === "compact" ? (h & 3) !== 0 : style === "tin" ? (h & 7) === 0 : (h & 15) === 0;
-      const storeys = style === "compact" ? 1 + ((h >> 24) % (ppl > 1500 ? 4 : 2)) : 1 + ((h >> 24) & 1);
+      const storeys = style === "compact" ? 1 + ((h >>> 24) % (ppl > 1500 ? 4 : 2)) : 1 + ((h >> 24) & 1);
       const x = px + jx;
       const y = py + jy;
       if (!clear(x, y, ax, ay, a, b)) {
