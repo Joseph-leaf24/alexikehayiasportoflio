@@ -857,11 +857,13 @@ export const lineFragment = /* glsl */ `
 `;
 
 /* ------------------------------------------------------------------ */
-/* Final composite: dimming, aberration, glitch, vignette, grain, scanlines */
+/* Final composite: bloom, dimming, aberration, glitch, vignette, grain, scanlines */
 /* ------------------------------------------------------------------ */
 export const FinalShader = {
   uniforms: {
     tDiffuse: { value: null },
+    /** The bloom's glow (half size), added here rather than blended into the scene target first */
+    tBloom: { value: null },
     uTime: { value: 0 },
     uAberr: { value: 0.0015 },
     uGlitch: { value: 0 },
@@ -878,6 +880,7 @@ export const FinalShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
+    uniform sampler2D tBloom;
     uniform float uTime;
     uniform float uAberr;
     uniform float uGlitch;
@@ -893,9 +896,9 @@ export const FinalShader = {
       float r2 = dot(c, c);
       vec2 off = c * (uAberr + uGlitch * 0.012) * (0.6 + r2 * 2.5);
       vec3 col;
-      col.r = texture2D(tDiffuse, uv + off).r;
-      col.g = texture2D(tDiffuse, uv).g;
-      col.b = texture2D(tDiffuse, uv - off).b;
+      col.r = texture2D(tDiffuse, uv + off).r + texture2D(tBloom, uv + off).r;
+      col.g = texture2D(tDiffuse, uv).g + texture2D(tBloom, uv).g;
+      col.b = texture2D(tDiffuse, uv - off).b + texture2D(tBloom, uv - off).b;
       col *= uDim;
       col *= 1.0 - smoothstep(0.12, 0.62, r2) * 0.55;
       col += (rnd(uv * uRes + fract(uTime) * 97.0) - 0.5) * 0.045;

@@ -197,7 +197,7 @@ const memo = (key: string, make: () => Sprite) => {
   let s = cache.get(key);
   if (!s) {
     s = make();
-    if (cache.size > 600) cache.clear();
+    if (cache.size > 3000) cache.clear();
     cache.set(key, s);
   }
   return s;
@@ -906,6 +906,81 @@ export function truck(cab: string, trailer: string, ribs: boolean, dark: boolean
 }
 
 /**
+ * A lorry of another kind than the box trailer: a tanker (1), a container on its chassis (2), a
+ * flatbed with its load strapped down (3), a tipper full of sand or gravel (4).
+ */
+export function lorry(cab: string, body: string, kind: number, dark: boolean, L = 16.5, B = 2.55): Sprite {
+  return memo(`lorry|${cab}|${body}|${kind}|${dark}`, () => {
+    const cabL = 2.4;
+    const front = L / 2;
+    const back = kind === 4 ? front - 8.5 : -L / 2;
+    const s: Shape[] = [
+      rect(front - cabL, -B / 2 + 0.05, front, B / 2 - 0.05, shade(cab, -0.35), true),
+      rect(front - cabL + 0.1, -B / 2 + 0.15, front - 0.1, B / 2 - 0.15, cab),
+      rect(front - 0.55, -B / 2 + 0.25, front - 0.15, B / 2 - 0.25, GLASS),
+      // The chassis under the load
+      rect(back, -B / 2 + 0.3, front - cabL - 0.3, B / 2 - 0.3, "#2a2c33", true),
+    ];
+    const a0 = back + 0.1;
+    const a1 = front - cabL - 0.45;
+    if (kind === 1) {
+      // A long round tank: lit along its top, darker down its sides, a walkway on top
+      s.push(rect(a0, -B / 2 + 0.1, a1, B / 2 - 0.1, shade(body, -0.35), true));
+      s.push(rect(a0 + 0.1, -B / 2 + 0.35, a1 - 0.1, B / 2 - 0.35, body));
+      s.push(rect(a0 + 0.1, -0.35, a1 - 0.1, 0.05, shade(body, 0.25)));
+      s.push(rect(a0 + 1, 0.15, a1 - 1, 0.3, "#5a5e66"));
+    } else if (kind === 2) {
+      // A container: its roof ridged across
+      s.push(rect(a0, -B / 2, a1, B / 2, shade(body, -0.3), true));
+      s.push(rect(a0 + 0.1, -B / 2 + 0.1, a1 - 0.1, B / 2 - 0.1, body));
+      for (let a = a0 + 0.5; a < a1 - 0.3; a += 0.6)
+        s.push(rect(a, -B / 2 + 0.1, a + 0.12, B / 2 - 0.1, shade(body, -0.15)));
+    } else if (kind === 3) {
+      // A flatbed: planks or pipes in bundles, strapped every couple of metres
+      s.push(rect(a0, -B / 2 + 0.05, a1, B / 2 - 0.05, "#6a5a48", true));
+      for (let b = -B / 2 + 0.25; b < B / 2 - 0.2; b += 0.45) s.push(rect(a0 + 0.4, b, a1 - 0.6, b + 0.32, body));
+      for (let a = a0 + 1.5; a < a1 - 0.5; a += 2.4) s.push(rect(a, -B / 2 + 0.05, a + 0.12, B / 2 - 0.05, "#e8862a"));
+    } else {
+      // A tipper: a steel box heaped with sand or gravel
+      s.push(rect(a0, -B / 2 + 0.05, a1, B / 2 - 0.05, shade(cab, -0.25), true));
+      s.push(rect(a0 + 0.25, -B / 2 + 0.3, a1 - 0.25, B / 2 - 0.3, body));
+      s.push(rect(a0 + 1, -0.4, a1 - 1.2, 0.3, shade(body, 0.15)));
+    }
+    if (dark) {
+      s.push(rect(front - 0.2, -B / 2 + 0.2, front, -B / 2 + 0.55, LAMP));
+      s.push(rect(front - 0.2, B / 2 - 0.55, front, B / 2 - 0.2, LAMP));
+      s.push(rect(back, -B / 2 + 0.2, back + 0.2, B / 2 - 0.2, "#ff3a2a"));
+    }
+    return sprite(s);
+  });
+}
+
+/** A farm tractor from above: the bonnet and cab, big back wheels, a trailer behind now and then. */
+export function tractor(colour: string, trailer: boolean, dark: boolean): Sprite {
+  return memo(`tractor|${colour}|${trailer}|${dark}`, () => {
+    const s: Shape[] = [
+      // Big rear tyres, small front ones
+      rect(-1.6, -1.15, -0.3, -0.7, "#1e1f22", true),
+      rect(-1.6, 0.7, -0.3, 1.15, "#1e1f22", true),
+      rect(1.0, -0.95, 1.6, -0.65, "#1e1f22", true),
+      rect(1.0, 0.65, 1.6, 0.95, "#1e1f22", true),
+      // Bonnet and cab
+      rect(-1.4, -0.65, 2.0, 0.65, shade(colour, -0.35), true),
+      rect(0.1, -0.5, 1.9, 0.5, colour),
+      rect(-1.3, -0.6, 0.1, 0.6, shade(colour, 0.1)),
+      rect(-1.1, -0.45, -0.1, 0.45, GLASS),
+    ];
+    if (trailer) {
+      s.push(rect(-6.2, -1.1, -2.1, 1.1, "#6a4a2e", true));
+      s.push(rect(-6.0, -0.9, -2.3, 0.9, "#c9a85a"));
+      s.push(rect(-2.1, -0.08, -1.6, 0.08, "#2a2c33"));
+    }
+    if (dark) s.push(rect(1.9, -0.45, 2.05, 0.45, LAMP));
+    return sprite(s);
+  });
+}
+
+/**
  * A bus from above: a long roof with its vents, a stripe along the side, the windscreen ahead; a
  * double-decker's upper deck windows round the roof.
  */
@@ -929,4 +1004,364 @@ export function bus(colour: string, stripe: string, double: boolean, dark: boole
     }
     return sprite(s);
   });
+}
+
+/** A blue light bar, lit on one side or the other as it flashes. */
+const beacons = (a: number, B: number, flash: boolean): Shape[] => [
+  rect(a - 0.25, -B * 0.4, a + 0.25, -0.05, flash ? "#5aa8ff" : "#1c3c8a"),
+  rect(a - 0.25, 0.05, a + 0.25, B * 0.4, flash ? "#1c3c8a" : "#5aa8ff"),
+];
+
+/**
+ * A two-wheeler from above with its rider: a scooter or motorbike (`motor`), or a bicycle. The
+ * rider's shoulders in `shirt`, a helmet (or bare head, `head`) over them.
+ */
+export function rider(motor: boolean, colour: string, shirt: string, head: string, dark: boolean): Sprite {
+  return memo(`rider|${motor}|${colour}|${shirt}|${head}|${dark}`, () => {
+    const L = motor ? 2.1 : 1.8;
+    const s: Shape[] = motor
+      ? [
+          rect(-L / 2, -0.32, L / 2, 0.32, shade(colour, -0.35), true),
+          rect(-L / 2 + 0.1, -0.24, L / 2 - 0.25, 0.24, colour),
+          rect(L / 2 - 0.35, -0.38, L / 2 - 0.2, 0.38, "#2a2c30"),
+        ]
+      : [
+          rect(-L / 2, -0.06, L / 2, 0.06, "#2a2c30", true),
+          rect(L / 2 - 0.45, -0.3, L / 2 - 0.35, 0.3, "#2a2c30"),
+          rect(-0.15, -0.12, 0.25, 0.12, colour),
+        ];
+    // The rider: shoulders across, the head on top
+    s.push(oval(-0.45, -0.36, 0.15, 0.36, shirt, true));
+    s.push(oval(-0.3, -0.17, 0.05, 0.17, head));
+    if (dark && motor) s.push(rect(L / 2 - 0.15, -0.12, L / 2, 0.12, LAMP));
+    return sprite(s);
+  });
+}
+
+/** A three-wheeler: a rounded nose, a canopy over the back seat, the driver under its front. */
+export function rickshaw(body: string, canopy: string, dark: boolean): Sprite {
+  return memo(`rick|${body}|${canopy}|${dark}`, () => {
+    const L = 2.8;
+    const B = 1.4;
+    const s: Shape[] = [
+      poly(
+        [L / 2, -0.3, L / 2 - 0.5, -B / 2, -L / 2, -B / 2, -L / 2, B / 2, L / 2 - 0.5, B / 2, L / 2, 0.3],
+        shade(body, -0.35),
+        true
+      ),
+      poly(
+        [
+          L / 2 - 0.1,
+          -0.25,
+          L / 2 - 0.55,
+          -B / 2 + 0.1,
+          -L / 2 + 0.1,
+          -B / 2 + 0.1,
+          -L / 2 + 0.1,
+          B / 2 - 0.1,
+          L / 2 - 0.55,
+          B / 2 - 0.1,
+          L / 2 - 0.1,
+          0.25,
+        ],
+        body
+      ),
+      rect(-L / 2 + 0.1, -B / 2 + 0.08, L * 0.12, B / 2 - 0.08, canopy),
+      rect(L * 0.12, -B / 2 + 0.25, L * 0.22, B / 2 - 0.25, GLASS),
+    ];
+    if (dark) s.push(rect(L / 2 - 0.15, -0.12, L / 2, 0.12, LAMP));
+    return sprite(s);
+  });
+}
+
+/**
+ * A shared minibus: a van with roof rails and luggage, a band along its side; `chrome` for a
+ * Philippine-style jeep with its long bonnet.
+ */
+export function minibus(body: string, band: string, look: number, dark: boolean): Sprite {
+  const bags = ["#8a5a3a", "#2f6fa8", "#c8452f", "#e9c64a"];
+  return memo(`mini|${body}|${band}|${look & 7}|${dark}`, () => {
+    const L = 5.4;
+    const B = 2;
+    const s: Shape[] = [
+      rect(-L / 2, -B / 2, L / 2, B / 2, shade(body, -0.35), true),
+      rect(-L / 2 + 0.12, -B / 2 + 0.12, L / 2 - 0.12, B / 2 - 0.12, body),
+      rect(-L / 2 + 0.2, B / 2 - 0.35, L / 2 - 0.3, B / 2 - 0.15, band),
+      rect(-L / 2 + 0.2, -B / 2 + 0.15, L / 2 - 0.3, -B / 2 + 0.35, band),
+      rect(L * 0.28, -B / 2 + 0.2, L * 0.4, B / 2 - 0.2, GLASS),
+      // Roof rails, a bag or two on the rack
+      rect(-L * 0.35, -B / 2 + 0.45, L * 0.2, -B / 2 + 0.55, "#4a4c52"),
+      rect(-L * 0.35, B / 2 - 0.55, L * 0.2, B / 2 - 0.45, "#4a4c52"),
+    ];
+    if (look & 1) s.push(rect(-L * 0.3, -0.35, -L * 0.05, 0.3, bags[(look >> 1) & 3]));
+    if (look & 2) s.push(rect(0, -0.25, L * 0.15, 0.35, bags[(look >> 3) & 3]));
+    if (dark) {
+      s.push(rect(L / 2 - 0.2, -B / 2 + 0.15, L / 2, -B / 2 + 0.5, LAMP));
+      s.push(rect(L / 2 - 0.2, B / 2 - 0.5, L / 2, B / 2 - 0.15, LAMP));
+    }
+    return sprite(s);
+  });
+}
+
+/**
+ * A fire engine from above: the cab with its light bar, the pump body behind with its lockers,
+ * the ladder along the roof.
+ */
+export function fireEngine(colour: string, flash: boolean, dark: boolean): Sprite {
+  return memo(`fire|${colour}|${flash}|${dark}`, () => {
+    const L = 9.5;
+    const B = 2.5;
+    const s: Shape[] = [
+      rect(-L / 2, -B / 2, L / 2, B / 2, shade(colour, -0.4), true),
+      rect(-L / 2 + 0.12, -B / 2 + 0.12, L / 2 - 0.12, B / 2 - 0.12, colour),
+      rect(L / 2 - 0.55, -B / 2 + 0.2, L / 2 - 0.15, B / 2 - 0.2, GLASS),
+      // The ladder: two rails and its rungs
+      rect(-L / 2 + 0.3, -0.55, L / 2 - 2.6, -0.45, "#d8dade"),
+      rect(-L / 2 + 0.3, 0.45, L / 2 - 2.6, 0.55, "#d8dade"),
+      // Lockers down each side
+      rect(-L / 2 + 0.4, -B / 2 + 0.12, L / 2 - 2.8, -B / 2 + 0.3, shade(colour, -0.18)),
+      rect(-L / 2 + 0.4, B / 2 - 0.3, L / 2 - 2.8, B / 2 - 0.12, shade(colour, -0.18)),
+      ...beacons(L / 2 - 1.1, B, flash),
+    ];
+    for (let a = -L / 2 + 0.6; a < L / 2 - 2.6; a += 0.6) s.push(rect(a, -0.45, a + 0.1, 0.45, "#b9bcc2"));
+    if (dark) {
+      s.push(rect(L / 2 - 0.2, -B / 2 + 0.2, L / 2, -B / 2 + 0.55, LAMP));
+      s.push(rect(L / 2 - 0.2, B / 2 - 0.55, L / 2, B / 2 - 0.2, LAMP));
+    }
+    return sprite(s);
+  });
+}
+
+/** An ambulance from above: a box van in its body colour, a stripe along it, its light bar and a cross. */
+export function ambulance(body: string, stripe: string, flash: boolean, dark: boolean): Sprite {
+  return memo(`amb|${body}|${stripe}|${flash}|${dark}`, () => {
+    const L = 6.2;
+    const B = 2.2;
+    const s: Shape[] = [
+      rect(-L / 2, -B / 2, L / 2, B / 2, shade(body, -0.35), true),
+      rect(-L / 2 + 0.12, -B / 2 + 0.12, L / 2 - 0.12, B / 2 - 0.12, body),
+      rect(-L / 2 + 0.2, -B / 2 + 0.12, L / 2 - 0.3, -B / 2 + 0.32, stripe),
+      rect(-L / 2 + 0.2, B / 2 - 0.32, L / 2 - 0.3, B / 2 - 0.12, stripe),
+      rect(L * 0.3, -B / 2 + 0.2, L * 0.42, B / 2 - 0.2, GLASS),
+      // A blue cross on the roof
+      rect(-L * 0.22, -0.12, L * 0.02, 0.12, "#2f5fb8"),
+      rect(-L * 0.16, -0.38, -L * 0.04, 0.38, "#2f5fb8"),
+      ...beacons(L * 0.22, B, flash),
+    ];
+    if (dark) {
+      s.push(rect(L / 2 - 0.2, -B / 2 + 0.15, L / 2, -B / 2 + 0.5, LAMP));
+      s.push(rect(L / 2 - 0.2, B / 2 - 0.5, L / 2, B / 2 - 0.15, LAMP));
+    }
+    return sprite(s);
+  });
+}
+
+/** What a person is dressed for: everyday clothes, or a job's (office, school, hospital, fire, police). */
+export const ROLE = { Folk: 0, Office: 1, Pupil: 2, Nurse: 3, Fire: 4, Police: 5, Shopper: 6, Cook: 7 } as const;
+const SKIN = ["#f3d6bd", "#e6bb95", "#cf9b6e", "#a8724a", "#7c4f31", "#553522"];
+const SHIRTS = [
+  "#c8281e",
+  "#1f4fa0",
+  "#f0c419",
+  "#2a2c33",
+  "#e6e1d6",
+  "#5c7a52",
+  "#d94f8a",
+  "#e8913a",
+  "#6a4c93",
+  "#2f9a9a",
+];
+const HAIRS = ["#2a1f18", "#5a3a22", "#c89a4a", "#1a1a1e", "#8a8f96", "#8a3a22"];
+const LEGS = ["#2a3a5c", "#3a3d44", "#5c4a3a", "#b8ad94", "#1f2a44"];
+const BAGS = ["#8a5a3a", "#c8452f", "#2f6fa8", "#e9c64a", "#f1eee6", "#3f8a54"];
+
+/**
+ * A person from above, about life size (half a metre across the shoulders): head and hair (a hat,
+ * a helmet or a cap for some jobs), shoulders in their shirt, arms swinging and legs stepping
+ * (`step` 0 – 3 through a stride), shoes; a backpack, shopping bag or briefcase by `look` and role.
+ * Children (`Pupil`) are smaller.
+ */
+/** A person's shirt, hair (or hat) and trousers, by `look` and the job's clothes. */
+export function personColours(look: number, role: number): [string, string, string] {
+  const v = look & 255;
+  let shirt = SHIRTS[(v >> 1) % SHIRTS.length];
+  let legs = LEGS[(v >> 3) % LEGS.length];
+  let head = HAIRS[(v >> 2) % HAIRS.length];
+  if (role === ROLE.Office) {
+    shirt = ["#2a2c33", "#3a4256", "#5a5e66", "#e9e6de"][v & 3];
+    legs = shirt === "#e9e6de" ? "#2a2c33" : shirt;
+  } else if (role === ROLE.Pupil) {
+    shirt = ["#1f3a6a", "#7a1f2a", "#2f5a3a", "#e9e6de"][(v >> 4) & 3];
+    legs = "#2a2c33";
+  } else if (role === ROLE.Nurse) {
+    shirt = ["#e9eef0", "#5fb4c0", "#2f7f9a"][v % 3];
+    legs = shirt;
+  } else if (role === ROLE.Fire) [shirt, legs, head] = ["#2a2c33", "#2a2c33", "#f0c419"];
+  else if (role === ROLE.Police) [shirt, legs, head] = ["#1f2a44", "#1f2a44", "#141a2a"];
+  else if (role === ROLE.Cook) [shirt, head] = ["#f4f1ea", "#f4f1ea"];
+  return [shirt, head, legs];
+}
+
+/** How a person looks as a little figure: skin, hair or hat, clothes, what they carry. */
+export interface Figure {
+  skin: string;
+  hair: string;
+  shirt: string;
+  legs: string;
+  shoes: string;
+  /** A helmet, cap or chef's hat (null: their hair). */
+  hat: string | null;
+  tall: boolean;
+  /** Reflective stripes on a jacket. */
+  trim: string | null;
+  /** 0 nothing, 1 backpack, 2 bag in hand, 3 briefcase. */
+  carry: number;
+  bag: string;
+  child: boolean;
+}
+
+/** The figure for `look` dressed for `role`. */
+export function figureOf(look: number, role: number): Figure {
+  const v = look & 1023;
+  const [shirt, , legs] = personColours(look, role);
+  const hat = role === ROLE.Fire ? "#f0c419" : role === ROLE.Police ? "#141a2a" : role === ROLE.Cook ? "#f4f1ea" : null;
+  return {
+    skin: SKIN[v % SKIN.length],
+    hair: HAIRS[(v >> 2) % HAIRS.length],
+    shirt,
+    legs,
+    shoes: ["#1a1a1e", "#3a2a1e", "#e9e6de", "#6a4a32"][(v >> 6) & 3],
+    hat,
+    tall: role === ROLE.Cook,
+    trim: role === ROLE.Fire || role === ROLE.Police ? "#e9ff5a" : null,
+    carry:
+      role === ROLE.Pupil
+        ? 1
+        : role === ROLE.Shopper
+          ? 2
+          : role === ROLE.Office
+            ? (v >> 5) & 1
+              ? 3
+              : 0
+            : role === ROLE.Folk && (v >> 7) & 1
+              ? 1 + ((v >> 5) & 1)
+              : 0,
+    bag: BAGS[(v >> 3) % BAGS.length],
+    child: role === ROLE.Pupil || (role === ROLE.Folk && (v & 15) === 0),
+  };
+}
+
+const FIG_SHADOW = "rgba(10,12,20,0.28)";
+
+/**
+ * A person as a little standing figure (seen from the side, front or back by which way they head
+ * on screen), feet at (x, y), `q` device pixels a figure pixel: head and face, shirt and arms with
+ * hands swinging, trousers, shoes stepping (`step` 0 – 3 through a stride, −1 standing), their bag
+ * or backpack, a job's hat; a shadow at their feet. About nine figure pixels tall (seven a child).
+ */
+export function drawFigure(
+  put: PutPx,
+  x: number,
+  y: number,
+  q: number,
+  dx: number,
+  dy: number,
+  f: Figure,
+  step: number,
+  outline = false,
+  aim = false
+) {
+  const side = Math.abs(dx) >= Math.abs(dy) * 0.7;
+  const m = dx < 0 ? -1 : 1;
+  const front = !side && dy > 0;
+  const P = (c: number, r: number, col: string) => put(x + (side ? c * m : c) * q, y + r * q, col, outline, q);
+  const walking = step >= 0;
+  const open = walking && (step & 1) === 0;
+  const swing = !walking ? 0 : step === 0 ? 1 : step === 2 ? -1 : 0;
+  // A child is a row shorter in the body
+  const k = f.child ? 1 : 0;
+  const top = -8 + k;
+  // Shadow under the feet
+  for (const c of [-1, 0, 1]) put(x + c * q, y, FIG_SHADOW, false, q);
+  // Legs and shoes
+  if (side) {
+    P(0, -3, f.legs);
+    if (open) {
+      P(-1, -2, f.legs);
+      P(1, -2, f.legs);
+      P(-1, -1, f.shoes);
+      P(1, -1, f.shoes);
+    } else {
+      P(0, -2, f.legs);
+      P(0, -1, f.shoes);
+      P(1, -1, f.shoes);
+    }
+  } else {
+    P(-1, -3, f.legs);
+    P(0, -3, f.legs);
+    P(1, -3, f.legs);
+    // Mid-stride one foot is lifted
+    const lift = walking ? (step & 2 ? -1 : 1) : 0;
+    P(-1, -2, f.legs);
+    P(1, -2, f.legs);
+    P(-1, lift === -1 ? -2 : -1, f.shoes);
+    P(1, lift === 1 ? -2 : -1, f.shoes);
+  }
+  // Body: shirt, a stripe on a jacket
+  for (let r = top + 2; r <= -4; r++) for (const c of [-1, 0, 1]) P(c, r, f.trim && r === top + 3 ? f.trim : f.shirt);
+  // Backpack: behind (to the side, or over the back seen from behind)
+  if (f.carry === 1) {
+    if (side) for (let r = top + 2; r <= -4; r++) P(-2, r, f.bag);
+    else if (!front) for (let r = top + 2; r <= -5; r++) for (const c of [-1, 0, 1]) P(c, r, f.bag);
+  }
+  // Arms and hands, swinging against the stride
+  if (side) {
+    const hand = aim ? 2 : swing;
+    if (aim) {
+      P(1, top + 3, f.shirt);
+      P(2, top + 3, f.skin);
+      P(3, top + 3, "#1a1a1e");
+    } else {
+      P(0, top + 3, shade(f.shirt, -0.2));
+      P(hand, -4, f.skin);
+      if (f.carry === 2) P(hand, -3, f.bag);
+      if (f.carry === 3) P(hand, -3, "#3a2a1e");
+    }
+  } else {
+    for (const c of [-2, 2]) {
+      const up = walking && (c < 0 ? swing > 0 : swing < 0) ? 1 : 0;
+      P(c, top + 2, f.shirt);
+      P(c, top + 3 - up, f.shirt);
+      P(c, top + 4 - up, f.skin);
+      if (c === 2 && f.carry >= 2) P(c, top + 5 - up, f.carry === 2 ? f.bag : "#3a2a1e");
+    }
+  }
+  // Head: hair (or hat) on top, the face toward the way they look
+  const hairTop = f.hat ?? f.hair;
+  P(-1, top, hairTop);
+  P(0, top, hairTop);
+  P(1, top, hairTop);
+  if (f.hat && f.tall) {
+    P(0, top - 1, f.hat);
+    P(-1, top - 1, f.hat);
+  }
+  if (f.hat === "#f0c419") {
+    // A fire helmet's brim
+    P(-2, top + 1, f.hat);
+    P(2, top + 1, f.hat);
+  }
+  if (side) {
+    P(-1, top + 1, f.hair);
+    P(0, top + 1, f.skin);
+    P(1, top + 1, f.skin);
+    if (f.hat === "#141a2a") P(2, top, f.hat); // a cap's peak
+  } else if (front) {
+    P(-1, top + 1, f.skin);
+    P(0, top + 1, f.skin);
+    P(1, top + 1, f.skin);
+  } else {
+    P(-1, top + 1, f.hair);
+    P(0, top + 1, f.hair);
+    P(1, top + 1, f.hair);
+  }
 }

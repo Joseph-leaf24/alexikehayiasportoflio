@@ -99,6 +99,25 @@ export function inBuilding(l: Layer, x: number, y: number) {
   return false;
 }
 
+/** The land use (attr & 255) of the first area of a land layer containing (x, y), or -1. */
+export function landAt(l: Layer, x: number, y: number, want?: (code: number) => boolean) {
+  const ix = indexOf(l);
+  if (!ix) return -1;
+  const i = Math.floor((x - ix.x0) * ix.kx);
+  const j = Math.floor((y - ix.y0) * ix.ky);
+  if (i < 0 || j < 0 || i >= CELLS || j >= CELLS) return -1;
+  const c = j * CELLS + i;
+  const b = l.featBox;
+  for (let k = ix.start[c]; k < ix.start[c + 1]; k++) {
+    const f = ix.ids[k];
+    if (x < b[f * 4] || x > b[f * 4 + 2] || y < b[f * 4 + 1] || y > b[f * 4 + 3]) continue;
+    const code = l.attrs[f] & 255;
+    if (want && !want(code)) continue;
+    if (inside(l, f, x, y)) return code;
+  }
+  return -1;
+}
+
 /** Streets a car may drive (not footpaths, tracks or ferry lines). */
 const drivable = (attr: number) => {
   const cls = attr & 255;

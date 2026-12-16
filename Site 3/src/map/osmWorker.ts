@@ -337,7 +337,12 @@ export function decodeTile(
     if (type !== 2) return;
     const cls = String(p.class);
     const brunnel = String(p.brunnel ?? "");
-    if (brunnel === "tunnel") return;
+    if (brunnel === "tunnel") {
+      // Railways underground (metros, city tunnels): kept for the trains that run under the city
+      if ((cls === "rail" || cls === "transit") && !(p.service && p.service !== ""))
+        out.rail.push({ attr: RAIL.Subway, rank: -RAIL.Subway, rings });
+      return;
+    }
     if (cls === "aerialway") {
       // Zip lines and goods lifts carry no one; any lift not named above is a drag lift
       const sub = String(p.subclass ?? "");
@@ -348,7 +353,7 @@ export function decodeTile(
     }
     if (cls === "rail" || cls === "transit") {
       const sub = String(p.subclass ?? "rail");
-      if (sub === "subway") return;
+      // (a metro out of its tunnel, on a viaduct or in a cutting: light rail)
       const attr =
         p.service && p.service !== ""
           ? RAIL.Siding

@@ -5,6 +5,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { sceneState, ui, type LayoutKey } from "@/lib/store";
 import { prefersReducedMotion } from "@/lib/smoothScroll";
 import { getQuality, MAX_DPR } from "@/lib/device";
@@ -109,6 +110,18 @@ function resolveBlend(scrollY: number, vh: number): { a: LayoutKey; b: LayoutKey
  * formations as the page scrolls (see layouts.ts), lit for the real time of day in Amsterdam.
  * Input arrives through sceneState. Without WebGL it adds `no-webgl` to <html> and draws nothing.
  */
+/**
+ * A unit cube with rounded edges. three.js builds it unindexed, 900 vertices with no sharing, so
+ * the vertex shader would run 900 times per instance; merging the duplicates gives the same shape
+ * and shading from a fraction of the vertices (it is the most-drawn mesh in the scene).
+ */
+function roundedBox(radius: number) {
+  const raw = new RoundedBoxGeometry(1, 1, 1, 2, radius);
+  const geo = mergeVertices(raw);
+  raw.dispose();
+  return geo;
+}
+
 export default function IceScene() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -172,7 +185,7 @@ export default function IceScene() {
     const N = set.count;
     const L = set.layouts;
 
-    const boxGeo = keep(new RoundedBoxGeometry(1, 1, 1, 2, 0.06));
+    const boxGeo = keep(roundedBox(0.06));
     const domeGeo = keep(new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2));
     const boxRand = new Float32Array(Math.max(1, set.boxCount));
     const domeRand = new Float32Array(Math.max(1, set.domeCount));
@@ -395,7 +408,7 @@ export default function IceScene() {
 
     // Ice floes at the foot of the cliff, drawn with the house material fully iced
     const floes = buildFloes(q.floes);
-    const floeGeo = keep(new RoundedBoxGeometry(1, 1, 1, 2, 0.08));
+    const floeGeo = keep(roundedBox(0.08));
     floeGeo.setAttribute("aRand", new THREE.InstancedBufferAttribute(Float32Array.from(floes.map((f) => f.rand)), 1));
     floeGeo.setAttribute("aMix", new THREE.InstancedBufferAttribute(new Float32Array(floes.length).fill(1), 1));
     floeGeo.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(floes.length * 4), 4));
@@ -554,6 +567,20 @@ export default function IceScene() {
     // It draws to the screen, so skip the buffer swap, which would keep a second full-size target
     finalPass.needsSwap = false;
     composer.addPass(finalPass);
+    // The bloom ends by blending its glow over the scene target, which is multisampled: drawing
+    // there means resolving the whole full-size target a second time each frame (~1.4 ms on an
+    // integrated GPU). The final pass adds the glow itself instead, the same sum, so that blend
+    // is skipped. (If a three.js update renames the bloom's quad, it simply blends as before.)
+    const bloomQuad = (
+      bloom as unknown as { _fsQuad?: { material: THREE.Material; render: (r: THREE.WebGLRenderer) => void } }
+    )._fsQuad;
+    if (bloomQuad) {
+      const drawQuad = bloomQuad.render.bind(bloomQuad);
+      bloomQuad.render = (r) => {
+        if (bloomQuad.material !== bloom.blendMaterial) drawQuad(r);
+      };
+      finalPass.uniforms.tBloom.value = bloom.renderTargetsHorizontal[0].texture;
+    }
 
     /* ---------------- Time of day ---------------- */
     // Real time in Amsterdam, or a fixed wall-clock time from ?time=HH:MM for previews and tests

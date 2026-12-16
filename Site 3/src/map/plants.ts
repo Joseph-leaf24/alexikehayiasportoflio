@@ -90,6 +90,23 @@ export function plantsIn(
   return out;
 }
 
+/**
+ * How far (metres) from its point a plant's drawing reaches: a wind farm's turbines stand
+ * kilometres apart close up, so the farm must not be dropped while only its middle is off screen.
+ */
+export function plantReachM(fuel: number, mw: number, zoom: number) {
+  if (fuel === FUEL.Wind && zoom >= 10) {
+    const n = Math.max(1, Math.min(40, Math.round(mw / 3)));
+    const cols = Math.ceil(Math.sqrt(n * 1.6));
+    return (cols / 2 + 1) * 450 * 1.2 + 60;
+  }
+  if (fuel === FUEL.Solar) return Math.min(160 * 40, Math.sqrt(mw * 15000)) / 2 + 50;
+  return 300;
+}
+
+/** The furthest any plant's drawing reaches from its point (the biggest wind farm), in metres. */
+export const PLANT_REACH_M = plantReachM(FUEL.Wind, 120, 10);
+
 /** Whether a plant sends up smoke (2), steam (1) or nothing (0) from its chimneys or towers. */
 export const plumeOf = (fuel: number) =>
   fuel === FUEL.Coal || fuel === FUEL.Oil

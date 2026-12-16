@@ -6,13 +6,14 @@
  */
 import { clipSegment, type Layer } from "./geometry";
 import { Atmosphere, type Frame as SkyFrame } from "./atmosphere";
-import { drawPlant, plantsIn, plumeOf, stackOf } from "./plants";
-import { GANGS, Play, type Ped, type PlayHud, type PlayWorld, type TrafficCar } from "./play";
-import { inBuilding, nearestOnLine, nearestRoad, type OnLine } from "./solid";
+import { pavementM, ROAD_LEVEL } from "./render";
+import { drawPlant, PLANT_REACH_M, plantReachM, plantsIn, plumeOf, stackOf } from "./plants";
+import { GANGS, Play, type Ped, type PlayHud, type PlayWorld, type Ride, type TrafficCar } from "./play";
+import { inBuilding, landAt, nearestOnLine, nearestRoad, type OnLine } from "./solid";
 import { angle, Extras, laneAt, ROUTE_SAMPLES, routesThrough, slerp, unit } from "./extras";
 import { kmPerUnit, latToY, lonToX, visibleTiles, worldPx, wrapDx, yToLat, type View } from "./mercator";
 import type { OsmLabel, OsmStore, OsmTile } from "./osm";
-import { AERIAL, OSM_LABEL, OSM_ROAD, RAIL, ROAD_ONEWAY, ROAD_REVERSE, ropeGap, WATERWAY } from "./osmCodes";
+import { AERIAL, LAND, OSM_LABEL, OSM_ROAD, RAIL, ROAD_ONEWAY, ROAD_REVERSE, ropeGap, WATERWAY } from "./osmCodes";
 import type { FerryLine } from "./ferries";
 import {
   isHidden,
@@ -29,7 +30,21 @@ import { layNets, type Laying } from "./railFeed";
 import type { MapData } from "./store";
 import { countryAt, pickTrain, WAGONS, type TrainType } from "./trains";
 import { LabelKind } from "./types";
-import { pickVehicle, roadStyle, TRAILERS, VANS, VEHICLE, VEHICLE_SIZE, type RoadStyle } from "./vehicles";
+import {
+  DRIVE_LEFT,
+  ZONE,
+  isEmergency,
+  isTwoWheel,
+  pickVehicle,
+  roadStyle,
+  trafficOf,
+  TRAILERS,
+  VANS,
+  VEHICLE,
+  VEHICLE_SIZE,
+  type RoadStyle,
+  type Traffic,
+} from "./vehicles";
 import {
   barge,
   bus,
@@ -50,8 +65,19 @@ import {
   wagon,
   yacht,
   shade,
+  rider,
+  rickshaw,
+  lorry,
+  tractor,
+  minibus,
+  fireEngine,
+  ambulance,
+  drawFigure,
+  figureOf,
+  ROLE,
   type Sprite,
 } from "./sprites";
+import { Errands, HOSPITAL, localTime } from "./errands";
 
 /** What the moving things need from the map. */
 export interface LifeHost {
@@ -69,6 +95,12 @@ export interface LifeHost {
   setView?(v: Partial<View>): void;
   /** Draw the map now, in this frame. */
   renderNow?(): void;
+  /** Draw no finer than this tile zoom (null: as fine as the view wants), while moving very fast. */
+  setDetailCap?(z: number | null): void;
+  /** Whether a tree's crown is drawn at a point (people pass unseen beneath). */
+  treeAt?(x: number, y: number): boolean;
+  /** The people of the town or city a point lies in (0 in the country). */
+  populationAt?(x: number, y: number): number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -170,11 +202,42 @@ export class Network {
     }
   }
 
+  /** The other paths passing within `tol` of (x, y): the roads meeting at a junction there. */
+  near(x: number, y: number, tol: number, not: Path) {
+    const cx = Math.floor(x / this.cell);
+    const cy = Math.floor(y / this.cell);
+    const out = new Set<Path>();
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        for (const r of this.cells.get((cy + dy) * 1048576 + cx + dx) ?? []) {
+          const { path, i } = this.refs[r];
+          if (path === not || out.has(path)) continue;
+          const p = path.pts;
+          const ax = p[i * 2];
+          const ay = p[i * 2 + 1];
+          const vx = p[i * 2 + 2] - ax;
+          const vy = p[i * 2 + 3] - ay;
+          const l2 = vx * vx + vy * vy || 1;
+          const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2));
+          if (Math.hypot(ax + vx * t - x, ay + vy * t - y) <= tol) out.add(path);
+        }
+    return out;
+  }
+
   /**
    * A path that passes within `tol` of (x, y), other than `not`, and the distance along it and the
    * direction that best keep heading (hx, hy); null when the track ends here.
    */
-  continueFrom(x: number, y: number, hx: number, hy: number, tol: number, not: Path, keep?: (p: Path) => boolean) {
+  continueFrom(
+    x: number,
+    y: number,
+    hx: number,
+    hy: number,
+    tol: number,
+    not: Path,
+    keep?: (p: Path) => boolean,
+    ok?: (p: Path, dir: 1 | -1) => boolean
+  ) {
     const cx = Math.floor(x / this.cell);
     const cy = Math.floor(y / this.cell);
     let best: { path: Path; s: number; dir: 1 | -1 } | null = null;
@@ -201,7 +264,7 @@ export class Network {
           const s = path.cum[i] + t * l;
           // Room left to run in that direction counts too: no turning into a stub
           const room = dir === 1 ? path.length - s : s;
-          if (room < tol * 2) continue;
+          if (room < tol * 2 || (ok && !ok(path, dir))) continue;
           const score = Math.abs(along) - d / tol;
           if (score > bestScore) {
             bestScore = score;
@@ -280,6 +343,71 @@ interface Mover {
   /** Trail of recent positions (planes' contrails, ships' wakes). */
   trail: number[];
   age: number;
+  /** A pedestrian: metres right of the path's line (its pavement), and the side it is crossing to. */
+  side?: number;
+  sideTo?: number;
+  /** A pedestrian walking beside another (a friend, a parent): kept alongside them. */
+  lead?: Mover;
+  /** A road vehicle held up behind another this long (ms), so a jam at a junction clears. */
+  held?: number;
+  /** A road vehicle in a country that drives on the left. */
+  left?: boolean;
+  /** Pulled in at the kerb (a delivery, a fare): hazard lights on, others pass. */
+  deliver?: boolean;
+  /** The shop it last delivered to, so it moves on to the next. */
+  shop?: number;
+  /** Waiting at a red light (`red`), or in the queue behind something that is (`queued`). */
+  red?: boolean;
+  queued?: boolean;
+  /** What controls the junction at the end of the road it is on: lights, give way, or none. */
+  ctl?: { path: Path; kind: "light" | "yield" | "none"; stop: number; j: Junction | null; done?: boolean };
+}
+
+/** A junction with traffic lights: where, the axis of its first phase, its own timing. */
+interface Junction {
+  x: number;
+  y: number;
+  base: number;
+  offset: number;
+  /** Where its approaches stop (Mercator) and their heading, for the painted stop lines. */
+  stops: { x: number; y: number; dx: number; dy: number; side: number }[];
+  seen: number;
+}
+
+/** A helicopter over the city: an air ambulance to a hospital, the police circling, others passing over. */
+interface Heli {
+  x: number;
+  y: number;
+  /** Heading (radians) and where it is making for. */
+  a: number;
+  tx: number;
+  ty: number;
+  mode: "fly" | "orbit" | "descend" | "ground" | "climb" | "leave";
+  /** When the circling or the wait on the ground ends (ms). */
+  until: number;
+  /** Height, 0 on the ground – 1 cruising. */
+  alt: number;
+  colour: string;
+  role: "medic" | "police" | "other";
+  look: number;
+  /** The circle the police fly round. */
+  r: number;
+  turn: 1 | -1;
+  /** When it touched down (ms). */
+  since?: number;
+}
+
+const HELI_COLOURS = ["#e6e1d6", "#2a2c33", "#c8281e", "#3a6b4a", "#5a6e8a"];
+
+/** A traffic light's cycle (ms): green one way, amber, then green the other way, amber. */
+const CYCLE = 32000;
+/** The light for traffic heading `a` (radians) at junction `j` at time `t`: 0 green, 1 amber, 2 red. */
+function lightFor(j: Junction, a: number, t: number) {
+  const axis = Math.abs(Math.cos(a - j.base)) >= Math.SQRT1_2 ? 0 : 1;
+  const p = (((t + j.offset) % CYCLE) + CYCLE) % CYCLE;
+  const half = CYCLE / 2;
+  const mine = axis === 0 ? p : (p + half) % CYCLE;
+  return mine < half - 3500 ? 0 : mine < half ? 1 : 2;
 }
 
 /** Screen pixels a second at least, so things visibly move however far out you are. */
@@ -338,6 +466,21 @@ function classPace(mv: { kind: string; path: Path | null }) {
           : 1;
 }
 
+/** A metro train: silver cars striped in one of the line colours, a darker cab. */
+const LINE_COLOURS = ["#c8281e", "#1f4fa0", "#f0c419", "#3a8a5a", "#e8913a", "#6a4c93", "#2f9a9a", "#d94f8a"];
+function metroOf(a3: string, look: number): TrainType {
+  const line = LINE_COLOURS[look % LINE_COLOURS.length];
+  return {
+    id: `metro-${line}`,
+    name: "Metro",
+    operator: "",
+    country: a3,
+    service: "regional",
+    colours: [line, "#cdd2d8", line],
+    cars: 6,
+  };
+}
+
 const onSiding = (p: Path) => p.cls === RAIL.Siding;
 const offSiding = (p: Path) => p.cls !== RAIL.Siding;
 
@@ -370,6 +513,45 @@ const coloursOf = (mv: { kind: string; train?: TrainType }) =>
 /** The railways trains run on, as the map draws them: main lines, and light rail closer in. */
 const keepMain = (a: number) => a === RAIL.Main;
 const keepLight = (a: number) => a === RAIL.Main || a === RAIL.Light;
+
+/**
+ * Metres to the right of a road's line a vehicle drives: the right-hand lane (either lane of a
+ * one-way road); scooters and bicycles spread across the kerb half of it, side by side where there
+ * are many; blue-light vehicles out by the middle, passing.
+ */
+function laneSide(mv: Mover) {
+  // (the kerb is on the left where traffic keeps left; pulled in, right up against it)
+  const pulled = mv.deliver ? (mv.path?.oneway ? 1.6 : 1.4) * Math.sign(rightSide(mv) || 1) : 0;
+  return (mv.left ? -1 : 1) * (rightSide(mv) + pulled);
+}
+
+function rightSide(mv: Mover) {
+  const vt = mv.vt ?? 0;
+  const oneway = !!mv.path?.oneway;
+  const lane = oneway ? (mv.look & 1 ? 1 : -1) * 1.75 : 1.8;
+  if (isTwoWheel(vt) || vt === VEHICLE.Rickshaw) {
+    const spread = 1 + ((mv.look >> 2) % 5) * 0.6;
+    return oneway ? Math.sign(lane) * spread * 1.2 : spread + 0.4;
+  }
+  if (isEmergency(vt)) return oneway ? lane * 0.3 : 0.7;
+  return lane;
+}
+
+/** Half a road's width in metres by class (where its junction's stop lines stand back to). */
+const ROAD_M_HALF: Record<number, number> = { 0: 5.75, 1: 5, 2: 5, 3: 3, 5: 4.25, 6: 3.5, 7: 2.1 };
+
+/** Tractors' paint: green, red, blue, orange, yellow. */
+const TRACTORS = ["#3f7a3a", "#c8281e", "#1f4fa0", "#e8862a", "#e0b020"];
+
+/** A way onto a road that is not against its one-way traffic. */
+const oneWayOk = (p: Path, dir: 1 | -1) => !p.oneway || dir === p.oneway;
+
+/** Metres right of a path's line a pedestrian walks: on its pavement, each at their own distance. */
+function walkerSide(cls: number, z: number, look: number, right: boolean) {
+  const spread = (((look >> 3) % 5) - 2) * 0.18;
+  const m = pavementM(cls, z);
+  return (right ? 1 : -1) * (m ? m + spread : 0.5 + Math.abs(spread));
+}
 
 /** CSS pixels per sprite pixel: the size of the map's own art pixels (384 px tiles of 128). */
 const SPRITE_PX = 3;
@@ -404,8 +586,8 @@ function wanted(kind: Kind, zoom: number, area: number, walkFrom = 17) {
     case "plane":
       return Math.round(per * 0.8 + 1);
     case "ship":
-      // Past zoom 16 a container ship would fill the screen: only barges and ferries come that close
-      return zoom >= 3 && zoom < 16 ? Math.round(per * (zoom < 6 ? 7 : zoom < 10 ? 5 : 2)) : 0;
+      // Past zoom 18 a container ship would fill the screen: only barges and ferries come that close
+      return zoom >= 3 && zoom < 18 ? Math.round(per * (zoom < 6 ? 7 : zoom < 10 ? 5 : zoom < 16 ? 2 : 1)) : 0;
     case "ferry":
       return zoom >= 5 ? Math.round(per * 3) : 0;
     case "train":
@@ -483,6 +665,11 @@ export interface FollowState {
   /** In a tunnel or on a train ferry: out of sight for now. */
   inTunnel: boolean;
 }
+
+/** West, north, east and south edges of a part of the world. */
+type Box = [number, number, number, number];
+/** The ring round the view where traffic lives on out of sight: the view this many times as wide. */
+const KEEP = 1.6;
 
 const KINDS: Kind[] = ["plane", "ship", "ferry", "train", "tram", "barge", "car", "walker", "sail", "cabin"];
 const PEOPLE = ["#c8281e", "#1f4fa0", "#f0c419", "#2a2c33", "#e6e1d6", "#5c7a52", "#d94f8a", "#e8913a"];
@@ -577,6 +764,8 @@ export class Life {
   private hudAt = 0;
   /** The play camera: where it looks (ahead of the car) and its zoom, eased. */
   private cam = { x: 0, y: 0, zoom: 18.8 };
+  /** The camera's look-ahead (Mercator units), eased. */
+  private camLead = { x: 0, y: 0 };
   /** The flight routes through the view at the last census (and the box they were found for). */
   private flightsKey = "";
   private flightsIn: { r: number; k0: number; k1: number }[] = [];
@@ -584,6 +773,8 @@ export class Life {
   /** CSS pixels per sprite pixel this frame. */
   private spritePx = SPRITE_PX;
   private nets: Partial<Record<Kind, Network>> = {};
+  /** People going in and out of the buildings in view. */
+  private errands = new Errands();
   /** The timetabled trains' network (built once the railway data is in), and those running now. */
   private rail: Laying<Route> | null = null;
   private running: Running[] = [];
@@ -622,7 +813,10 @@ export class Life {
     const d = host.data;
     this.extras = typeof d.file === "function" ? new Extras((name) => d.file(name)) : null;
     this.play = new Play(this.playWorld());
-    this.play.onExit = () => this.onPlay?.(null);
+    this.play.onExit = () => {
+      this.host.setDetailCap?.(null);
+      this.onPlay?.(null);
+    };
     // Small files, all local: in before the first planes and ships are placed (and if not, the
     // stand-ins placed before them make way at the next census)
     if (this.extras)
@@ -677,6 +871,7 @@ export class Life {
     else {
       this.stop();
       this.movers = [];
+      this.helis = [];
       this.running = [];
       this.sailing = [];
       // A followed train stops being followed (its card would freeze, the tour stay paused)
@@ -713,6 +908,15 @@ export class Life {
     const mPerCss = (kmPerUnit(yToLat(v.cy)) * 1000) / W;
     this.updateRail(v);
     this.move(dt, W, mPerCss);
+    this.moveHelis(dt, W, mPerCss);
+    const darkHere = this.host.darkAt(v.cx, v.cy) > 0.5;
+    this.errands.step(
+      dt,
+      performance.now(),
+      this.trafficAt(v.cx, v.cy).people,
+      (lon) => localTime(lon, darkHere),
+      (x, y, vt) => this.pullOut(x, y, vt)
+    );
     this.skyFrame = { W, dpr, ox: v.width / 2 - v.cx * W, oy: v.height / 2 - v.cy * W, width: w, height: h, t };
     this.sky.update(this.skyFrame, dt);
     this.draw(v, W, dpr, mPerCss);
@@ -744,8 +948,9 @@ export class Life {
     const key = `${Math.round(v.zoom * 2)}/${Math.round((v.cx * W) / 100)}/${Math.round((v.cy * W) / 100)}`;
     if (key !== this.plantsKey) {
       this.plantsKey = key;
-      // A margin round the view, so a wind farm or plume just off screen still shows
-      const m = Math.max(halfW, halfH) * 0.25;
+      // A margin round the view, so a wind farm or plume just off screen still shows (close up a
+      // farm's turbines stand kilometres from its point: the margin reaches the furthest of them)
+      const m = Math.max(Math.max(halfW, halfH) * 0.25, PLANT_REACH_M / (kmPerUnit(yToLat(v.cy)) * 1000));
       this.plantsShown = plantsIn(
         p,
         v.zoom,
@@ -770,7 +975,8 @@ export class Life {
     for (const { i, x } of this.plantsShown) {
       const X = sx(x);
       const Y = sy(p.y[i]);
-      if (X < -400 || Y < -400 || X > this.canvas.width + 400 || Y > this.canvas.height + 400) continue;
+      const reach = Math.max(400, (plantReachM(p.fuel[i], p.mw[i], v.zoom) / mPerCss) * (u / this.spritePx));
+      if (X < -reach || Y < -reach || X > this.canvas.width + reach || Y > this.canvas.height + reach) continue;
       const dark = this.host.darkAt(x, p.y[i]) > 0.5;
       drawPlant((a, b, c) => px(X + a * u, Y + b * u, c, dark), p.fuel[i], p.mw[i], i, o, dark);
     }
@@ -779,6 +985,7 @@ export class Life {
   /** Start the game at the centre of the view (or leave it). */
   startPlay(inPlane = false) {
     const v = this.host.view;
+    this.camLead = { x: 0, y: 0 };
     this.play.start(v.cx, v.cy, inPlane);
     this.cam = { x: this.play.x, y: this.play.y, zoom: Math.max(18, Math.min(18.9, v.zoom)) };
     this.onPlay?.(this.play.hud());
@@ -786,6 +993,7 @@ export class Life {
 
   stopPlay() {
     this.play.stop();
+    this.host.setDetailCap?.(null);
     this.onPlay?.(null);
   }
 
@@ -835,6 +1043,60 @@ export class Life {
         // Back next to where it was asked for (not wrapped into [0, 1))
         return r && { ...r, x: r.x + (x - xw) };
       },
+      transit: (x, y, rM) => {
+        const mpu = kmPerUnit(yToLat(y)) * 1000;
+        const now = performance.now();
+        const out: Ride[] = [];
+        const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
+        for (const mv of this.movers) {
+          if (!mv.path) continue;
+          const bus = mv.kind === "car" && (mv.vt === VEHICLE.Bus || mv.vt === VEHICLE.Minibus);
+          if (!(mv.kind === "train" || mv.kind === "tram" || bus)) continue;
+          if (mv.kind === "train" && (!mv.train || mv.train.service === "freight" || mv.path.cls === RAIL.Siding))
+            continue;
+          const head = mv.path.at(mv.s, mv.dir, pose);
+          if (Math.abs(wrapDx(head.x - x)) * mpu > rM + 300 || Math.abs(head.y - y) * mpu > rM + 300) continue;
+          // The nearest of its carriages (one body for a bus)
+          let d = Math.hypot(wrapDx(head.x - x), head.y - y) * mpu;
+          const len = mv.kind === "tram" ? 10 : 26;
+          if (!bus)
+            for (let k = 1; k < mv.size; k++) {
+              if (!behind(mv, (k * (len + 0.8)) / mpu, p)) break;
+              d = Math.min(d, Math.hypot(wrapDx(p.x - x), p.y - y) * mpu);
+            }
+          if (d > rM) continue;
+          const under = mv.kind === "train" && mv.path.cls === RAIL.Subway;
+          out.push({
+            ref: mv,
+            what: under
+              ? "metro"
+              : mv.kind === "tram"
+                ? "tram"
+                : bus
+                  ? mv.vt === VEHICLE.Bus
+                    ? "bus"
+                    : "minibus"
+                  : "train",
+            d,
+            // A metro is boarded from its station above (it stands under the street)
+            reach: under ? 60 : bus ? 6 : 8,
+            standing: (mv.stunUntil ?? 0) > now,
+          });
+        }
+        return out;
+      },
+      rideAt: (ref) => {
+        const mv = ref as Mover;
+        if (!mv.path || !this.movers.includes(mv)) return null;
+        const at = mv.path.at(mv.s, mv.dir, pose);
+        const side = mv.kind === "car" ? laneSide(mv) / (kmPerUnit(yToLat(at.y)) * 1000) : 0;
+        return {
+          x: at.x - at.dy * side,
+          y: at.y + at.dx * side,
+          a: Math.atan2(at.dy, at.dx),
+          standing: (mv.stunUntil ?? 0) > performance.now(),
+        };
+      },
       traffic: (x, y, rM) => {
         const r = rM / (kmPerUnit(yToLat(y)) * 1000);
         const out: TrafficCar[] = [];
@@ -842,7 +1104,7 @@ export class Life {
           if (mv.kind !== "car" || !mv.path) continue;
           const at = mv.path.at(mv.s, mv.dir, pose);
           // Where it is drawn: in its lane, beside the middle of the road
-          const side = (mv.path.oneway ? (mv.look & 1 ? 1 : -1) * 1.75 : 1.8) / (kmPerUnit(yToLat(at.y)) * 1000);
+          const side = laneSide(mv) / (kmPerUnit(yToLat(at.y)) * 1000);
           const cx = x + wrapDx(at.x - at.dy * side - x);
           const cy = at.y + at.dx * side;
           if (Math.abs(cx - x) < r && Math.abs(cy - y) < r)
@@ -866,19 +1128,31 @@ export class Life {
     if (!p.active) return;
     const m = kmPerUnit(yToLat(p.y)) * 1000;
     const k = 1 - Math.exp(-dt / 350);
-    const aheadX = p.x + (p.vx * 0.9) / m;
-    const aheadY = p.y + (p.vy * 0.9) / m;
     const c = this.cam;
-    c.x += wrapDx(aheadX - c.x) * k;
-    c.y += (aheadY - c.y) * k;
+    // The camera stays on the player and looks ahead 0.9 s, but never more than about a quarter of
+    // the screen; only the look-ahead eases (were the camera itself to ease after the player, at
+    // thousands of km/h it would trail kilometres behind, off the screen when zoomed in)
+    const vLen = Math.hypot(p.vx, p.vy);
+    const hv = this.host.view;
+    const most = (0.25 * Math.min(hv.width, hv.height)) / worldPx(c.zoom, this.host.tilePx);
+    const lead = Math.min((vLen * 0.9) / m, most) / Math.max(1e-9, vLen);
+    this.camLead.x += (p.vx * lead - this.camLead.x) * k;
+    this.camLead.y += (p.vy * lead - this.camLead.y) * k;
+    c.x = p.x + this.camLead.x;
+    c.y = p.y + this.camLead.y;
     // Further out at speed, and much further up in a plane
     const want =
       p.vehicle === "plane"
         ? Math.max(7, 18.4 - Math.log2(1 + p.alt / 45) - Math.min(3, p.speed / 180))
         : 18.9 - Math.min(2.6, p.speed / 40);
-    // The wheel (or + and -) moves it in or out from there: far enough to see the whole city at work
-    const aim = Math.max(6, Math.min(19.9, want + p.zoomBias));
-    c.zoom += (aim - c.zoom) * (1 - Math.exp(-dt / (p.zoomBias ? 300 : 900)));
+    // Unless the player has chosen a zoom with the wheel (or + and -): that holds at any speed
+    const aim = p.zoomHold ?? Math.max(6, Math.min(19.9, want));
+    c.zoom += (aim - c.zoom) * (1 - Math.exp(-dt / (p.zoomHold !== null ? 250 : 900)));
+    p.camZoom = c.zoom;
+    // Too fast for the finest tiles to be drawn before they leave the screen: coarser ones, scaled
+    // up, so the ground still shows (a tile at least 0.8 s of travel across)
+    const across = (40075016 * Math.cos((yToLat(p.y) * Math.PI) / 180)) / Math.max(1, p.speed * 0.8);
+    this.host.setDetailCap?.(p.speed > 20 ? Math.max(3, Math.floor(Math.log2(across))) : null);
     const jolt = (p.shake * 1.2) / m;
     this.host.setView?.({
       cx: c.x + (Math.random() - 0.5) * jolt,
@@ -1017,7 +1291,28 @@ export class Life {
       const hair = HAIR[(q.look >> 3) % HAIR.length];
       const legs = q.gang >= 0 ? "#22242a" : TROUSERS[(q.look >> 5) % TROUSERS.length];
       const pose = pedPose(q);
-      this.drawPerson(snap(X(q.x)), snap(Y(q.y)), q.a, ps, shirt, hair, legs, pose, q.step, px, q.gang >= 0 && dark);
+      if (pose === "down") {
+        this.drawPerson(snap(X(q.x)), snap(Y(q.y)), q.a, ps, shirt, hair, legs, pose, q.step, px, q.gang >= 0 && dark);
+        continue;
+      }
+      // Standing, walking, running or aiming: the little figure in their own clothes
+      const f = { ...figureOf(q.look, ROLE.Folk), shirt, hair, legs };
+      const step = pose === "walk" ? Math.floor(q.step / 0.3) & 3 : -1;
+      const a = q.a;
+      this.drawFolk(
+        X(q.x),
+        Y(q.y),
+        Math.cos(a),
+        Math.sin(a),
+        q.look,
+        ROLE.Folk,
+        step,
+        dev,
+        px,
+        q.gang >= 0 && dark,
+        pose === "aim",
+        f
+      );
     }
     // Planes standing at the airports
     for (const k of p.planes) {
@@ -1100,23 +1395,19 @@ export class Life {
       const L = p.big ? 38 : 9;
       const sp = plane(LIVERIES.cargo[p.look % LIVERIES.cargo.length], dark, L, p.big ? 34 : 11);
       drawSprite(sp, X(p.x), Y(p.y), fx, fy, scale, u, px, true, cw, ch, shadow);
-    } else if (p.vehicle === null) {
-      // On foot: a bright jacket, outlined, big enough to find
-      const s = Math.max(u, Math.round(dev(0.85) / u) * u);
+    } else if (p.vehicle === null && !p.riding) {
+      // On foot: a bright jacket, outlined, easy to find
       const walking = p.speed > 0.1;
-      this.drawPerson(
-        snap(X(p.x)),
-        snap(Y(p.y)),
-        p.a,
-        s,
-        "#ffd23a",
-        "#3a2a20",
-        "#2a3a5c",
-        walking ? "walk" : "aim",
-        now / 260,
-        px,
-        true
-      );
+      const f = {
+        ...figureOf(7, ROLE.Folk),
+        shirt: "#ffd23a",
+        hair: "#3a2a20",
+        legs: "#2a3a5c",
+        carry: 0,
+        child: false,
+      };
+      const step = walking ? Math.floor(now / 160) & 3 : -1;
+      this.drawFolk(X(p.x), Y(p.y), fx, fy, 7, ROLE.Folk, step, dev, px, true, !walking, f);
     }
     flush();
     // Explosions: a ball of fire, then smoke
@@ -1545,49 +1836,418 @@ export class Life {
     return best;
   }
 
-  /** Gather the tracks in view, drop what has left it, and bring in what is missing. */
+  /** Where a mover is now (on its path, or free). */
+  private posOf(mv: Mover) {
+    return mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y };
+  }
+
+  /** The part of the world that was on screen at the last census (new traffic never appears in it). */
+  private seenBox: Box | null = null;
+  private seenZoom = 0;
+  /** How many paths of each kind the last census gathered (more now: new streets arrived). */
+  private trackCounts: Partial<Record<Kind, number>> = {};
+
+  /**
+   * Gather the tracks in and around the view, let go of what has driven well away, and bring in
+   * what is missing. Everything keeps going while it is on screen or near it (a train runs its
+   * whole way through, a car turns the corner off screen and may come back), and newcomers start
+   * out of sight, so nothing pops up or vanishes while you look, however you zoom.
+   */
   private takeCensus(v: View, W: number) {
     const m = 0.15;
-    const x0 = v.cx - (v.width / 2 / W) * (1 + m);
-    const x1 = v.cx + (v.width / 2 / W) * (1 + m);
-    const y0 = v.cy - (v.height / 2 / W) * (1 + m);
-    const y1 = v.cy + (v.height / 2 / W) * (1 + m);
-    const inView = (x: number, y: number) => inSpan(x, x0, x1) && y >= y0 && y <= y1;
-    const tracks = this.gatherTracks(v, x0, y0, x1, y1);
+    const hw = v.width / 2 / W;
+    const hh = v.height / 2 / W;
+    const view: Box = [v.cx - hw * (1 + m), v.cy - hh * (1 + m), v.cx + hw * (1 + m), v.cy + hh * (1 + m)];
+    const [x0, y0, x1, y1] = view;
+    // Around the view a ring as wide again as a third of it: traffic lives on there out of sight
+    const K = KEEP;
+    const keep: Box = [v.cx - hw * K, v.cy - hh * K, v.cx + hw * K, v.cy + hh * K];
+    const vKeep: View = { ...v, width: v.width * K, height: v.height * K };
+    const inBox = (b: Box, x: number, y: number) => inSpan(x, b[0], b[2]) && y >= b[1] && y <= b[3];
+    this.cityPop = this.host.populationAt?.(v.cx, v.cy) ?? 0;
+    this.cityBusy = this.cityPop > 0 ? Math.max(0.85, 0.9 + 0.55 * Math.log10(this.cityPop / 10000)) : 0.85;
+    const tracks = this.gatherTracks(vKeep, keep[0], keep[1], keep[2], keep[3]);
     const tol = joinTol(W, v.cy);
     for (const k of Object.keys(tracks) as Kind[]) this.nets[k] = new Network(tracks[k]!, tol * 4);
 
-    this.movers = this.movers.filter((mv) => {
-      if (this.hidden.has(mv.kind)) return false;
-      const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y };
-      if (mv.kind === "plane") return mv.age < 120000 && (inView(at.x, at.y) || inView(mv.tx, mv.ty));
-      // Gone when out of view, or when its kind no longer belongs at this zoom
-      return inView(at.x, at.y) && wanted(mv.kind, v.zoom, v.width * v.height, this.walkFrom) > 0;
-    });
+    // New ones start where nobody has been watching: anywhere after a jump, otherwise outside what
+    // was on screen last time and still is (zooming out, the ground newly in view may fill in)
+    const screen: Box = [v.cx - hw, v.cy - hh, v.cx + hw, v.cy + hh];
+    const last = this.seenBox;
+    let avoid: Box | null = null;
+    // (a jump in zoom is a new place too: what was there before was far smaller or larger)
+    if (last && Math.abs(v.zoom - this.seenZoom) < 1.25) {
+      // (the last screen brought next to this one, round the world)
+      const lx = v.cx + wrapDx((last[0] + last[2]) / 2 - v.cx);
+      const lw = (last[2] - last[0]) / 2;
+      const b: Box = [
+        Math.max(lx - lw, screen[0]),
+        Math.max(last[1], screen[1]),
+        Math.min(lx + lw, screen[2]),
+        Math.min(last[3], screen[3]),
+      ];
+      if (b[2] > b[0] && b[3] > b[1]) avoid = b;
+    }
+    this.seenBox = screen;
+    this.seenZoom = v.zoom;
 
-    const area = v.width * v.height;
+    const riding = this.play.riding?.ref;
+    this.movers = this.movers.filter((mv) => {
+      // (the train or bus the player rides stays, whatever the view)
+      if (mv === riding) return true;
+      if (this.hidden.has(mv.kind)) return false;
+      const at = this.posOf(mv);
+      if (mv.kind === "plane" && !mv.gc && mv.age > 120000 && !inBox(screen, at.x, at.y)) return false;
+      if (inBox(screen, at.x, at.y)) return wanted(mv.kind, v.zoom, v.width * v.height, this.walkFrom) > 0;
+      // Out of sight: on its way while near, gone once well away (or no longer at home at this zoom)
+      return (
+        (inBox(keep, at.x, at.y) || (mv.kind === "plane" && inBox(keep, mv.tx, mv.ty))) &&
+        wanted(mv.kind, v.zoom, v.width * v.height, this.walkFrom) > 0
+      );
+    });
+    // A friend whose companion left walks on alone
+    const alive = new Set(this.movers);
+    for (const mv of this.movers) if (mv.lead && !alive.has(mv.lead)) mv.lead = undefined;
+
+    if (v.zoom >= 15) this.gatherShops(this.osmInView(vKeep), keep);
+    // The buildings at work, close up
+    if (v.zoom >= 16.5 && !this.hidden.has("walker"))
+      this.errands.refresh(this.osmInView(v), x0, y0, x1, y1, performance.now());
+    else this.errands.clear();
+
+    const area = vKeep.width * vKeep.height;
     this.findFlights(x0, y0, x1, y1);
     if (!this.hidden.has("ship") && v.zoom >= 3 && v.zoom < 16) this.extras?.wantLanes();
-    const counts = this.realisticCounts(v, W, x0, y0, x1, y1, tracks);
+    // As many as real life has on and around the screen
+    const counts = this.realisticCounts(vKeep, W, keep[0], keep[1], keep[2], keep[3], tracks);
     for (const kind of KINDS) {
-      let have = this.movers.filter((mv) => mv.kind === kind).length;
+      const mine = this.movers.filter((mv) => mv.kind === kind && !mv.lead);
+      let have = mine.length;
       const want = this.hidden.has(kind) ? 0 : (counts[kind] ?? wanted(kind, v.zoom, area, this.walkFrom));
+      // Newcomers come in from out of sight, except where the screen has hardly any yet and could
+      // not have: a kind just come into its own (zoomed in to where people show, a filter back on),
+      // or streets and tracks just arrived
+      const nTracks = tracks[kind]?.length ?? 0;
+      const grew = nTracks > (this.trackCounts[kind] ?? 0) * 1.25 + 2;
+      this.trackCounts[kind] = nTracks;
+      let out = avoid;
+      if (!have) out = null;
+      else if (out) {
+        let onScreen = 0;
+        for (const mv of mine) {
+          const at = this.posOf(mv);
+          if (inBox(screen, at.x, at.y)) onScreen++;
+        }
+        // (and a screen left quite empty where several belong is filled too)
+        const share = want / (K * K);
+        if ((grew && onScreen < share * 0.5) || (!onScreen && share >= 4)) out = null;
+      }
       if (have > want * 1.25 + 1) {
-        // Too many for the view now (zoomed in, or night fell): some leave
+        // Too many now (zoomed in, or night fell): those out of sight leave first; on screen only
+        // when far too many (zoomed well out, where they are specks)
         let drop = have - want;
-        this.movers = this.movers.filter((mv) => mv.kind !== kind || drop-- <= 0);
-        have = want;
+        const gone = new Set<Mover>();
+        for (const mv of mine)
+          if (drop > 0 && mv !== riding) {
+            const at = this.posOf(mv);
+            if (!inBox(screen, at.x, at.y)) {
+              gone.add(mv);
+              drop--;
+            }
+          }
+        if (have - gone.size > want * 2 + 2)
+          for (const mv of mine)
+            if (drop > 0 && mv !== riding && !gone.has(mv)) {
+              gone.add(mv);
+              drop--;
+            }
+        this.movers = this.movers.filter((mv) => !gone.has(mv) && !(mv.lead && gone.has(mv.lead)));
+        have -= gone.size;
       }
       // Boats near the coast are hard to place at random: they get more tries
       const tries0 = want * (kind === "sail" || kind === "ship" ? 12 : 3);
       for (let tries = 0; have < want && tries < tries0; tries++) {
-        const mv = this.spawn(kind, v, W, x0, y0, x1, y1, tracks[kind]);
-        if (mv) {
-          this.movers.push(mv);
-          have++;
+        const mv = this.spawn(kind, vKeep, W, keep[0], keep[1], keep[2], keep[3], tracks[kind]);
+        if (!mv) continue;
+        const at = this.posOf(mv);
+        if (out && inBox(out, at.x, at.y)) continue;
+        this.movers.push(mv);
+        have++;
+        // Some people walk in twos: a friend, a partner, a child beside a parent
+        if (kind === "walker" && mv.look % 4 === 1) this.movers.push(this.companion(mv));
+      }
+    }
+    this.heliCensus(v, keep, screen, counts.car ?? 0);
+  }
+
+  /**
+   * How busy the place in view is for its size (0.85 out in the country, 1.45 in a town of
+   * 100 000, 2 in a city of a million, 2.6 in a megacity like Mumbai): more traffic, more people.
+   */
+  private cityBusy = 1;
+  private cityPop = 0;
+
+  /** The zone a road runs through at (x, y): factories and docks, shops and offices, farmland or town. */
+  private zoneAt(x: number, y: number): number {
+    const osm = this.host.osm;
+    if (osm) {
+      const n = 2 ** this.host.tileZoom;
+      const t = osm.get(this.host.tileZoom, Math.floor((x - Math.floor(x)) * n), Math.floor(y * n));
+      const land = t?.land;
+      if (land) {
+        const off = 25 / (kmPerUnit(yToLat(y)) * 1000);
+        for (const [ox, oy] of [
+          [0, 0],
+          [off, 0],
+          [-off, 0],
+          [0, off],
+          [0, -off],
+        ]) {
+          const c = landAt(land, x + ox, y + oy, (k) => k !== LAND.Grass && k !== LAND.Park && k !== LAND.Wood);
+          if (c === LAND.Industrial || c === LAND.Quarry || c === LAND.Railway) return ZONE.Industry;
+          if (c === LAND.Commercial) return ZONE.Commerce;
+          if (c === LAND.Farmland || c === LAND.Orchard || c === LAND.Vineyard || c === LAND.Greenhouse)
+            return ZONE.Farm;
+          if (c === LAND.Residential) return ZONE.Town;
         }
       }
     }
+    // Nothing mapped: farmland out in the country
+    return this.cityPop < 20000 ? ZONE.Farm : ZONE.Town;
+  }
+
+  /** The helicopters around the view: fewer far out and over the country, a few over a city. */
+  private helis: Heli[] = [];
+
+  private heliCensus(v: View, keep: Box, screen: Box, cars: number) {
+    const inBox = (b: Box, x: number, y: number) => inSpan(x, b[0], b[2]) && y >= b[1] && y <= b[3];
+    this.helis = this.helis.filter((h) => h.mode === "ground" || inBox(keep, h.x, h.y));
+    if (this.hidden.has("plane") || v.zoom < 11 || v.zoom > 20.5) {
+      this.helis = [];
+      return;
+    }
+    const hospitals: { x: number; y: number }[] = [];
+    for (const t of this.osmInView({ ...v, width: v.width * KEEP, height: v.height * KEEP }))
+      for (const l of t.labels ?? [])
+        if (l.kind === OSM_LABEL.Health && HOSPITAL.test(l.name) && inBox(keep, l.x, l.y)) hospitals.push(l);
+    const want = Math.min(3, Math.round(Math.min(hospitals.length, 2) * 0.5 + cars / 45 + 0.3));
+    const mPer = kmPerUnit(yToLat(v.cy)) * 1000;
+    // In from somewhere on the edge of the ring round the view, out of sight
+    const edge = () => {
+      const k = Math.random() * 4;
+      const t = k % 1;
+      const [x0, y0, x1, y1] = keep;
+      return k < 1
+        ? [x0 + (x1 - x0) * t, y0]
+        : k < 2
+          ? [x1, y0 + (y1 - y0) * t]
+          : k < 3
+            ? [x0 + (x1 - x0) * t, y1]
+            : [x0, y0 + (y1 - y0) * t];
+    };
+    for (let n = this.helis.length; n < want; n++) {
+      const [x, y] = edge();
+      const r = Math.random();
+      const look = Math.floor(Math.random() * 1000);
+      let h: Heli;
+      if (hospitals.length && r < 0.45) {
+        const to = pick(hospitals);
+        h = {
+          x,
+          y,
+          a: 0,
+          tx: to.x,
+          ty: to.y,
+          mode: "fly",
+          until: 0,
+          alt: 1,
+          colour: "#f0c419",
+          role: "medic",
+          look,
+          r: 0,
+          turn: 1,
+        };
+      } else if (r < 0.75) {
+        // Circling over somewhere in view
+        const tx = screen[0] + (screen[2] - screen[0]) * (0.2 + Math.random() * 0.6);
+        const ty = screen[1] + (screen[3] - screen[1]) * (0.2 + Math.random() * 0.6);
+        h = {
+          x,
+          y,
+          a: 0,
+          tx,
+          ty,
+          mode: "fly",
+          until: 0,
+          alt: 1,
+          colour: "#1f3a8a",
+          role: "police",
+          look,
+          r: Math.min(260 / mPer, (screen[2] - screen[0]) * 0.25),
+          turn: Math.random() < 0.5 ? 1 : -1,
+        };
+      } else {
+        const [tx, ty] = edge();
+        h = {
+          x,
+          y,
+          a: 0,
+          tx,
+          ty,
+          mode: "leave",
+          until: 0,
+          alt: 1,
+          colour: pick(HELI_COLOURS),
+          role: "other",
+          look,
+          r: 0,
+          turn: 1,
+        };
+      }
+      h.a = Math.atan2(h.ty - h.y, wrapDx(h.tx - h.x));
+      this.helis.push(h);
+    }
+  }
+
+  /** Fly the helicopters on by `dt` ms. */
+  private moveHelis(dt: number, W: number, mPerCss: number) {
+    if (!this.helis.length) return;
+    const now = performance.now();
+    const v = this.host.view;
+    const mPer = kmPerUnit(yToLat(v.cy)) * 1000;
+    const keep: Box = [
+      v.cx - (v.width / 2 / W) * KEEP,
+      v.cy - (v.height / 2 / W) * KEEP,
+      v.cx + (v.width / 2 / W) * KEEP,
+      v.cy + (v.height / 2 / W) * KEEP,
+    ];
+    for (const h of this.helis) {
+      if (h.mode === "ground") {
+        if (now > h.until) h.mode = "climb";
+        continue;
+      }
+      // About 230 km/h cruising, slower near the ground; never slower than a crawl across the screen
+      const ms = h.mode === "descend" || h.mode === "climb" ? 8 : 65;
+      const step = (Math.max(ms / mPerCss, 22) * dt) / 1000 / W;
+      let want = Math.atan2(h.ty - h.y, wrapDx(h.tx - h.x));
+      const dist = Math.hypot(wrapDx(h.tx - h.x), h.ty - h.y);
+      if (h.mode === "orbit") {
+        // Round the circle: along it, steering back onto it
+        const out = Math.max(-1, Math.min(1, (dist - h.r) / h.r));
+        want += h.turn * (Math.PI / 2) * (1 - out);
+        if (now > h.until) {
+          h.mode = "leave";
+          [h.tx, h.ty] = [keep[0] + (keep[2] - keep[0]) * Math.random(), Math.random() < 0.5 ? keep[1] : keep[3]];
+        }
+      } else if (h.mode === "descend") {
+        h.alt = Math.max(0, h.alt - dt / 7000);
+        if (h.alt === 0) {
+          h.mode = "ground";
+          h.since = now;
+          h.until = now + 20000 + Math.random() * 25000;
+          continue;
+        }
+      } else if (h.mode === "climb") {
+        h.alt = Math.min(1, h.alt + dt / 6000);
+        if (h.alt === 1) {
+          h.mode = "leave";
+          [h.tx, h.ty] = [Math.random() < 0.5 ? keep[0] : keep[2], keep[1] + (keep[3] - keep[1]) * Math.random()];
+        }
+      } else if (dist < Math.max(30 / mPer, step * 3)) {
+        if (h.mode === "leave") {
+          h.until = -1;
+          continue;
+        }
+        if (h.role === "medic") h.mode = "descend";
+        else if (h.role === "police") {
+          h.mode = "orbit";
+          h.until = now + 40000 + Math.random() * 50000;
+        } else h.mode = "leave";
+      }
+      // Turn towards it at a helicopter's rate; hovering down onto the pad, it holds its place
+      const d = Math.atan2(Math.sin(want - h.a), Math.cos(want - h.a));
+      const max = (dt / 1000) * 0.9;
+      h.a += Math.max(-max, Math.min(max, d));
+      if (h.mode === "descend" || h.mode === "climb") {
+        if (dist > step) {
+          h.x += (wrapDx(h.tx - h.x) / dist) * step;
+          h.y += ((h.ty - h.y) / dist) * step;
+        }
+        continue;
+      }
+      h.x += Math.cos(h.a) * step;
+      h.y += Math.sin(h.a) * step;
+    }
+    this.helis = this.helis.filter((h) => h.until !== -1);
+  }
+
+  /** Each helicopter with its rotor turning, its shadow on the ground, its lights by night. */
+  private drawHelis(
+    v: View,
+    W: number,
+    dpr: number,
+    u: number,
+    dev: (m: number) => number,
+    px: Px,
+    ox: number,
+    oy: number,
+    flush: () => void
+  ) {
+    if (!this.helis.length) return;
+    const ctx = this.ctx!;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const now = performance.now();
+    const snap = (n: number) => Math.round(n / u) * u;
+    for (const h of this.helis) {
+      const X = ((v.cx + wrapDx(h.x - v.cx)) * W + ox) * dpr;
+      const Y = (h.y * W + oy) * dpr;
+      if (X < -300 || Y < -300 || X > cw + 300 || Y > ch + 300) continue;
+      const dark = this.host.darkAt(h.x, h.y) > 0.5;
+      // Real size close up, never smaller than a few sprite pixels far out; a little bigger up high
+      const k = Math.max(dev(1) * (1 + h.alt * 0.4), u * 1.1);
+      if (h.role === "police" && h.mode === "orbit" && dark) {
+        // The searchlight on the street below
+        flush();
+        const r = dev(14);
+        const g = ctx.createRadialGradient(X, Y, 0, X, Y, r);
+        g.addColorStop(0, "rgba(255,248,200,0.35)");
+        g.addColorStop(1, "rgba(255,248,200,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(X - r, Y - r, r * 2, r * 2);
+      }
+      const hx = Math.cos(h.a);
+      const hy = Math.sin(h.a);
+      drawSprite(heli(h.colour, dark), X, Y, hx, hy, k, u, px, dark, cw, ch, (3 + h.alt * 15) * dpr);
+      // The rotor: a blur of two blades, slowing to a stop on the ground
+      const R = 5.4 * k;
+      const still = h.mode === "ground" && now - (h.since ?? now) > 6000;
+      const a0 = still ? h.look : now / 45;
+      for (const a of [a0, a0 + Math.PI / 2])
+        for (let d = -R; d <= R; d += u) px(snap(X + Math.cos(a) * d), snap(Y + Math.sin(a) * d), "#2a2c33");
+      if (Math.floor(now / 450 + h.look) & 1) px(snap(X - hx * 6 * k), snap(Y - hy * 6 * k), "#ff3a2a");
+      if (dark && Math.floor(now / 900 + h.look) % 3 === 0) px(snap(X), snap(Y), "#ffffff");
+    }
+  }
+
+  /**
+   * A pedestrian reaching a junction onto `mv.path`: onto the new street's pavement on the same
+   * side, or (at a real corner, about one in three) across to the other side after a moment at the
+   * kerb.
+   */
+  private atCorner(mv: Mover, z: number, now: number, turn: boolean) {
+    const right = (mv.side ?? 1) >= 0;
+    const m = pavementM(mv.path!.cls, z);
+    // (never across one carriageway of a dual road, into its middle)
+    const cross = turn && m > 0 && !mv.path!.oneway && Math.random() < 0.3;
+    mv.sideTo = walkerSide(mv.path!.cls, z, mv.look, cross ? !right : right);
+    if (mv.side === undefined) mv.side = mv.sideTo;
+    if (cross) mv.stunUntil = now + 400 + Math.random() * 2600;
+  }
+
+  /** Someone walking beside `lead`, on its other side, at its pace. */
+  private companion(lead: Mover): Mover {
+    return { ...lead, look: (lead.look * 7 + 3) % 1000, lead, trail: [], side: undefined, sideTo: undefined };
   }
 
   /**
@@ -1606,6 +2266,10 @@ export class Life {
   ): Partial<Record<Kind, number>> {
     const kmPer = kmPerUnit(yToLat(v.cy));
     const dark = this.host.darkAt(v.cx, v.cy) > 0.5;
+    // How busy the region is: Hanoi's scooter swarms and Mumbai's crowds, Gulf roads with nobody
+    // walking (two-wheelers and bicycles come on top of the cars, so the roads hold more)
+    const tr = this.trafficAt(v.cx, v.cy);
+    const roadMul = tr.motor * (1 + tr.bike + tr.moto * 0.6);
     /** Kilometres and screen pixels of a path that lie in view. */
     const visible = (path: Path) => {
       const p = path.pts;
@@ -1647,8 +2311,18 @@ export class Life {
         real += len * kmPer * perKm(path);
         px += len * W;
       }
-      // Fewer by night, whichever limit applied
-      return Math.round(Math.min(real, px / spacingPx, (CAP[kind] ?? Infinity) * screens) * (dark ? night : 1));
+      // Busier the bigger the city (Mumbai's roads jammed, a village's quiet); fewer by night,
+      // whichever limit applied
+      const city = this.cityBusy;
+      const mul = kind === "car" ? roadMul * city : kind === "walker" ? tr.people * Math.sqrt(city) : 1;
+      const big = Math.max(1, kind === "car" ? city : Math.sqrt(city));
+      return Math.round(
+        Math.min(
+          real * mul,
+          (px / spacingPx) * Math.min(3 * big, mul),
+          (CAP[kind] ?? Infinity) * screens * Math.min(2.5 * big, mul)
+        ) * (dark ? night : 1)
+      );
     };
     const out: Partial<Record<Kind, number>> = {};
     const z = v.zoom;
@@ -1673,22 +2347,50 @@ export class Life {
                     : p.cls === OSM_ROAD.Secondary
                       ? 6
                       : p.cls === OSM_ROAD.Tertiary
-                        ? 3.5
-                        : 1.2,
+                        ? 4.5
+                        : 2.5,
             60,
             0.35
           )
         : 0;
-    out.walker = z >= this.walkFrom ? total("walker", (p) => (p.cls === OSM_ROAD.Path ? 8 : 4), 30, 0.2) : 0;
+    // Every village has a few about: a car, a van, a tractor on whatever streets show close up
+    if (z >= 15 && tracks.car?.length) {
+      let km = 0;
+      for (const p of tracks.car) km += visible(p) * kmPer;
+      out.car = Math.max(out.car, Math.min(8, Math.round(km * 3 * (dark ? 0.4 : 1))));
+    }
+    // Most people where the shops are, on the main streets' pavements (both sides) and footpaths
+    out.walker =
+      z >= this.walkFrom
+        ? total(
+            "walker",
+            (p) =>
+              p.cls === OSM_ROAD.Primary || p.cls === OSM_ROAD.Secondary
+                ? 10
+                : p.cls === OSM_ROAD.Path
+                  ? 8
+                  : p.cls === OSM_ROAD.Tertiary
+                    ? 6
+                    : p.cls === OSM_ROAD.Service
+                      ? 1.5
+                      : 4,
+            30,
+            0.2
+          )
+        : 0;
     out.tram = z >= 13 ? total("tram", () => 0.7, 90, 0.5) : 0;
+    // Close in only a little track shows: at least one train or metro on it, so one comes by to ride
+    const passengerTrack = (p: Path) => p.cls === RAIL.Main || p.cls === RAIL.Light || p.cls === RAIL.Subway;
+    const minTrains = z >= 15 && tracks.train?.some(passengerTrack) ? 1 : 0;
     // Out where the timetabled trains run on the main lines, fewer others
     out.train =
       z >= 5
         ? Math.round(
-            total("train", (p) => (p.cls === RAIL.Siding ? 1 : 0.12), 120, 0.6) *
+            total("train", (p) => (p.cls === RAIL.Siding ? 1 : p.cls === RAIL.Subway ? 0.8 : 0.12), 120, 0.6) *
               (this.rail && z < TIMETABLE_MAX ? 0.4 : 1)
           )
         : 0;
+    out.train = Math.max(out.train, minTrains);
     // Lifts: a cabin every 80 m or so (a chair every 20), only the two big cabins on a cable car
     out.cabin =
       z >= 14 ? total("cabin", (p) => (p.cls === AERIAL.CableCar ? 1 : p.cls === AERIAL.Chair ? 50 : 12), 22, 0.3) : 0;
@@ -1704,8 +2406,10 @@ export class Life {
           )
         : 0;
     // Ships: around the ports in view, and a few in transit; never more than a handful on screen
+    // (a port counts while its quays, within 4 km of its point, reach into the box)
+    const pr = 4 / kmPerUnit(yToLat((y0 + y1) / 2));
     const ports = this.host.data.labels.filter(
-      (l) => l[3] === LabelKind.Port && inSpan(l[1], x0, x1) && l[2] >= y0 && l[2] <= y1
+      (l) => l[3] === LabelKind.Port && inSpan(l[1], x0 - pr, x1 + pr) && l[2] >= y0 - pr && l[2] <= y1 + pr
     ).length;
     let water = 0;
     // How busy the shipping lanes in view are (0 – 1), once the lanes are in
@@ -1719,7 +2423,9 @@ export class Life {
       for (let j = 0; j < 6; j++)
         if (this.host.waterAt(x0 + ((i + 0.5) / 6) * (x1 - x0), y0 + ((j + 0.5) / 6) * (y1 - y0)) === true) water++;
     const seaKm2 = (water / 36) * (x1 - x0) * (y1 - y0) * kmPer * kmPer;
-    const shipCap = z < 6 ? 9 : z < 10 ? 6 : z < 16 ? 3 : 0;
+    // (more in and around a port: ships at the quays, coming and going)
+    const shipCap =
+      (z < 6 ? 9 : z < 10 ? 6 : z < 16 ? 3 : z < 18 ? 1 : 0) + (z >= 10 && z < 18 ? Math.min(6, ports * 3) : 0);
     out.ship = lanes
       ? Math.min(shipCap, Math.round(ports + busy * shipCap * 1.6 + seaKm2 / 150000))
       : Math.min(shipCap, Math.round(ports * 1.5 + seaKm2 / 25000));
@@ -1749,10 +2455,20 @@ export class Life {
         if (n < 2) continue;
         const o = l.ringOffset[r];
         const pts = new Float64Array(n * 2);
+        let bx0 = Infinity;
+        let by0 = Infinity;
+        let bx1 = -Infinity;
+        let by1 = -Infinity;
         for (let i = 0; i < n * 2; i += 2) {
-          pts[i] = l.ox + l.coords[o + i] * l.k;
-          pts[i + 1] = l.oy + l.coords[o + i + 1] * l.k;
+          const x = (pts[i] = l.ox + l.coords[o + i] * l.k);
+          const y = (pts[i + 1] = l.oy + l.coords[o + i + 1] * l.k);
+          if (x < bx0) bx0 = x;
+          if (x > bx1) bx1 = x;
+          if (y < by0) by0 = y;
+          if (y > by1) by1 = y;
         }
+        // (a feature's box may be wide while this line of it is nowhere near)
+        if (by0 > y1 || by1 < y0 || ![0, 1, -1].some((k) => bx0 + k <= x1 && bx1 + k >= x0)) continue;
         const path = new Path(pts);
         path.cls = cls;
         path.oneway = oneway;
@@ -1770,6 +2486,7 @@ export class Life {
           if (a === RAIL.Main || (a === RAIL.Light && z >= 11) || (a === RAIL.Siding && z >= 14))
             take(rail, f, out.train!, a);
           else if (a === RAIL.Tram && z >= 13) take(rail, f, out.tram!);
+          else if (a === RAIL.Subway && z >= 13) take(rail, f, out.train!, a);
         }
         for (let f = 0; f < road.attrs.length; f++) {
           const cls = road.attrs[f] & 255;
@@ -1786,8 +2503,17 @@ export class Life {
             const a = road.attrs[f];
             const oneway = a & ROAD_ONEWAY ? (a & ROAD_REVERSE ? -1 : 1) : 0;
             if (busy) take(road, f, out.car!, cls, oneway);
-            if (z >= this.walkFrom && (cls === OSM_ROAD.Path || cls === OSM_ROAD.Minor || cls === OSM_ROAD.Tertiary))
-              take(road, f, out.walker!);
+            // People on the footpaths and the pavements of every town street (not motorways, nor
+            // one half of a dual main road, whose inner side is its middle)
+            const dual = oneway !== 0 && (cls === OSM_ROAD.Primary || cls === OSM_ROAD.Secondary);
+            if (
+              z >= this.walkFrom &&
+              !dual &&
+              cls !== OSM_ROAD.Motorway &&
+              cls !== OSM_ROAD.Trunk &&
+              cls !== OSM_ROAD.Track
+            )
+              take(road, f, out.walker!, cls);
           }
         }
         const aerial = t.aerial;
@@ -1800,7 +2526,11 @@ export class Life {
               take(waterway, f, out.barge!, waterway.attrs[f]);
       }
     }
-    if (z >= 13 && out.train!.length) this.findStops(out.train!, osmTiles);
+    if (z >= 13 && out.train!.length)
+      this.findStops(out.train!, osmTiles, [OSM_LABEL.Transit], 60, (c) => keepLight(c) || c === RAIL.Subway);
+    // Trams stop at their stops, buses at theirs
+    if (z >= 14 && out.tram?.length) this.findStops(out.tram, osmTiles, [OSM_LABEL.Transit, OSM_LABEL.BusStop], 30);
+    if (z >= 15 && out.car?.length) this.findStops(out.car, osmTiles, [OSM_LABEL.BusStop], 20);
     if (!out.train!.length || !out.ferry!.length) {
       // Further out (or before the streets arrive): Natural Earth's railways and ferry routes
       const d = this.host.data;
@@ -1909,6 +2639,26 @@ export class Life {
    * The way along the shipping lane from a point: of the headings within `spread` of `from`, the
    * one where the lane a little way ahead is busiest (straight on wins a near tie).
    */
+  /** A ship's half length and half beam in world units, a margin of water round it included
+   *  (never less than a few screen pixels, for the ship drawn zoomed out). */
+  private hullReach(y: number, size: number, W: number, extra: number): [number, number] {
+    const [L, B] = SIZE.ship;
+    const mPer = kmPerUnit(yToLat(y)) * 1000;
+    const len = size === 2 ? L : L * 0.6;
+    return [Math.max((len / 2 + 15 + extra * 15) / mPer, 8 / W), Math.max((B / 2 + 6 + extra * 6) / mPer, 3 / W)];
+  }
+
+  /** Whether a hull at (x, y), heading (hx, hy), reaching hl ahead and astern and hb abeam, is
+   *  clear of land; `sure` (when placing one) asks for water known to be water at its middle. */
+  private hullClear(x: number, y: number, hx: number, hy: number, hl: number, hb: number, sure: number) {
+    for (const t of [1, 0.5, 0, -0.5, -1])
+      for (const w of [-1, 0, 1]) {
+        const q = this.host.waterAt(x + hx * t * hl - hy * w * hb, y + hy * t * hl + hx * w * hb);
+        if (q === false || (sure && t === 0 && w === 0 && q !== true)) return false;
+      }
+    return true;
+  }
+
   private laneHeading(x: number, y: number, from: number, spread: number) {
     const lanes = this.extras!.lanes!;
     const r = 1.4 / lanes.size;
@@ -2021,6 +2771,103 @@ export class Life {
       const ports = this.host.data.labels.filter(
         (l) => l[3] === LabelKind.Port && inSpan(l[1], x0, x1) && l[2] >= y0 && l[2] <= y1
       );
+      // Alongside a quay in port, loading and unloading (close in, where the quays show)
+      const mPer = kmPerUnit(yToLat((y0 + y1) / 2)) * 1000;
+      const reach = 4000 / mPer;
+      // (a port's point may lie off the box while its quays reach into it)
+      const docks =
+        v.zoom >= 12
+          ? this.host.data.labels.filter(
+              (l) =>
+                l[3] === LabelKind.Port &&
+                inSpan(l[1], x0 - reach, x1 + reach) &&
+                l[2] >= y0 - reach &&
+                l[2] <= y1 + reach
+            )
+          : [];
+      if (docks.length && Math.random() < 0.5) {
+        const port = pick(docks);
+        const size = Math.random() < 0.6 ? 2 : 1;
+        for (let k = 0; k < 24; k++) {
+          // (somewhere in the port's reach that is also in the box)
+          const px0 = Math.max(port[1] - reach, x0);
+          const px1 = Math.min(port[1] + reach, x1);
+          const py0 = Math.max(port[2] - reach, y0);
+          const py1 = Math.min(port[2] + reach, y1);
+          if (px0 >= px1 || py0 >= py1) break;
+          const qx = rand(px0, px1);
+          const qy = rand(py0, py1);
+          if (this.host.waterAt(qx, qy) !== true) continue;
+          // The quay: which way the land lies (the sum of the directions that meet land within
+          // 80 m), so the ship lies along it whatever its angle
+          const d = 80 / mPer;
+          let nx = 0;
+          let ny = 0;
+          for (let a = 0; a < 16; a++) {
+            const c = Math.cos((a * Math.PI) / 8);
+            const sn = Math.sin((a * Math.PI) / 8);
+            if (this.host.waterAt(qx + c * d, qy + sn * d) === false) {
+              nx += c;
+              ny += sn;
+            }
+          }
+          const nl = Math.hypot(nx, ny);
+          if (nl < 1.5) continue;
+          nx /= nl;
+          ny /= nl;
+          // Up against it: the ship's side a few metres off the quay's edge
+          let edge = -1;
+          for (let m = 0; m <= 120; m += 3)
+            if (this.host.waterAt(qx + (nx * m) / mPer, qy + (ny * m) / mPer) === false) {
+              edge = m;
+              break;
+            }
+          if (edge < 0) continue;
+          // Solid land past the edge (not a seam between two tiles): the quay itself, and the
+          // ground beside it fore and aft where the cranes stand
+          let solid = true;
+          for (const m of [8, 16, 28])
+            for (const f of [-40, 0, 40])
+              if (
+                this.host.waterAt(qx + (nx * (edge + m) - ny * f) / mPer, qy + (ny * (edge + m) + nx * f) / mPer) !==
+                false
+              )
+                solid = false;
+          if (!solid) continue;
+          const [shipL, shipB] = SIZE.ship;
+          const L2 = ((size === 2 ? 1 : 0.6) * shipL) / 2;
+          const off = (edge - shipB / 2 - 5) / mPer;
+          const sx0 = qx + nx * off;
+          const sy0 = qy + ny * off;
+          const ax = -ny;
+          const ay = nx;
+          // Water under the whole hull, bow to stern, and out on its open side
+          let clear = true;
+          for (const t of [-1, -0.5, 0.5, 1])
+            for (const w of [-0.5, 0.5])
+              if (
+                this.host.waterAt(
+                  sx0 + (ax * t * L2 - nx * w * shipB) / mPer,
+                  sy0 + (ay * t * L2 - ny * w * shipB) / mPer
+                ) !== true
+              )
+                clear = false;
+          if (!clear) continue;
+          // Clear of the ships already alongside, berth by berth
+          const gap = (2 * L2 + 30) / mPer;
+          if (this.movers.some((o) => o.kind === "ship" && Math.hypot(o.x - sx0, o.y - sy0) < gap)) continue;
+          Object.assign(base, {
+            x: sx0,
+            y: sy0,
+            hx: ax,
+            hy: ay,
+            size,
+            speed: 0,
+            tx: Math.atan2(ny, nx),
+          });
+          return base;
+        }
+      }
       let x = rand(x0, x1);
       let y = rand(y0, y1);
       const lanes = this.extras?.lanes;
@@ -2045,19 +2892,16 @@ export class Life {
         if (!inSpan(x, x0, x1) || y < y0 || y > y1) return null;
       }
       if (this.host.waterAt(x, y) !== true) return null;
-      // Ships keep off the shore: the next few pixels around must be water too
-      for (const [ox, oy] of [
-        [10, 0],
-        [-10, 0],
-        [0, 10],
-        [0, -10],
-      ])
-        if (this.host.waterAt(x + ox / W, y + oy / W) === false) return null;
       // Along the lane (either way), or anywhere for a ship off the lanes
       const a = laneShip
         ? this.laneHeading(x, y, rand(0, Math.PI * 2), Math.PI) + (Math.random() < 0.5 ? Math.PI : 0)
         : rand(0, Math.PI * 2);
-      Object.assign(base, { x, y, hx: Math.cos(a), hy: Math.sin(a), size: Math.random() < 0.3 ? 2 : 1 });
+      const size = Math.random() < 0.3 ? 2 : 1;
+      // Ships keep off the shore: the whole hull, and a margin round it, on water (so none
+      // starts out wedged in a dock too narrow for it)
+      const [hl, hb] = this.hullReach(y, size, W, 1);
+      if (!this.hullClear(x, y, Math.cos(a), Math.sin(a), hl, hb, 1)) return null;
+      Object.assign(base, { x, y, hx: Math.cos(a), hy: Math.sin(a), size });
       if (laneShip) base.steer = a;
       return base;
     }
@@ -2065,12 +2909,18 @@ export class Life {
     const path = pick(tracks);
     const minLen = (kind === "train" ? 30 : 10) / W;
     if (path.length < minLen) return null;
-    const s = rand(0, path.length);
-    const at = path.at(s, 1, this.pose);
-    if (!inSpan(at.x, x0, x1) || at.y < y0 || at.y > y1) return null;
+    // A spot on it inside the box (a street may run on far beyond it: a few tries along it)
+    let s = 0;
+    let at: Pose | null = null;
+    for (let k = 0; k < 8 && !at; k++) {
+      s = rand(0, path.length);
+      const p = path.at(s, 1, this.pose);
+      if (inSpan(p.x, x0, x1) && p.y >= y0 && p.y <= y1) at = p;
+    }
+    if (!at) return null;
     if (kind === "car") {
       // Room to drive: no other car within a few car lengths
-      const room = Math.max(10 / W, (14 / (kmPerUnit(yToLat(at.y)) * 1000)) * 1);
+      const room = Math.max(10 / W, 14 / this.trafficAt(at.x, at.y).motor / (kmPerUnit(yToLat(at.y)) * 1000));
       for (const other of this.movers)
         if (other.kind === "car" && other.path) {
           const o = other.path.at(other.s, other.dir, { x: 0, y: 0, dx: 1, dy: 0 });
@@ -2078,12 +2928,20 @@ export class Life {
         }
       // Traffic on a road moves at much the same pace, so cars don't drive through each other
       base.speed = rand(0.95, 1.05);
-      base.vt = pickVehicle(path.cls, Math.random());
+      base.left = DRIVE_LEFT.has(this.countryOf(at.x, at.y));
+      base.vt = pickVehicle(path.cls, Math.random(), this.trafficAt(at.x, at.y), this.zoneAt(at.x, at.y));
+      // Bicycles and three-wheelers are slower, emergencies faster (they pass on the outside)
+      if (base.vt === VEHICLE.Bike) base.speed = rand(0.3, 0.4);
+      else if (base.vt === VEHICLE.Rickshaw) base.speed = rand(0.6, 0.7);
+      else if (base.vt === VEHICLE.Tractor) base.speed = rand(0.35, 0.45);
+      else if (base.vt === VEHICLE.Truck) base.speed = rand(0.85, 0.95);
+      else if (isEmergency(base.vt)) base.speed = 1.5;
     }
     base.path = path;
     base.s = s;
     base.dir = path.oneway ? (path.oneway as 1 | -1) : Math.random() < 0.5 ? 1 : -1;
     base.size = kind === "tram" ? 3 : 1;
+    if (kind === "walker") base.side = base.sideTo = walkerSide(path.cls, v.zoom, base.look, Math.random() < 0.5);
     if (kind === "train") {
       // One of the trains of the country it is in
       const a3 = this.countryOf(at.x, at.y);
@@ -2093,6 +2951,12 @@ export class Life {
         for (let i = 0; i < 12 && t.service !== "freight"; i++) t = pickTrain(a3, true, false);
         base.train = t;
         base.size = Math.min(t.cars, t.service === "freight" ? 3 + Math.floor(Math.random() * 6) : 4);
+        return base;
+      }
+      if (path.cls === RAIL.Subway) {
+        // A metro under the city: silver cars with its line's colour, six of them
+        base.train = metroOf(a3, base.look);
+        base.size = base.train.cars;
         return base;
       }
       base.train = pickTrain(a3, v.zoom >= 11, this.host.darkAt(at.x, at.y) > 0.5);
@@ -2111,13 +2975,17 @@ export class Life {
   }
 
   /** The stations along each main line in view: OSM's stations within 60 m of the track. */
-  private findStops(paths: Path[], tiles: OsmTile[]) {
+  /**
+   * The stops along each path (distances along it): the labels of `kinds` within `nearM` metres
+   * of it (stations by the railways, stops by the tram lines, bus stops by the streets).
+   */
+  private findStops(paths: Path[], tiles: OsmTile[], kinds: number[], nearM: number, only?: (cls: number) => boolean) {
     const stations: OsmLabel[] = [];
-    for (const t of tiles) for (const l of t.labels ?? []) if (l.kind === OSM_LABEL.Transit) stations.push(l);
+    for (const t of tiles) for (const l of t.labels ?? []) if (kinds.includes(l.kind)) stations.push(l);
     for (const path of paths) {
-      if (path.cls !== RAIL.Main && path.cls !== RAIL.Light) continue;
+      if (only && !only(path.cls)) continue;
       const pts = path.pts;
-      const near = 60 / (kmPerUnit(yToLat(pts[1])) * 1000);
+      const near = nearM / (kmPerUnit(yToLat(pts[1])) * 1000);
       let x0 = Infinity;
       let y0 = Infinity;
       let x1 = -Infinity;
@@ -2158,6 +3026,8 @@ export class Life {
    */
   private station(mv: Mover, step: number) {
     const path = mv.path!;
+    // Brakes over this far (m), stands this long (ms) plus up to as long again
+    const [brake, dwell] = mv.kind === "train" ? [300, 12000] : mv.kind === "tram" ? [80, 9000] : [40, 7000];
     let ahead = Infinity;
     let stop = -1;
     for (const st of path.stops!) {
@@ -2170,37 +3040,324 @@ export class Life {
     if (stop < 0) return false;
     const mPer = kmPerUnit(yToLat(path.pts[1])) * 1000;
     const dm = ahead * mPer;
-    if (dm > 300) return false;
-    const slow = step * Math.max(0.08, Math.sqrt(dm / 300));
+    if (dm > brake) return false;
+    const slow = step * Math.max(0.08, Math.sqrt(dm / brake));
     if (slow < ahead) {
       mv.s += slow * mv.dir;
       return true;
     }
     mv.s = stop;
     mv.served = stop;
-    mv.stunUntil = performance.now() + 12000 + Math.random() * 13000;
+    mv.stunUntil = performance.now() + dwell * (1 + Math.random());
     return true;
+  }
+
+  /**
+   * How freely each road vehicle may drive on this step (0 – 1): slowing behind the one ahead in
+   * its lane and stopping a car length back, so traffic queues at junctions and behind a bus at
+   * its stop instead of driving through. A car stuck behind crossing traffic goes on after a few
+   * seconds (anything after a while), so a junction never locks up.
+   */
+  private carHolds(dt: number): Map<Mover, number> | null {
+    const v = this.host.view;
+    if (v.zoom < 14.5) return null;
+    const mPer = kmPerUnit(yToLat(v.cy)) * 1000;
+    const cars: Mover[] = [];
+    const X: number[] = [];
+    const Y: number[] = [];
+    const DX: number[] = [];
+    const DY: number[] = [];
+    const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
+    const CELL = 24;
+    const grid = new Map<number, number[]>();
+    for (const mv of this.movers) {
+      if (mv.kind !== "car" || !mv.path) continue;
+      mv.path.at(mv.s, mv.dir, p);
+      const side = laneSide(mv);
+      const x = wrapDx(p.x - v.cx) * mPer - p.dy * side;
+      const y = (p.y - v.cy) * mPer + p.dx * side;
+      const i = cars.push(mv) - 1;
+      X.push(x);
+      Y.push(y);
+      DX.push(p.dx);
+      DY.push(p.dy);
+      const k = Math.floor(y / CELL) * 65536 + Math.floor(x / CELL);
+      const list = grid.get(k);
+      if (list) list.push(i);
+      else grid.set(k, [i]);
+    }
+    const out = new Map<Mover, number>();
+    const now = performance.now();
+    for (let i = 0; i < cars.length; i++) {
+      const mv = cars[i];
+      const [L, B] = sizeOf(mv);
+      const blue = isEmergency(mv.vt ?? 0);
+      let gap = Infinity;
+      let dot = 1;
+      let by: Mover | null = null;
+      const cx = Math.floor(X[i] / CELL);
+      const cy = Math.floor(Y[i] / CELL);
+      for (let gy = cy - 1; gy <= cy + 1; gy++)
+        for (let gx = cx - 1; gx <= cx + 1; gx++)
+          for (const j of grid.get(gy * 65536 + gx) ?? []) {
+            if (j === i) continue;
+            const o = cars[j];
+            // Blue lights pass the rest; a taxi or three-wheeler pulled in at the kerb is passed
+            if (blue && !isEmergency(o.vt ?? 0)) continue;
+            if (o.vt !== VEHICLE.Bus && (o.stunUntil ?? 0) > now) continue;
+            const rx = X[j] - X[i];
+            const ry = Y[j] - Y[i];
+            const ahead = rx * DX[i] + ry * DY[i];
+            if (ahead <= 0 || ahead > 22) continue;
+            const [Lo, Bo] = sizeOf(o);
+            if (Math.abs(rx * DY[i] - ry * DX[i]) > (B + Bo) / 2 + 0.2) continue;
+            const d = DX[i] * DX[j] + DY[i] * DY[j];
+            // (oncoming in the same lane only at a turning circle: no waiting for each other)
+            if (d < -0.5) continue;
+            const g = ahead - (L + Lo) / 2;
+            if (g < gap) [gap, dot, by] = [g, d, o];
+          }
+      let k = Math.max(0, Math.min(1, (gap - 1.5) / 7));
+      // In the queue at a red light or behind a bus at its stop: waits as long as that takes
+      mv.queued =
+        k < 1 &&
+        dot >= 0.7 &&
+        !!by &&
+        (!!by.red || !!by.queued || (by.vt === VEHICLE.Bus && (by.stunUntil ?? 0) > now));
+      if (mv.queued) mv.held = 0;
+      else if (k === 0) {
+        mv.held = (mv.held ?? 0) + dt;
+        if ((mv.held > 3000 && dot < 0.7) || mv.held > 9000) k = 1;
+      } else mv.held = 0;
+      if (k < 1) out.set(mv, k);
+    }
+    return out;
+  }
+
+  /** Shops, cafés and businesses in and around the view (Mercator x, y pairs), on a grid of cells. */
+  private shops: number[] = [];
+  private shopGrid = new Map<number, number[]>();
+  private static SHOP_CELL = 0.000002;
+
+  /** Gather the places deliveries go to (labels of shops, food, hotels, offices in the tiles). */
+  private gatherShops(tiles: OsmTile[], keep: Box) {
+    this.shops = [];
+    this.shopGrid.clear();
+    const C = Life.SHOP_CELL;
+    for (const t of tiles)
+      for (const l of t.labels ?? []) {
+        if (l.kind !== OSM_LABEL.Shop && l.kind !== OSM_LABEL.Food && l.kind !== OSM_LABEL.Hotel) continue;
+        if (!inSpan(l.x, keep[0], keep[2]) || l.y < keep[1] || l.y > keep[3]) continue;
+        const i = this.shops.push(l.x, l.y) - 2;
+        const k = Math.floor(l.y / C) * 1e7 + Math.floor(l.x / C);
+        const list = this.shopGrid.get(k);
+        if (list) list.push(i);
+        else this.shopGrid.set(k, [i]);
+      }
+  }
+
+  /**
+   * A van or lorry in town passing a shop it serves: it pulls in at the kerb and unloads for a
+   * while, hazard lights blinking (every so often, not at every shop). True while it stops.
+   */
+  private delivery(mv: Mover, now: number) {
+    const vt = mv.vt ?? 0;
+    if ((vt !== VEHICLE.Van && vt !== VEHICLE.Truck) || !mv.path || this.host.view.zoom < 15) return false;
+    const c = mv.path.cls;
+    if (c === OSM_ROAD.Motorway || c === OSM_ROAD.Trunk) return false;
+    // Looked at about once a second
+    if (Math.floor(mv.age / 900) === Math.floor((mv.age - 34) / 900)) return false;
+    const p = mv.path.at(mv.s, mv.dir, this.pose);
+    const C = Life.SHOP_CELL;
+    const cx = Math.floor(p.x / C);
+    const cy = Math.floor(p.y / C);
+    const near = 16 / (kmPerUnit(yToLat(p.y)) * 1000);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        for (const i of this.shopGrid.get((cy + dy) * 1e7 + cx + dx) ?? []) {
+          if (i === mv.shop) continue;
+          if (Math.abs(this.shops[i] - p.x) > near || Math.abs(this.shops[i + 1] - p.y) > near) continue;
+          mv.shop = i;
+          // Not every one: a van serves a few shops along its round
+          if ((mv.look + i) % 3 !== 0) return false;
+          mv.deliver = true;
+          mv.stunUntil = now + (vt === VEHICLE.Truck ? 25000 : 12000) * (1 + Math.random());
+          return true;
+        }
+    return false;
+  }
+
+  /** Junctions with traffic lights met by the traffic lately, by where they are. */
+  private junctions: Junction[] = [];
+
+  /**
+   * How freely a car may go on towards the junction ahead (0 – 1; below 0: it stops this step
+   * altogether). Close in, the junction at the end of its road is worked out once: lights where
+   * two main roads meet, giving way where a smaller road meets a bigger one. At a red or amber
+   * light it brakes to the stop line and waits; at a give-way line it stops a moment first.
+   */
+  private junctionPace(mv: Mover, W: number, now: number, zoom: number) {
+    const path = mv.path!;
+    mv.red = false;
+    if (zoom < 15 || isEmergency(mv.vt ?? 0)) return 1;
+    const mPer = kmPerUnit(yToLat(path.pts[1])) * 1000;
+    const left = (mv.dir === 1 ? path.length - mv.s : mv.s) * mPer;
+    if (left > 45) return 1;
+    let c = mv.ctl;
+    if (!c || c.path !== path) {
+      c = mv.ctl = { path, kind: "none", stop: 0, j: null };
+      const end = path.at(mv.dir === 1 ? path.length : 0, mv.dir, { x: 0, y: 0, dx: 1, dy: 0 });
+      const net = this.nets.car;
+      const meet = net ? net.near(end.x, end.y, joinTol(W, end.y) * 1.5, path) : new Set<Path>();
+      const mine = ROAD_LEVEL[path.cls] ?? 0;
+      let most = -1;
+      for (const p of meet) most = Math.max(most, ROAD_LEVEL[p.cls] ?? 0);
+      // (a road carrying straight on into one other is no junction)
+      if (meet.size >= 2 && mine >= 2 && most >= 2) {
+        c.kind = "light";
+        c.stop = Math.max(6, Math.max(...[...meet].map((p) => ROAD_M_HALF[p.cls] ?? 4)) + 2.5) / mPer;
+        // One set of lights for the whole junction, whichever way in it is met from
+        const r = 18 / mPer;
+        let j: Junction | null = null;
+        for (const q of this.junctions)
+          if (Math.abs(wrapDx(q.x - end.x)) < r && Math.abs(q.y - end.y) < r) {
+            j = q;
+            break;
+          }
+        if (!j) {
+          const h = (Math.round(end.x * 1e6) * 73856093) ^ (Math.round(end.y * 1e6) * 19349663);
+          j = {
+            x: end.x,
+            y: end.y,
+            base: Math.atan2(end.dy, end.dx),
+            offset: Math.abs(h) % CYCLE,
+            stops: [],
+            seen: now,
+          };
+          this.junctions.push(j);
+          if (this.junctions.length > 400) this.junctions = this.junctions.filter((q) => now - q.seen < 60000);
+        }
+        c.j = j;
+        // Its stop line, once for each way in
+        const a = Math.atan2(end.dy, end.dx);
+        if (j.stops.length < 8 && !j.stops.some((s) => Math.cos(Math.atan2(s.dy, s.dx) - a) > 0.9)) {
+          const at = path.at(mv.dir === 1 ? path.length - c.stop : c.stop, mv.dir, {
+            x: 0,
+            y: 0,
+            dx: 1,
+            dy: 0,
+          });
+          j.stops.push({ x: at.x, y: at.y, dx: at.dx, dy: at.dy, side: mv.left ? -1 : 1 });
+        }
+      } else if (meet.size >= 1 && most > mine && mine <= 1) {
+        c.kind = "yield";
+        c.stop = (Math.max(...[...meet].map((p) => ROAD_M_HALF[p.cls] ?? 4)) + 1.5) / mPer;
+      }
+    }
+    if (c.kind === "none" || c.done) return 1;
+    // Metres to its stop line
+    const d = left - c.stop * mPer;
+    if (d < -1) {
+      c.done = true;
+      return 1;
+    }
+    if (c.kind === "yield") {
+      if (d > 0.4) return Math.max(0.25, Math.min(1, d / 15));
+      // A look both ways, then on
+      c.done = true;
+      mv.stunUntil = now + 800 + Math.random() * 1500;
+      return -1;
+    }
+    const j = c.j!;
+    j.seen = now;
+    const a = Math.atan2(path.at(mv.s, mv.dir, this.pose).dy, this.pose.dx);
+    const light = lightFor(j, a, now);
+    // Green: on; amber: on if too close to stop; red: brake to the line
+    if (light === 0 || (light === 1 && d < 6)) return 1;
+    mv.red = d < 20;
+    if (d <= 0.3) return -1;
+    return Math.max(0, Math.min(1, (d - 0.3) / 14));
   }
 
   private move(dt: number, W: number, mPerCss: number) {
     const host = this.host;
+    const now = performance.now();
+    const holds = this.carHolds(dt);
+    const v = host.view;
+    // What is on screen (with a little margin): what reaches a dead end out of sight has driven on
+    const hw = (v.width / 2 + 60) / W;
+    const hh = (v.height / 2 + 60) / W;
+    const seen = (x: number, y: number) => Math.abs(wrapDx(x - v.cx)) < hw && Math.abs(y - v.cy) < hh;
     for (const mv of this.movers) {
       mv.age += dt;
-      if (mv.stunUntil && performance.now() < mv.stunUntil) continue;
+      const lead = mv.lead;
+      if (lead) {
+        // Beside the one they walk with, on the kerb side, at the same pace
+        mv.path = lead.path;
+        mv.s = lead.s;
+        mv.dir = lead.dir;
+        mv.stunUntil = lead.stunUntil;
+        const ls = lead.side ?? 0;
+        mv.side = ls + (ls > 0.5 ? -0.6 : 0.6);
+        continue;
+      }
+      if (mv.stunUntil && now < mv.stunUntil) continue;
       const step = (speedFor(mv.kind, mPerCss) * mv.speed * classPace(mv) * dt) / 1000 / W;
       if (mv.path) {
-        if (mv.path.stops && mv.train && mv.train.service !== "freight" && this.station(mv, step)) continue;
-        mv.s += step * mv.dir;
+        const stopper =
+          mv.kind === "train"
+            ? !!mv.train && mv.train.service !== "freight"
+            : mv.kind === "tram" || (mv.kind === "car" && mv.vt === VEHICLE.Bus);
+        if (mv.path.stops && stopper && this.station(mv, step)) continue;
+        // Shared minibuses, taxis and three-wheelers pull in wherever someone waves them down
+        if (
+          mv.kind === "car" &&
+          (mv.vt === VEHICLE.Minibus || mv.vt === VEHICLE.Taxi || mv.vt === VEHICLE.Rickshaw) &&
+          Math.random() < dt / (mv.vt === VEHICLE.Minibus ? 20000 : 60000)
+        ) {
+          mv.stunUntil = performance.now() + 3000 + Math.random() * 6000;
+          mv.deliver = true;
+          continue;
+        }
+        if (mv.deliver) mv.deliver = false;
+        // Vans and lorries stop at the shops, cafés and businesses they serve
+        if (mv.kind === "car" && this.delivery(mv, now)) continue;
+        let pace = 1;
+        if (mv.kind === "walker") {
+          // Crossing the street (no further along meanwhile), or easing onto the pavement
+          if (mv.side !== undefined && mv.sideTo !== undefined && mv.side !== mv.sideTo) {
+            const d = mv.sideTo - mv.side;
+            const st = (1.3 * mv.speed * dt) / 1000;
+            const crossing = Math.sign(mv.side) !== Math.sign(mv.sideTo);
+            mv.side = Math.abs(d) <= st ? mv.sideTo : mv.side + Math.sign(d) * st;
+            if (crossing) continue;
+          }
+          // Now and then a stop: a shop window, a word with someone, a look at the phone
+          if (Math.random() < dt / 45000) {
+            mv.stunUntil = now + 1500 + Math.random() * 6000;
+            continue;
+          }
+        } else if (mv.kind === "car") {
+          if (holds) pace = holds.get(mv) ?? 1;
+          pace = Math.min(pace, this.junctionPace(mv, W, now, v.zoom));
+          if (pace < 0) continue;
+        }
+        mv.s += step * pace * mv.dir;
         const end = mv.dir === 1 ? mv.s >= mv.path.length : mv.s <= 0;
         if (end) {
           const at = mv.path.at(mv.s, mv.dir, this.pose);
           // Trains keep to their own tracks: the main line's off the sidings, the shunters on them
           const keep = mv.kind === "train" ? (mv.path.cls === RAIL.Siding ? onSiding : offSiding) : undefined;
-          let next =
-            this.nets[mv.kind]?.continueFrom(at.x, at.y, at.dx, at.dy, joinTol(W, at.y), mv.path, keep) ?? null;
           // Never the wrong way down a one-way road
-          if (next && next.path.oneway && next.dir !== next.path.oneway) next = null;
-          if (!next && mv.path.oneway) {
+          const ok = mv.kind === "car" ? oneWayOk : undefined;
+          const next =
+            this.nets[mv.kind]?.continueFrom(at.x, at.y, at.dx, at.dy, joinTol(W, at.y), mv.path, keep, ok) ?? null;
+          if (!next && !seen(at.x, at.y) && mv.kind !== "cabin" && mv.path.cls !== RAIL.Siding) {
+            // Out of sight where the streets and tracks gathered end: it has gone on its way
+            mv.age = Infinity;
+            continue;
+          }
+          if (!next && mv.kind === "car" && mv.path.oneway) {
             // Nowhere to go on a one-way road: this car leaves (another arrives elsewhere)
             mv.age = Infinity;
             continue;
@@ -2211,11 +3368,20 @@ export class Life {
             mv.path = next.path;
             mv.s = next.s;
             mv.dir = next.dir;
+            if (mv.kind === "walker") {
+              // A real corner (not the same street carrying on past a side turning)
+              const p = next.path.at(next.s, next.dir, { x: 0, y: 0, dx: 1, dy: 0 });
+              this.atCorner(mv, v.zoom, now, p.dx * at.dx + p.dy * at.dy < 0.85);
+            }
           } else {
             // The end of the line: back the way it came (a shunter waits a while for the points first)
             mv.back = undefined;
             mv.dir = mv.dir === 1 ? -1 : 1;
+            // (a walker turning round keeps to the pavement it was on)
+            if (mv.side !== undefined) mv.side = mv.sideTo = -mv.side;
             if (mv.path.cls === RAIL.Siding) mv.stunUntil = performance.now() + 6000 + Math.random() * 9000;
+            // A train at its terminus waits at the buffers before heading back out
+            else if (mv.kind === "train" || mv.kind === "tram") mv.stunUntil = now + 15000 + Math.random() * 15000;
             mv.s = Math.max(0, Math.min(mv.path.length, mv.s));
           }
         }
@@ -2257,21 +3423,37 @@ export class Life {
         mv.y += mv.hy * step;
         continue;
       }
-      // Ships: keep going while there is water ahead, turn away from land, wander a little
-      const look = 12 / W;
-      if (host.waterAt(mv.x + mv.hx * look, mv.y + mv.hy * look) === false) {
-        const a0 = Math.atan2(mv.hy, mv.hx);
+      // Moored at a quay: stays put while the cranes work
+      if (mv.speed === 0) continue;
+      // Ships: keep going while the water ahead takes the whole hull, turn away from land (the
+      // bow half a ship's length on, and both sides), wander a little
+      const [hl, hb] = this.hullReach(mv.y, mv.size, W, 0);
+      const ahead = (a: number) =>
+        this.hullClear(
+          mv.x + Math.cos(a) * hl * 0.5,
+          mv.y + Math.sin(a) * hl * 0.5,
+          Math.cos(a),
+          Math.sin(a),
+          hl,
+          hb,
+          0
+        );
+      const a0 = Math.atan2(mv.hy, mv.hx);
+      if (!ahead(a0)) {
         let turned = false;
-        for (const da of [0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 2, -2, Math.PI]) {
-          const a = a0 + da;
-          if (host.waterAt(mv.x + Math.cos(a) * look, mv.y + Math.sin(a) * look) !== false) {
-            mv.hx = Math.cos(a);
-            mv.hy = Math.sin(a);
+        for (const da of [0.3, -0.3, 0.6, -0.6, 1, -1, 1.5, -1.5, 2.2, -2.2, Math.PI]) {
+          if (ahead(a0 + da)) {
+            mv.hx = Math.cos(a0 + da);
+            mv.hy = Math.sin(a0 + da);
             turned = true;
             break;
           }
         }
-        if (!turned) continue;
+        if (!turned) {
+          // Boxed in (a basin too tight for it): it waits there, and out of sight leaves for good
+          if (!seen(mv.x, mv.y)) mv.age = Infinity;
+          continue;
+        }
       } else if (mv.steer !== undefined && this.extras?.lanes) {
         // Following the lane: now and then look ahead for where it runs, and turn gently that way
         const a0 = Math.atan2(mv.hy, mv.hx);
@@ -2324,10 +3506,22 @@ export class Life {
     sky?.drawWater(ctx, this.skyFrame);
     this.drawPlants(v, W, u, sx, sy, px, mPerCss);
     flush();
+    // Metros under the city are drawn faint, as if seen through the streets
+    let ghost = false;
+    const solid = () => {
+      if (!ghost) return;
+      flush();
+      ctx.globalAlpha = 1;
+      ghost = false;
+    };
     for (const kind of order) {
+      solid();
       // The timetabled ferries with the other boats, the timetabled trains over the local ones
       if (kind === "walker") this.drawFerries(v, W, u, sx, sy, px, dev);
-      if (kind === "plane") this.drawTimetabled(v, W, u, sx, sy, px, mPerCss);
+      if (kind === "plane") {
+        this.drawTimetabled(v, W, u, sx, sy, px, mPerCss);
+        this.drawHelis(v, W, dpr, u, dev, px, ox, oy, flush);
+      }
       if (kind === "plane" && this.play.active) {
         this.drawPlay(ctx, v, W, u, dev, px, flush);
         flush();
@@ -2344,8 +3538,13 @@ export class Life {
         flush();
         this.drawMarker(ctx, v, W, dpr);
       }
+      if (kind === "car") {
+        this.drawJunctions(v, W, dpr, dev, px, ox, oy);
+        this.drawErrands(v, W, dpr, dev, px, ox, oy);
+      }
       for (const mv of this.movers) {
         if (mv.kind !== kind) continue;
+        solid();
         const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y, dx: mv.hx, dy: mv.hy };
         // A ferry keeps to the water (its line may cut across the drawn shore, away from its quays)
         if (kind === "ferry" && !this.toWater(at, 10 / W)) continue;
@@ -2353,11 +3552,9 @@ export class Life {
         // One-way carriageways: a lane either side of the middle; two-way roads: the right-hand lane
         const side =
           kind === "car"
-            ? mv.path?.oneway
-              ? (mv.look & 1 ? 1 : -1) * 1.75
-              : 1.8
+            ? laneSide(mv)
             : kind === "walker"
-              ? (mv.look & 1 ? 1 : -1) * (mv.look & 2 ? 4.6 : 1)
+              ? (mv.side ?? (mv.look & 1 ? 1 : -1) * 4.6)
               : kind === "cabin"
                 ? // Up one rope, down the other (to the right, like the traffic)
                   ropeGap(mv.path?.cls ?? AERIAL.Gondola)
@@ -2368,9 +3565,16 @@ export class Life {
         const Y = Math.round(fys / u) * u;
         const reach = Math.max(40 * u, dev(sizeOf(mv)[0]) * (kind === "train" ? mv.size : 1));
         if (X < -reach || Y < -reach || X > this.canvas.width + reach || Y > this.canvas.height + reach) continue;
+        // Under a tree's crown a pedestrian is out of sight
+        if (kind === "walker" && this.underTree(fxs / dpr, fys / dpr, v, W)) continue;
         const dark = host.darkAt(at.x, at.y) > 0.5;
+        if (kind === "train" && mv.path?.cls === RAIL.Subway) {
+          flush();
+          ctx.globalAlpha = 0.3;
+          ghost = true;
+        }
         // At night everything but the street traffic gets its dark outline
-        const outline = dark && kind !== "car" && kind !== "walker";
+        const outline = dark && kind !== "car" && kind !== "walker" && !ghost;
         // Close up, drawn to its real size and turned to its exact heading
         const L = dev(sizeOf(mv)[0]);
         // (boats keep their little hand-drawn sprite until they are big enough to show their decks)
@@ -2384,8 +3588,31 @@ export class Life {
         const P = (a: number, b: number, c: string) =>
           px(X + (fx * a - fy * b) * u, Y + (fy * a + fx * b) * u, c, outline);
         if (kind === "train" || kind === "tram") this.drawTrain(mv, at, W, u, dark, sx, sy, px, mPerCss, v.zoom);
-        else if (kind === "walker") P(0, 0, PEOPLE[mv.look % PEOPLE.length]);
-        else if (kind === "car") {
+        else if (kind === "walker")
+          this.drawFolk(fxs, fys, at.dx, at.dy, mv.look, mv.look % 5 === 0 ? ROLE.Shopper : ROLE.Folk, 0, dev, px);
+        else if (kind === "car" && (mv.vt ?? 0) >= VEHICLE.Moto) {
+          // From afar: a two-wheeler is a speck in its rider's shirt, the rest a pixel or two in
+          // their colour; blue lights blink
+          const vt = mv.vt!;
+          const st = this.styleAt(at.x, at.y);
+          const blink = isEmergency(vt) && ((performance.now() / 160 + mv.look) | 0) % 2 === 0;
+          const c =
+            vt === VEHICLE.FireEngine
+              ? st.fire
+              : vt === VEHICLE.Ambulance
+                ? st.amb
+                : vt === VEHICLE.Rickshaw
+                  ? st.rick
+                  : vt === VEHICLE.Minibus
+                    ? st.mini
+                    : vt === VEHICLE.Tractor
+                      ? TRACTORS[mv.look % TRACTORS.length]
+                      : PEOPLE[(mv.look >> 3) % PEOPLE.length];
+          if (blink) P(0, 0, "#5aa8ff");
+          else if (dark) P(0, 0, mv.dir === 1 ? "#ffe9a0" : "#ff4a33");
+          else P(0, 0, c);
+          if ((vt === VEHICLE.FireEngine || vt === VEHICLE.Minibus) && v.zoom >= 13) P(-1, 0, dark ? "#3a3d44" : c);
+        } else if (kind === "car") {
           const vt = mv.vt ?? 0;
           const style = vt === VEHICLE.Taxi || vt === VEHICLE.Bus ? this.styleAt(at.x, at.y) : null;
           const c =
@@ -2395,7 +3622,7 @@ export class Life {
                 ? style!.bus
                 : vt === VEHICLE.Van
                   ? VANS[mv.look % VANS.length]
-                  : LIVERIES.car[mv.look % LIVERIES.car.length];
+                  : this.carColour(mv.look, at.x, at.y);
           if (dark) {
             P(0, 0, mv.dir === 1 ? "#ffe9a0" : "#ff4a33");
             if (vt >= VEHICLE.Truck) P(-1, 0, "#3a3d44");
@@ -2488,20 +3715,323 @@ export class Life {
     return s;
   }
 
+  /**
+   * A fire engine or ambulance pulling out from its station at (x, y): onto the nearest street the
+   * traffic drives (within 60 m), heading off one way or the other.
+   */
+  private pullOut(x: number, y: number, vt: number) {
+    const net = this.nets.car;
+    if (!net || this.hidden.has("car")) return;
+    const max = 60 / (kmPerUnit(yToLat(y)) * 1000);
+    let best: Path | null = null;
+    let bestS = 0;
+    let bestD = max * max;
+    for (const path of net.paths) {
+      const p = path.pts;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const ex = p[i + 2] - p[i];
+        const ey = p[i + 3] - p[i + 1];
+        const l2 = ex * ex + ey * ey;
+        if (!l2) continue;
+        const t = Math.max(0, Math.min(1, ((x - p[i]) * ex + (y - p[i + 1]) * ey) / l2));
+        const d = (p[i] + ex * t - x) ** 2 + (p[i + 1] + ey * t - y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = path;
+          bestS = path.cum[i / 2] + Math.sqrt(l2) * t;
+        }
+      }
+    }
+    if (!best) return;
+    // Out only when the street is clear there
+    const at = best.at(bestS, 1, { x: 0, y: 0, dx: 1, dy: 0 });
+    const room = 12 / (kmPerUnit(yToLat(y)) * 1000);
+    for (const o of this.movers)
+      if (o.kind === "car" && o.path) {
+        const q = o.path.at(o.s, o.dir, this.pose);
+        if (Math.abs(wrapDx(q.x - at.x)) < room && Math.abs(q.y - at.y) < room) return;
+      }
+    this.movers.push({
+      kind: "car",
+      path: best,
+      s: bestS,
+      dir: best.oneway ? (best.oneway as 1 | -1) : Math.random() < 0.5 ? 1 : -1,
+      x: 0,
+      y: 0,
+      hx: 1,
+      hy: 0,
+      tx: 0,
+      ty: 0,
+      speed: 1.5,
+      look: Math.floor(Math.random() * 1000),
+      size: 1,
+      vt,
+      trail: [],
+      age: 0,
+      left: DRIVE_LEFT.has(this.countryOf(x, y)),
+    });
+  }
+
+  private traffics = new Map<string, Traffic>();
+  /** The street life where (x, y) is: how busy the roads and pavements are, what drives on them. */
+  trafficAt(x: number, y: number) {
+    const a3 = this.countryOf(x, y);
+    let t = this.traffics.get(a3);
+    if (!t) this.traffics.set(a3, (t = trafficOf(a3)));
+    return t;
+  }
+
+  /** A private car's colour: white as often as the region's cars are, otherwise the usual mix. */
+  carColour(look: number, x: number, y: number) {
+    return (look % 100) / 100 < this.trafficAt(x, y).white ? "#efeee8" : LIVERIES.car[look % LIVERIES.car.length];
+  }
+
   /** A road vehicle's sprite: kind `vt`, livery `look`, in the style of the country at (x, y). */
   vehicleSprite(vt: number, look: number, x: number, y: number, dark: boolean): Sprite {
-    const c = LIVERIES.car[look % LIVERIES.car.length];
+    const c = this.carColour(look, x, y);
+    if (vt >= VEHICLE.Moto) {
+      const s = this.styleAt(x, y);
+      // Blue lights flash about three times a second, each vehicle in its own beat
+      const flash = ((performance.now() / 160 + look) | 0) % 2 === 0;
+      if (vt === VEHICLE.FireEngine) return fireEngine(s.fire, flash, dark);
+      if (vt === VEHICLE.Ambulance) return ambulance(s.amb, s.ambStripe, flash, dark);
+      if (vt === VEHICLE.Rickshaw) return rickshaw(s.rick, s.canopy, dark);
+      if (vt === VEHICLE.Minibus) return minibus(s.mini, s.band, look, dark);
+      if (vt === VEHICLE.Tractor) return tractor(TRACTORS[look % TRACTORS.length], (look & 2) > 0, dark);
+      const motor = vt === VEHICLE.Moto;
+      const helmet = ["#2a2c33", "#e6e1d6", "#c8281e", "#1f4fa0", "#f0c419"][(look >> 4) % 5];
+      return rider(
+        motor,
+        motor ? c : ["#2a2c33", "#1f4fa0", "#c8281e", "#5c7a52"][(look >> 2) & 3],
+        PEOPLE[(look >> 3) % PEOPLE.length],
+        motor ? helmet : HAIR[(look >> 5) % HAIR.length],
+        dark
+      );
+    }
     if (vt === VEHICLE.Taxi) {
       const s = this.styleAt(x, y);
       return taxi(s.taxi, s.sign, dark);
     }
     if (vt === VEHICLE.Van) return van(VANS[look % VANS.length], dark);
-    if (vt === VEHICLE.Truck) return truck(c, TRAILERS[(look >> 3) % TRAILERS.length], (look & 4) > 0, dark);
+    if (vt === VEHICLE.Truck) {
+      // Box trailers most, then tankers, containers, flatbeds and tippers
+      const kind = [0, 0, 1, 2, 2, 3, 4][(look >> 5) % 7];
+      if (!kind) return truck(c, TRAILERS[(look >> 3) % TRAILERS.length], (look & 4) > 0, dark);
+      const body =
+        kind === 1
+          ? ["#c9ccd2", "#e6e1d6", "#f0c419"][look % 3]
+          : kind === 2
+            ? LIVERIES.cargo[look % LIVERIES.cargo.length]
+            : kind === 3
+              ? ["#b08a5a", "#8a8f96", "#5c7a52"][look % 3]
+              : ["#c9b48a", "#8a8478", "#6a5e52"][look % 3];
+      return lorry(c, body, kind, dark);
+    }
     if (vt === VEHICLE.Bus) {
       const s = this.styleAt(x, y);
       return bus(s.bus, s.stripe, s.double, dark);
     }
     return car(c, dark);
+  }
+
+  /**
+   * Someone on foot with their feet at device pixel (X, Y), heading (dx, dy): a little figure (head
+   * and face, shirt and arms, legs stepping, shoes, bag, a job's hat) wherever one fits without
+   * standing more than about three times their height; further out a figure three pixels tall
+   * (hair, shirt, legs); furthest out a speck in their shirt's colour.
+   */
+  private drawFolk(
+    X: number,
+    Y: number,
+    dx: number,
+    dy: number,
+    look: number,
+    role: number,
+    step: number,
+    dev: (m: number) => number,
+    px: Px,
+    outline = false,
+    aim = false,
+    f = figureOf(look, role)
+  ) {
+    const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+    const tall = dev(1.7);
+    const q0 = Math.max(1, Math.round(dpr));
+    const q = Math.max(q0, Math.round(tall / 9));
+    const snap = (n: number, k: number) => Math.round(n / k) * k;
+    // (in the game people may stand a little taller, to be read at a glance)
+    if (9 * q <= tall * (this.play.active ? 5 : 3.5))
+      drawFigure(px, snap(X, q), snap(Y, q), q, dx, dy, f, step, outline, aim);
+    else if (3 * q0 <= tall * 7) {
+      const x = snap(X, q0);
+      const y = snap(Y, q0);
+      px(x, y - 3 * q0, f.hat ?? f.hair, outline, q0);
+      px(x, y - 2 * q0, f.shirt, outline, q0);
+      px(x, y - q0, step >= 0 && step & 1 ? f.shoes : f.legs, outline, q0);
+    } else px(snap(X, q0), snap(Y, q0), f.shirt, outline, Math.max(q0, 2));
+  }
+
+  /**
+   * The container cranes on the quay beside a moored ship (its centre at device pixel X, Y): each
+   * on its legs on the quay, its boom out over the ship, the trolley running out and back with a
+   * box in turn.
+   */
+  private drawCranes(mv: Mover, X: number, Y: number, dev: (m: number) => number, u: number, px: Px, dark: boolean) {
+    const [L, B] = SIZE.ship;
+    const len = mv.size === 2 ? L : L * 0.6;
+    const qx = Math.cos(mv.tx);
+    const qy = Math.sin(mv.tx);
+    const ax = -qy;
+    const ay = qx;
+    const snap = (n: number) => Math.round(n / u) * u;
+    const line = (x0: number, y0: number, x1: number, y1: number, c: string) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / u));
+      for (let i = 0; i <= n; i++) px(snap(x0 + ((x1 - x0) * i) / n), snap(y0 + ((y1 - y0) * i) / n), c, dark);
+    };
+    const now = performance.now();
+    const n = mv.size === 2 ? 3 : 2;
+    const paint = mv.look & 1 ? "#e8862a" : "#3a6fb0";
+    for (let k = 0; k < n; k++) {
+      // Along the quay at its own place, landward of the ship's side
+      const a = ((k + 0.5) / n - 0.5) * len * 0.8;
+      const cx = X + dev(a) * ax + dev(B / 2 + 12) * qx;
+      const cy = Y + dev(a) * ay + dev(B / 2 + 12) * qy;
+      // Four legs on the quay
+      for (const [p, r] of [
+        [-7, -6],
+        [-7, 6],
+        [7, -6],
+        [7, 6],
+      ])
+        px(
+          snap(cx + dev(p) * ax + dev(r) * qx),
+          snap(cy + dev(p) * ay + dev(r) * qy),
+          "#3a3d44",
+          dark,
+          Math.max(u, snap(dev(1.2)))
+        );
+      // The boom, from behind the legs out over the ship
+      const back = 18;
+      const out = B + 18;
+      line(cx + dev(back) * qx, cy + dev(back) * qy, cx - dev(out) * qx, cy - dev(out) * qy, paint);
+      line(
+        cx + dev(back) * qx + dev(1.5) * ax,
+        cy + dev(back) * qy + dev(1.5) * ay,
+        cx - dev(out) * qx + dev(1.5) * ax,
+        cy - dev(out) * qy + dev(1.5) * ay,
+        paint
+      );
+      // The trolley going out and back, a container under it on the way in
+      const t = 0.5 + 0.5 * Math.sin(now / 3500 + mv.look + k * 2.1);
+      const s = back - (back + out) * t;
+      const tx = cx + dev(s) * qx + dev(0.75) * ax;
+      const ty = cy + dev(s) * qy + dev(0.75) * ay;
+      const box = Math.cos(now / 3500 + mv.look + k * 2.1) < 0;
+      const w = Math.max(u, snap(dev(box ? 2.4 : 1.5)));
+      px(snap(tx), snap(ty), box ? LIVERIES.cargo[(mv.look + k) % LIVERIES.cargo.length] : "#23252b", dark, w);
+    }
+  }
+
+  /** A dog out for a walk a step ahead of its owner (feet at X, Y, heading dx, dy), close up only. */
+  private drawDog(
+    X: number,
+    Y: number,
+    dx: number,
+    dy: number,
+    look: number,
+    step: number,
+    dev: (m: number) => number,
+    px: Px
+  ) {
+    const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+    const tall = dev(1.7);
+    const q = Math.max(Math.max(1, Math.round(dpr)), Math.round(tall / 9));
+    if (9 * q > tall * 3.5) return;
+    const coat = ["#6b4a2e", "#2a2620", "#d9c9a8", "#a8743e"][(look >> 2) & 3];
+    const snap = (n: number) => Math.round(n / q) * q;
+    // Out ahead on its lead, to one side
+    const x = snap(X + dx * dev(0.8) - dy * dev(0.35));
+    const y = snap(Y + dy * dev(0.8) + dx * dev(0.35));
+    // From the side when going across the screen, otherwise end on
+    const side = Math.abs(dx) >= Math.abs(dy);
+    const f = dx >= 0 ? 1 : -1;
+    if (side) {
+      for (let a = -1; a <= 1; a++) px(x + a * q * f, y - 2 * q, coat, false, q);
+      px(x + 2 * q * f, y - 3 * q, coat, false, q);
+      px(x - 2 * q * f, y - 3 * q, coat, false, q);
+      px(x + (step & 1 ? 1 : -1) * q * f, y - q, coat, false, q);
+      px(x + (step & 1 ? -1 : 1) * q * f, y - q, coat, false, q);
+    } else {
+      px(x, y - 3 * q, coat, false, q);
+      px(x, y - 2 * q, coat, false, q);
+      px(x + (step & 1 ? q : -q), y - q, coat, false, q);
+    }
+  }
+
+  /** The people going in and out of the buildings (drawn under the traffic, over the street walkers). */
+  private drawErrands(v: View, W: number, dpr: number, dev: (m: number) => number, px: Px, ox: number, oy: number) {
+    const list = this.errands.people;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    // Waiting at the stops, standing still and facing the street
+    for (const w of this.errands.waiters()) {
+      const X = ((v.cx + wrapDx(w.x - v.cx)) * W + ox) * dpr;
+      const Y = (w.y * W + oy) * dpr;
+      if (X < -20 || Y < -20 || X > cw + 20 || Y > ch + 20 || this.underTree(X / dpr, Y / dpr, v, W)) continue;
+      this.drawFolk(X, Y, w.dx, w.dy, w.look, w.look % 4 === 0 ? ROLE.Office : ROLE.Folk, -1, dev, px);
+    }
+    for (const e of list) {
+      const at = Errands.at(e);
+      const X = ((v.cx + wrapDx(at.x - v.cx)) * W + ox) * dpr;
+      const Y = (at.y * W + oy) * dpr;
+      if (X < -20 || Y < -20 || X > cw + 20 || Y > ch + 20 || this.underTree(X / dpr, Y / dpr, v, W)) continue;
+      this.drawFolk(X, Y, at.dx, at.dy, e.look, e.role, Math.floor(e.s / 0.5) & 3, dev, px);
+    }
+  }
+
+  /**
+   * The traffic lights at the junctions the traffic has met lately: a white stop line across each
+   * way in and, at its kerb, the signal showing red, amber or green to that way.
+   */
+  private drawJunctions(v: View, W: number, dpr: number, dev: (m: number) => number, px: Px, ox: number, oy: number) {
+    if (v.zoom < 17 || this.hidden.has("car")) return;
+    const now = performance.now();
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const q = Math.max(Math.round(dpr), Math.round(dev(0.35)));
+    const snap = (n: number) => Math.round(n / q) * q;
+    const at = (x: number, y: number) => [((v.cx + wrapDx(x - v.cx)) * W + ox) * dpr, (y * W + oy) * dpr] as const;
+    for (const j of this.junctions) {
+      if (now - j.seen > 45000) continue;
+      const [JX, JY] = at(j.x, j.y);
+      if (JX < -200 || JY < -200 || JX > cw + 200 || JY > ch + 200) continue;
+      for (const st of j.stops) {
+        const [X, Y] = at(st.x, st.y);
+        // Right (or left) of the road's line: the lane coming in
+        const rx = -st.dy * st.side;
+        const ry = st.dx * st.side;
+        for (let m = 0.2; m <= 3.6; m += Math.max(0.15, q / dev(1)))
+          px(snap(X + rx * dev(m)), snap(Y + ry * dev(m)), "#f4f1ea", false, q);
+        // The signal on its post at the kerb, lit for this way in
+        const light = lightFor(j, Math.atan2(st.dy, st.dx), now);
+        const sx = snap(X + rx * dev(4.4));
+        const sy = snap(Y + ry * dev(4.4));
+        px(sx, sy, "#23252b", false, q * 2);
+        px(
+          sx + Math.round(q / 2),
+          sy + Math.round(q / 2),
+          light === 0 ? "#3ddc5a" : light === 1 ? "#ffb020" : "#ff3a2a",
+          false,
+          q
+        );
+      }
+    }
+  }
+
+  /** Whether the map draws a tree's crown at CSS pixel (X, Y) of the view: who walks there is beneath it. */
+  private underTree(X: number, Y: number, v: View, W: number) {
+    if (!this.host.treeAt || v.zoom < 16) return false;
+    return this.host.treeAt(v.cx + (X - v.width / 2) / W, v.cy + (Y - v.height / 2) / W);
   }
 
   private drawLife(
@@ -2552,7 +4082,19 @@ export class Life {
       return;
     }
     if (kind === "walker") {
-      px(Math.floor(X / u) * u, Math.floor(Y / u) * u, PEOPLE[mv.look % PEOPLE.length]);
+      // Big enough to see: a person stepping along; smaller, a speck in their shirt's colour
+      const stood = (mv.stunUntil ?? 0) > performance.now();
+      // Crossing the street: facing across it, stepping as they go
+      const across = mv.side !== undefined && mv.sideTo !== undefined && Math.sign(mv.side) !== Math.sign(mv.sideTo);
+      const k = across ? Math.sign(mv.sideTo! - mv.side!) : 0;
+      const step = stood
+        ? -1
+        : (Math.floor(((across ? mv.side! : mv.s * kmPerUnit(yToLat(at.y)) * 1000) * (across ? k : 1)) / 0.4) +
+            mv.look) &
+          3;
+      const [hx, hy] = across ? [-at.dy * k, at.dx * k] : [at.dx, at.dy];
+      this.drawFolk(X, Y, hx, hy, mv.look, mv.look % 5 === 0 ? ROLE.Shopper : ROLE.Folk, step, dev, px);
+      if (mv.look % 11 === 4 && !mv.lead) this.drawDog(X, Y, hx, hy, mv.look, step, dev, px);
       return;
     }
     let sp: Sprite;
@@ -2562,7 +4104,7 @@ export class Life {
       sp = this.vehicleSprite(mv.vt ?? 0, mv.look, at.x, at.y, dark);
       shadow = Math.max(u * 0.5, dev(0.35));
     } else if (kind === "sail") sp = yacht(mv.look & 1 ? 1 : -1, dark, true);
-    else if (kind === "ship") sp = ship(mv.look, mv.size === 2, dark, true);
+    else if (kind === "ship") sp = ship(mv.look, mv.size === 2, dark, mv.speed > 0);
     else if (kind === "ferry") sp = ferry(LOCAL_FERRY, dark, true);
     else if (kind === "cabin") sp = cabin(mv.path?.cls ?? AERIAL.Gondola, mv.look, dark);
     else if (kind === "barge")
@@ -2575,6 +4117,21 @@ export class Life {
       shadow = dark ? 0 : 18 * dpr;
     }
     drawSprite(sp, X, Y, at.dx, at.dy, k, u, px, outline, cw, ch, shadow);
+    if (kind === "ship" && mv.speed === 0) this.drawCranes(mv, X, Y, dev, u, px, dark);
+    if (kind === "car" && mv.deliver && ((performance.now() / 420) | 0) % 2 === 0) {
+      // Hazard lights: amber at each corner
+      const [L, B] = sizeOf(mv);
+      const q = Math.max(u, Math.round(dev(0.35) / u) * u);
+      for (const a of [L / 2 - 0.2, -L / 2 + 0.2])
+        for (const b of [B / 2 - 0.15, -B / 2 + 0.15])
+          px(
+            Math.round((X + dev(a) * at.dx - dev(b) * at.dy) / u) * u,
+            Math.round((Y + dev(a) * at.dy + dev(b) * at.dx) / u) * u,
+            "#ffb020",
+            false,
+            q
+          );
+    }
   }
 
   private drawTrain(

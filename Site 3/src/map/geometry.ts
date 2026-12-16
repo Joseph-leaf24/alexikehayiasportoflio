@@ -627,6 +627,44 @@ export function walkFeature(
   });
 }
 
+/** Each line of a feature as walkFeature walks it: its length, and its two ends with the way out of each. */
+export interface LineEnds {
+  len: number;
+  /** Start point and the unit direction pointing away from the line there. */
+  ax: number;
+  ay: number;
+  atx: number;
+  aty: number;
+  /** End point and the unit direction pointing away from the line there. */
+  bx: number;
+  by: number;
+  btx: number;
+  bty: number;
+}
+
+export function featureEnds(layer: Layer, f: number, g: Grid): LineEnds[] {
+  const out: LineEnds[] = [];
+  let cur: LineEnds | null = null;
+  eachSegment(layer, f, g, (ax, ay, bx, by, first) => {
+    const len = Math.hypot(bx - ax, by - ay);
+    if (first || !cur) {
+      cur = { len: 0, ax, ay, atx: 0, aty: 0, bx, by, btx: 0, bty: 0 };
+      out.push(cur);
+    }
+    if (!len) return;
+    if (!cur.len) {
+      cur.atx = (ax - bx) / len;
+      cur.aty = (ay - by) / len;
+    }
+    cur.len += len;
+    cur.bx = bx;
+    cur.by = by;
+    cur.btx = (bx - ax) / len;
+    cur.bty = (by - ay) / len;
+  });
+  return out;
+}
+
 /** Set one pixel (when inside the grid). */
 export function plot(out: Uint8Array, size: number, x: number, y: number, value: number) {
   const i = Math.floor(x);

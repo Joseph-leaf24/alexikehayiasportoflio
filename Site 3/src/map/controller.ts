@@ -18,6 +18,7 @@ import {
 import {
   clampView,
   fillZoom,
+  kmPerUnit,
   fitZoom,
   screenToWorld,
   tileZoom,
@@ -34,7 +35,7 @@ import {
 } from "./mercator";
 import { LABELS_DARK, LABELS_LIGHT, STYLES, css, night, type LabelTheme, type StyleName } from "./palette";
 import { OSM_LABEL } from "./osmCodes";
-import { FEAT, TOWN_ZOOM, bayer, renderTile } from "./render";
+import { FEAT, TOWN_ZOOM, bayer, renderTile, townRadiusKm } from "./render";
 import { DETAIL_FROM, type ColourStore } from "./colour";
 import { BIOME_NAMES, NO_BIOME, biomeAt } from "./biome";
 import type { Elevation } from "./dem";
@@ -203,7 +204,18 @@ export class MapController {
 
   /** The tile zoom the view draws from (see tileZoom in mercator.ts). */
   get tileZoom() {
-    return tileZoom(this.view.zoom, this.tilePx, this.data.meta.art, this.dpr, MAX_ZOOM);
+    const tz = tileZoom(this.view.zoom, this.tilePx, this.data.meta.art, this.dpr, MAX_ZOOM);
+    return this.detailCap === null ? tz : Math.min(tz, this.detailCap);
+  }
+
+  /** The finest tile zoom drawn while play mode moves very fast (null: no limit). */
+  protected detailCap: number | null = null;
+
+  /** Draw no finer than tile zoom `z` (null: as the view wants): coarser tiles keep up at speed. */
+  setDetailCap(z: number | null) {
+    if (z === this.detailCap) return;
+    this.detailCap = z;
+    this.requestFrame();
   }
 
   /** The zoom that shows the whole world (the home view) in the current viewport. */
@@ -506,6 +518,36 @@ export class MapController {
       return k === FEAT.Sea || k === FEAT.Lake;
     }
     return null;
+  }
+
+  /**
+   * The people of the biggest town or city whose built-up area reaches a Mercator point (0 out in
+   * the country), from the places loaded so far.
+   */
+  populationAt(x: number, y: number): number {
+    const r = 0.0012;
+    const km = kmPerUnit(yToLat(y));
+    let best = 0;
+    for (const p of this.places.visible(99, x - r, y - r, x + r, y + r)) {
+      const d = Math.hypot(wrapDx(p.x - x), p.y - y) * km;
+      if (p.pop > best && d < townRadiusKm(p.pop) * 1.3) best = p.pop;
+    }
+    return best;
+  }
+
+  /** Whether the drawn map shows a tree's crown at a Mercator point (people walk unseen under it). */
+  treeAt(x: number, y: number): boolean {
+    x -= Math.floor(x);
+    const tz = this.tileZoom;
+    const art = this.data.meta.art;
+    const n = 2 ** tz;
+    const tx = Math.floor(x * n);
+    const ty = Math.floor(y * n);
+    const e = this.tiles.get(this.tileKey(tz, tx, ty));
+    if (!e?.feat || e.lod < 0) return false;
+    const i = Math.min(art - 1, Math.floor((x * n - tx) * art));
+    const j = Math.min(art - 1, Math.floor((y * n - ty) * art));
+    return (e.feat[j * art + i] & 15) === FEAT.Tree;
   }
 
   /** Everything drawing tile (z, x, y) at `lod` needs, as the workers take it. */

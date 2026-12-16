@@ -82,7 +82,8 @@ export const ROAD_CYCLE = 1 << 12;
 export const WATERWAY = { River: 0, Canal: 1, Stream: 2, Ditch: 3 } as const;
 
 /** Rail attr. */
-export const RAIL = { Main: 0, Light: 1, Tram: 2, Siding: 3 } as const;
+/** Railway classes; `Subway` is any line in a tunnel (metros underground), not drawn on the map. */
+export const RAIL = { Main: 0, Light: 1, Tram: 2, Siding: 3, Subway: 4 } as const;
 
 /** Water polygon attr. */
 export const WATER = { Ocean: 1, Lake: 2, Pool: 3 } as const;
@@ -181,6 +182,9 @@ export const OSM_LABEL = {
   Water: 15,
   /** A road number (A 13, E40) on a motorway (rank 0), trunk (1) or primary road (2). */
   RoadRef: 16,
+  /** Fire and police stations (unnamed in the map's legend: drawn as plain points). */
+  Fire: 17,
+  Police: 18,
 } as const;
 
 /** Place classes named as neighbourhoods, and how early each shows (lower first). */
@@ -249,6 +253,8 @@ export const POI_KIND: Record<string, number> = {
   ferry_terminal: OSM_LABEL.Transit,
   aerialway: OSM_LABEL.Transit,
   lodging: OSM_LABEL.Hotel,
+  fire_station: OSM_LABEL.Fire,
+  police: OSM_LABEL.Police,
   campsite: OSM_LABEL.Hotel,
 };
 /** Poi classes too common to name (they would bury everything else). */

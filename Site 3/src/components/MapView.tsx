@@ -191,10 +191,11 @@ const SHORTCUTS: [string, string][] = [
   ["H", "Hide or show the panels"],
   ["P", "Save the view as a PNG"],
   ["T · click a train", "Follow a train across the world"],
-  ["G", "Play: drive, fight the gangs, steal a plane (WASD, Space, F, Esc)"],
+  ["G", "Play: drive, fight the gangs, steal a plane, ride trains, metros, trams and buses (WASD, Space, F, Esc)"],
   ["Shift+G", "Play, starting in a jet in the air"],
   ["1 to 0", "Flying: hold a speed, from 500 km/h (1) up to 100,000 km/h (0)"],
-  ["Wheel, + and −", "In play: zoom the camera out over the city, or back in"],
+  ["Wheel, + and −", "In play: zoom the camera out over the city or in to the street, at any speed"],
+  ["Z", "In play: let the camera pick the zoom again"],
   ["Mouse on the map", "Height and land under it"],
   ["Mouse on a train", "Its route and next stop"],
   ["?", "This help"],
@@ -350,6 +351,7 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       dprQuery?.removeEventListener("change", onDpr);
       cancelAnimationFrame(pending);
       clearTimeout(hashTimer);
+      l.stopPlay();
       l.stop();
       life.current = null;
       c.destroy();
@@ -466,6 +468,8 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      // While playing the map's own shortcuts rest (L would stop the world, T follow a train away)
+      if (life.current?.play.active && k !== "g" && k !== "escape") return;
       if (k === "w") setWallpaper((w) => !w);
       else if (k === "f") fullscreen();
       else if (k === "n") setPrefs({ names: !prefs.names });
@@ -690,10 +694,10 @@ export default function MapView({ data, places, elevation, colour, osm, pool = n
           {play.message && <span className="train-hint">{play.message}</span>}
           <span className="play-keys">
             {play.mode === "plane"
-              ? "W faster · S slower · 1–0 hold a speed (0 = 100,000 km/h) · A D turn · Space down · F out (stopped) · wheel zoom · Esc quit"
+              ? "W faster · S slower · 1–0 hold a speed (0 = 100,000 km/h) · A D turn · Space down · F out (stopped) · wheel zoom (Z auto) · Esc quit"
               : play.mode === "foot"
-                ? "WASD walk · Shift run · Space shoot · F get in · Esc quit"
-                : "WASD drive · Space slide · F get out · wheel zoom · Esc quit"}
+                ? "WASD walk · Shift run · Space shoot · F get in or board · Esc quit"
+                : "WASD drive · Space slide · F get out · wheel zoom (Z auto) · Esc quit"}
           </span>
         </section>
       )}

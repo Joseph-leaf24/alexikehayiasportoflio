@@ -11,7 +11,7 @@
  * about the world (what is solid, where the nearest road is, which cars are driving by).
  */
 import { kmPerUnit, wrapDx, yToLat } from "./mercator";
-import { HANDLING, VEHICLE, VEHICLE_SIZE } from "./vehicles";
+import { HANDLING, VEHICLE, VEHICLE_NAMES, VEHICLE_SIZE } from "./vehicles";
 
 /** A point on a road and the road's direction there. */
 export interface Spot {
@@ -51,6 +51,21 @@ export interface PlayWorld {
   take(ref: object): void;
   /** The airports of the map. */
   airports(): readonly { x: number; y: number; name: string }[];
+  /** Trains, metros, trams and buses near a point (`rM` metres): what they are and how far their body is. */
+  transit(x: number, y: number, rM: number): Ride[];
+  /** Where a ride is now and whether it stands at a stop (null once it has gone). */
+  rideAt(ref: object): { x: number; y: number; a: number; standing: boolean } | null;
+}
+
+/** Public transport near the player. */
+export interface Ride {
+  ref: object;
+  /** "train", "metro", "tram", "bus" or "minibus". */
+  what: string;
+  /** Metres from the player to the nearest part of it, and how near one must be to get on. */
+  d: number;
+  reach: number;
+  standing: boolean;
 }
 
 /** The gangs of every city (made up), each with its colour. */
@@ -209,6 +224,11 @@ export const CRUISE_KMH = [500, 1000, 3000, 5000, 10000, 20000, 35000, 50000, 75
 const CRUISE = 320;
 /** The faster a plane goes, the higher it flies (metres up per metre a second past 150). */
 const CLIMB_PER_SPEED = 4;
+/** How far the player can zoom the game's camera out and in. */
+const ZOOM_MIN = 6;
+const ZOOM_MAX = 21;
+/** Mercator y of about 80° north (1 − it, 80° south): as far as a plane goes. */
+const POLE_Y = 0.11;
 /** No higher than this, however fast (metres). */
 const CEILING = 40000;
 /** Within this many metres of a job's marker, slow enough, the parcel changes hands. */
@@ -248,6 +268,7 @@ const KEYS = new Set([
   "_",
   "=",
   "+",
+  "z",
   ..."1234567890",
 ]);
 
@@ -330,6 +351,8 @@ export class Play {
   private turfWas = -2;
   private hangouts = new Map<string, { x: number; y: number; gang: number }>();
   private airportsDone = new Set<string>();
+  /** Set while the player's own vehicle blows up (its blast must not set it off again). */
+  private exploding = false;
   private shopCells = new Set<string>();
   /** Metres a Mercator unit, fixed for the session so the turf squares stay put. */
   private mRef = 1;
@@ -337,15 +360,60 @@ export class Play {
   constructor(private world: PlayWorld) {}
 
   get onFoot() {
-    return this.vehicle === null;
+    return this.vehicle === null && !this.riding;
+  }
+
+  /** Riding a train, metro, tram or bus as a passenger (and getting off at the next stop). */
+  riding: { ref: object; what: string; alight: boolean } | null = null;
+
+  /** The ride standing near enough to get on, if any. */
+  private rideNear() {
+    let best: Ride | null = null;
+    for (const r of this.world.transit(this.x, this.y, 70))
+      if (r.standing && r.d <= r.reach && (!best || r.d < best.d)) best = r;
+    return best;
+  }
+
+  /** Ride along: where the ride is, the player is; off at the stop once asked. */
+  private rideStep(s: number) {
+    const r = this.riding!;
+    const at = this.world.rideAt(r.ref);
+    if (!at) return this.getOff("The ride ends here");
+    const m = mPerUnit(this.y);
+    this.vx = (wrapDx(at.x - this.x) * m) / s;
+    this.vy = ((at.y - this.y) * m) / s;
+    this.x = at.x;
+    this.y = at.y;
+    this.a = at.a;
+    if (r.alight && at.standing) this.getOff(`Off the ${r.what}`);
+  }
+
+  private getOff(message: string) {
+    this.riding = null;
+    this.vx = this.vy = 0;
+    // Out onto the platform or pavement beside it, if there is room
+    for (const side of [1, -1]) {
+      const [x, y] = this.off(this.x, this.y, this.a + (side * Math.PI) / 2, 4);
+      if (!this.world.solidAt(x, y)) {
+        this.x = x;
+        this.y = y;
+        break;
+      }
+    }
+    this.say(message, 2);
   }
 
   get flying() {
     return this.vehicle === "plane" && this.alt > 0.5;
   }
 
-  /** Zoom levels the player has added to (or taken off) the camera's own: mouse wheel or + and -. */
-  zoomBias = 0;
+  /**
+   * The zoom the player chose with the wheel (or + and -), held whatever the speed, from the whole
+   * region down to the kerb stones; null while the camera picks its own (Z goes back to that).
+   */
+  zoomHold: number | null = null;
+  /** The camera's zoom now (the map keeps it up to date), for the wheel to start from. */
+  camZoom = 18.9;
 
   /** Start at a Mercator point: in a car on the nearest street, or in a jet high above it. */
   start(x: number, y: number, inPlane = false) {
@@ -355,6 +423,7 @@ export class Play {
     this.a = spot ? Math.atan2(spot.dy, spot.dx) : 0;
     this.vx = this.vy = 0;
     this.vehicle = "car";
+    this.riding = null;
     this.ride = VEHICLE.Car;
     this.look = Math.floor(Math.random() * 8);
     this.health = 100;
@@ -376,13 +445,20 @@ export class Play {
     this.shopCells.clear();
     this.job = null;
     this.t = 0;
+    // Every timer counts from the new start (a second game in the same page would otherwise wait
+    // out the first game's clock before anything spawned, fired or snapped to a street)
+    this.fireAt = this.snapAt = this.nextUnitAt = this.nextAirAt = this.nextPedAt = 0;
+    this.nextGangAt = this.nextPickupAt = this.nextBlockAt = 0;
+    this.hitAt = this.witnessAt = -10;
+    this.bustFor = 0;
+    this.cruise = null;
     this.unseen = 0;
     this.seenFor = 0;
     this.turfWas = -2;
     this.mRef = mPerUnit(this.y);
     this.nextJobAt = 2;
     this.keys.clear();
-    this.zoomBias = 0;
+    this.zoomHold = null;
     this.active = true;
     if (inPlane) {
       // Straight into the air: a jet at cruising height, heading east
@@ -399,6 +475,7 @@ export class Play {
   stop() {
     if (!this.active) return;
     this.active = false;
+    this.riding = null;
     this.units = [];
     this.air = [];
     this.peds = [];
@@ -414,15 +491,16 @@ export class Play {
   private onKey = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
     if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    // A key let go always counts, modifiers or not (else W stays down after Ctrl was pressed)
+    if (e.type === "keyup") {
+      if (this.keys.delete(k)) e.stopImmediatePropagation();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!KEYS.has(k)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.type === "keyup") {
-      this.keys.delete(k);
-      return;
-    }
     if (e.repeat) return;
     this.keys.add(k);
     if (k === "escape" || k === "g") {
@@ -431,12 +509,15 @@ export class Play {
     } else if (k === "f" || k === "enter") this.door();
     else if (k === "-" || k === "_") this.zoomBy(-0.5);
     else if (k === "=" || k === "+") this.zoomBy(0.5);
-    else if (k >= "0" && k <= "9") this.setCruise(CRUISE_KMH[(Number(k) + 9) % 10]);
+    else if (k === "z") {
+      this.zoomHold = null;
+      this.say("Zoom: the camera picks it again", 2);
+    } else if (k >= "0" && k <= "9") this.setCruise(CRUISE_KMH[(Number(k) + 9) % 10]);
   };
 
   /** Fly at this speed (km/h), as far as the plane can go, until W or S. */
   setCruise(kmh: number) {
-    if (this.vehicle !== "plane") return;
+    if (!this.flying) return this.say("Take off first: the number keys set a speed in the air", 2);
     const top = (this.big ? TOP_JET : TOP_LIGHT) * 3.6;
     this.cruise = Math.min(kmh, top) / 3.6;
     this.say(`Holding ${Math.round(Math.min(kmh, top)).toLocaleString("en")} km/h (W or S to take over)`, 2);
@@ -444,9 +525,9 @@ export class Play {
 
   private onBlur = () => this.keys.clear();
 
-  /** Zoom out (a minus) or in, within reason: out to the whole region, in to the kerb stones. */
+  /** Zoom out (a minus) or in, from where the camera is now: out to the whole region, in to the kerb stones. */
   zoomBy(d: number) {
-    this.zoomBias = Math.max(-8, Math.min(1, this.zoomBias + d));
+    this.zoomHold = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, (this.zoomHold ?? this.camZoom) + d));
   }
 
   /** The mouse wheel zooms the game's camera, not the map underneath. */
@@ -499,6 +580,12 @@ export class Play {
 
   /** Get out, back into the car left standing, into a plane at an airport, or into the car nearest by. */
   private door() {
+    if (this.riding) {
+      const at = this.world.rideAt(this.riding.ref);
+      if (!at || at.standing) return this.getOff(`Off the ${this.riding.what}`);
+      this.riding.alight = true;
+      return this.say("Getting off at the next stop", 2);
+    }
     if (this.vehicle === "plane") {
       if (this.alt > 0.5 || this.speed > 3) return this.say("Land and stop to get out", 2);
       this.planes.push({ x: this.x, y: this.y, a: this.a, look: this.look, big: this.big, health: this.health });
@@ -530,6 +617,12 @@ export class Play {
       this.parked = null;
       return;
     }
+    // A train, metro, tram or bus standing at its stop: on board
+    const ride = this.rideNear();
+    if (ride) {
+      this.riding = { ref: ride.ref, what: ride.what, alight: false };
+      return this.say(`On the ${ride.what}: F to get off at the next stop`, 3);
+    }
     // A plane: walk up to it
     for (const pl of this.planes) {
       if (this.dist(pl.x, pl.y) > (pl.big ? 16 : 7) || pl.health <= 0) continue;
@@ -559,7 +652,7 @@ export class Play {
     this.vehicle = "car";
     this.ride = best.vt;
     this.vx = this.vy = 0;
-    const what = ["Car", "Taxi", "Van", "Lorry", "Bus"][best.vt];
+    const what = VEHICLE_NAMES[best.vt] ?? "Car";
     if (this.heat < 2) this.raise(1, `${what} taken: the police are looking`);
   }
 
@@ -626,7 +719,8 @@ export class Play {
     const right = k("d", "arrowright");
     const m = mPerUnit(this.y);
 
-    if (this.vehicle === null) {
+    if (this.riding) this.rideStep(s);
+    else if (this.vehicle === null) {
       let ix = (right ? 1 : 0) - (left ? 1 : 0);
       let iy = (down ? 1 : 0) - (up ? 1 : 0);
       const len = Math.hypot(ix, iy);
@@ -739,6 +833,12 @@ export class Play {
     const nx = this.x + (this.vx * s) / m;
     const ny = this.y + (this.vy * s) / m;
     if (this.alt > 0.5) {
+      // The map ends about 80° north and south: the plane turns back there rather than fly off it
+      if ((ny < POLE_Y && Math.sin(this.a) < 0) || (ny > 1 - POLE_Y && Math.sin(this.a) > 0)) {
+        this.a = -this.a;
+        this.say("The edge of the map: turning back", 2);
+        return;
+      }
       // Climb to cruising height while fast enough; Space (or too slow) brings it down
       // (higher when faster, so the view takes in more of the ground going by)
       const cruise = Math.min(CEILING, CRUISE + Math.max(0, f - 150) * CLIMB_PER_SPEED);
@@ -780,10 +880,19 @@ export class Play {
     this.boom(this.x, this.y);
     this.vehicle = null;
     this.alt = 0;
+    this.cruise = null;
     this.vx = this.vy = 0;
     this.hp -= 45;
     this.shake = 1;
+    this.toSafeGround();
     this.say("Crashed the plane!", 3);
+  }
+
+  /** Down in the sea or inside a building (a crash, a knockout): out onto the nearest street. */
+  private toSafeGround() {
+    if (!this.world.solidAt(this.x, this.y)) return;
+    const spot = this.world.roadNear(this.x, this.y, 5000);
+    if (spot) [this.x, this.y] = [spot.x, spot.y];
   }
 
   /** People the car (or plane) runs into are knocked over. */
@@ -819,6 +928,7 @@ export class Play {
     if (!this.world.solidAt(x, y)) [this.x, this.y] = [x, y];
     this.vehicle = null;
     this.vx = this.vy = 0;
+    this.toSafeGround();
     this.hp -= 20;
     this.say("Wrecked! Walk up to a car and press F", 4);
   }
@@ -830,9 +940,17 @@ export class Play {
     const m = mPerUnit(y);
     const near = (px: number, py: number) => Math.hypot(wrapDx(px - x) * m, (py - y) * m);
     const d = near(this.x, this.y);
-    if (d < 8 && !this.flying) {
-      if (this.vehicle) this.health -= 50 * (1 - d / 8);
-      else this.hp -= 45 * (1 - d / 8);
+    if (d < 8 && !this.flying && !this.exploding) {
+      if (this.vehicle) {
+        this.health -= 50 * (1 - d / 8);
+        // Blown up with it (once: wreck and planeCrash set off a blast of their own)
+        if (this.health <= 0) {
+          this.exploding = true;
+          if (this.vehicle === "car") this.wreck();
+          else this.planeCrash();
+          this.exploding = false;
+        }
+      } else this.hp -= 45 * (1 - d / 8);
     }
     for (const p of this.peds) {
       const q = near(p.x, p.y);
@@ -855,7 +973,9 @@ export class Play {
     this.shots = [];
     if (this.vehicle === "plane") this.alt = 0;
     this.vehicle = null;
+    this.cruise = null;
     this.vx = this.vy = 0;
+    this.toSafeGround();
     this.say(`Knocked out! Patched up at the hospital for $${fee}`, 5);
   }
 
@@ -1231,7 +1351,9 @@ export class Play {
     for (const u of this.units)
       if (u.kind !== "gang" && this.dist(u.x, u.y) < 110 && this.sight(u.x, u.y, this.x, this.y)) seen = true;
     // Helicopters see a good way round them; jets have radar
-    for (const h of this.air) if (this.dist(h.x, h.y) < (h.kind === "jet" ? 3000 : 160)) seen = true;
+    // (a jet loses a plane far faster than it is: past about 1,400 km/h it is left behind)
+    for (const h of this.air)
+      if (this.dist(h.x, h.y) < (h.kind === "jet" ? (this.speed < 400 ? 3000 : 0) : 160)) seen = true;
     if (this.heat > 0) {
       if (seen) {
         this.lastX = this.x;
@@ -1379,7 +1501,7 @@ export class Play {
           : Math.abs(tn) > 1
             ? 9
             : ghost
-              ? 26
+              ? Math.min(top, Math.max(26, this.speed + 15))
               : this.unseen > 1 && gd < 30
                 ? 8
                 : top;
@@ -1522,6 +1644,8 @@ export class Play {
     // Planes at the airports near by, standing on the open ground round the terminal
     for (const ap of this.world.airports()) {
       const key = `${ap.x.toFixed(5)},${ap.y.toFixed(5)}`;
+      // Left behind (its planes are dropped past 4 km): fresh planes next time
+      if (this.dist(ap.x, ap.y) > 4000) this.airportsDone.delete(key);
       if (this.airportsDone.has(key) || this.dist(ap.x, ap.y) > 1800) continue;
       this.airportsDone.add(key);
       const n = 5;
@@ -1539,6 +1663,11 @@ export class Play {
     const cell = (TURF * 2.5) / this.mRef;
     const ci = Math.floor(this.x / cell);
     const cj = Math.floor(this.y / cell);
+    // Cells left behind forget their shop (it comes back on return)
+    for (const key of this.shopCells) {
+      const [i, j] = key.split(",").map(Number);
+      if (Math.abs(i - ci) > 1 || Math.abs(j - cj) > 1) this.shopCells.delete(key);
+    }
     for (let j = cj - 1; j <= cj + 1; j++)
       for (let i = ci - 1; i <= ci + 1; i++) {
         const key = `${i},${j}`;
@@ -1551,9 +1680,10 @@ export class Play {
         );
         if (!spot) continue;
         this.shopCells.add(key);
-        this.shops.push({ x: spot.x, y: spot.y });
+        if (!this.shops.some((p) => this.distP(p, spot) < 5)) this.shops.push({ x: spot.x, y: spot.y });
       }
-    this.shops = this.shops.filter((p) => this.dist(p.x, p.y) < 3000);
+    // (wide enough for every shop in the cells around: a corner cell's can be over 4 km off)
+    this.shops = this.shops.filter((p) => this.dist(p.x, p.y) < 5000);
     if (this.vehicle === "car" && this.heat > 0 && this.speed < 8)
       for (const p of this.shops) {
         if (this.dist(p.x, p.y) > 9) continue;
@@ -1712,7 +1842,13 @@ export class Play {
     }
     const g = this.flying ? -1 : this.turfAt(this.x, this.y);
     let hint = "";
-    if (this.onFoot && this.planes.some((p) => this.dist(p.x, p.y) < (p.big ? 16 : 7))) hint = "F: take the plane";
+    const near = this.onFoot ? this.rideNear() : null;
+    if (this.riding)
+      hint = this.riding.alight
+        ? `Getting off the ${this.riding.what} at the next stop`
+        : `On the ${this.riding.what}: F to get off`;
+    else if (near) hint = `F: get on the ${near.what}`;
+    else if (this.onFoot && this.planes.some((p) => this.dist(p.x, p.y) < (p.big ? 16 : 7))) hint = "F: take the plane";
     else if (this.heat > 0 && this.vehicle === "car" && this.shops.length) {
       const p = this.shops.reduce((a, b) => (this.dist(a.x, a.y) < this.dist(b.x, b.y) ? a : b));
       hint = `Paint shop ${this.where(p.x, p.y)} (lose the police for $100)`;
