@@ -76,3 +76,18 @@ export function landfillsFor(lf: Landfills, z: number, x: number, y: number, pad
       }
   return [...out].map((k) => lf.rings[k]);
 }
+
+/** Whether a Mercator point lies inside a landfill outline. */
+export function landfillAt(lf: Landfills, x: number, y: number): boolean {
+  for (const k of lf.cells.get(Math.floor(y * CELLS) * CELLS + Math.floor(x * CELLS)) ?? []) {
+    const b = k * 4;
+    if (x < lf.box[b] || x > lf.box[b + 2] || y < lf.box[b + 1] || y > lf.box[b + 3]) continue;
+    const r = lf.rings[k];
+    let inside = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
+      if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i])
+        inside = !inside;
+    if (inside) return true;
+  }
+  return false;
+}

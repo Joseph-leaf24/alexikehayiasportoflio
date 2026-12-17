@@ -269,6 +269,13 @@ const MAP = makeStyle(
       "#bfe0a0", // golf
       "#e8c4b0", // playground
       "#d9d1bd", // landfill
+      "#d9e3b8", // scrub
+      "#e9c9d0", // flowerbed
+      "#b5d39c", // hedge
+      "#dcecbc", // meadow
+      "#e0a58f", // track
+      "#eef0f2", // salt pan
+      "#d9d3c2", // mud flat
     ].map((h) => rgba(h)),
     roofFlat: [rgba("#d8d2cc"), rgba("#c9c2bd")],
     pool: rgba("#bfe8ff"),
@@ -374,6 +381,13 @@ const TERRAIN = makeStyle(
       "#78b04e", // golf
       "#b8705a", // playground
       "#8c7f62", // landfill
+      "#7d8a4e", // scrub
+      "#6a4a32", // flowerbed
+      "#2f5a2a", // hedge
+      "#86ae58", // meadow
+      "#4f9a3c", // track (its infield)
+      "#d8d4cc", // salt pan
+      "#857c69", // mud flat
     ].map((h) => rgba(h)),
     roofFlat: [rgba("#9a948e"), rgba("#837c78")],
     pool: rgba("#5fc4ee"),
@@ -464,3 +478,66 @@ export const LABELS_LIGHT: LabelTheme = {
   region: "#8a7a9e",
   poi: "#4b5a6e",
 };
+
+// Oklab (Björn Ottosson's perceptual colour space): linear light → cone responses by one 3 × 3
+// matrix, a cube root, then a second matrix to lightness and two opponent axes. A weighted sum of
+// colours there is a perceptually even blend, unlike averaging sRGB bytes (muddy, too dark).
+const M1 = [
+  0.4122214708, 0.5363325363, 0.0514459929, 0.2119034982, 0.6806995451, 0.1073969566, 0.0883024619, 0.2817188376,
+  0.6299787005,
+];
+const M2 = [
+  0.2104542553, 0.793617785, -0.0040720468, 1.9779984951, -2.428592205, 0.4505937099, 0.0259040371, 0.7827717662,
+  -0.808675766,
+];
+const M2_INV = [1, 0.3963377774, 0.2158037573, 1, -0.1055613458, -0.0638541728, 1, -0.0894841775, -1.291485548];
+const M1_INV = [
+  4.0767416621, -3.3077115913, 0.2309699292, -1.2684380046, 2.6097574011, -0.3413193965, -0.0041960863, -0.7034186147,
+  1.707614701,
+];
+/** y = M x for a row-major 3 × 3 matrix. */
+const mul3 = (m: number[], a: number, b: number, c: number): [number, number, number] => [
+  m[0] * a + m[1] * b + m[2] * c,
+  m[3] * a + m[4] * b + m[5] * c,
+  m[6] * a + m[7] * b + m[8] * c,
+];
+const toLinear = (v: number) => {
+  const s = v / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+const toSrgb = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055);
+
+/** A packed colour in Oklab: lightness and the two opponent axes. */
+export function toOklab(c: number): [number, number, number] {
+  const [l, m, s] = mul3(M1, toLinear(c & 255), toLinear((c >> 8) & 255), toLinear((c >> 16) & 255));
+  return mul3(M2, Math.cbrt(l), Math.cbrt(m), Math.cbrt(s));
+}
+
+/** An Oklab colour packed back to sRGB bytes. */
+export function fromOklab(L: number, a: number, b: number): number {
+  const [l, m, s] = mul3(M2_INV, L, a, b);
+  const [r, g, bl] = mul3(M1_INV, l * l * l, m * m * m, s * s * s);
+  return pack([toSrgb(r), toSrgb(g), toSrgb(bl)]);
+}
+
+const oklabMemo = new Map<number, number>();
+/**
+ * `a` blended towards `b` by `step` of `steps` in Oklab: the convex combination
+ * (1 − t)·a + t·b of the two colour vectors, packed back. The few blends a tile uses are kept.
+ */
+export function mixOklab(a: number, b: number, step: number, steps: number): number {
+  if (step <= 0) return a;
+  if (step >= steps) return b;
+  // (packed colours are 24 bits of RGB: the pair and the step make one exact key)
+  const key = ((a & 0xffffff) * 16777216 + (b & 0xffffff)) * 16 + step;
+  let c = oklabMemo.get(key);
+  if (c === undefined) {
+    if (oklabMemo.size > 50000) oklabMemo.clear();
+    const t = step / steps;
+    const p = toOklab(a);
+    const q = toOklab(b);
+    c = fromOklab(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t);
+    oklabMemo.set(key, c);
+  }
+  return c;
+}

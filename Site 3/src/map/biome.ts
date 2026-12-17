@@ -227,6 +227,62 @@ export function vnoise(x: number, y: number, seed: number) {
 let ring = new Uint8Array(0);
 const counts = new Uint8Array(BIOME_COUNT + 1);
 
+/** How far (art pixels) past its edge a biome blends into the next, at most. */
+const BLEND_R = 4;
+/** The 5 × 5 binomial kernel (an outer product of 1 4 6 4 1, so it sums to 256): a cheap Gaussian. */
+const BINOMIAL = [1, 4, 6, 4, 1];
+const weight = new Float32Array(BIOME_COUNT + 1);
+
+/**
+ * Ecotones: for each pixel of the tile, the biome around it (other than its own) with the most
+ * weight under a Gaussian-like kernel `r` pixels in radius, and that weight's share (0 – 255).
+ * The share is the convex weight of the second biome's colour vector in the pixel's blend.
+ */
+function blendBiomes(art: number, W: number, R: number, r: number, second: Uint8Array, share: Uint8Array) {
+  const half = r / 2;
+  const offs = [-r, -half, 0, half, r].map((d) => Math.round(d));
+  for (let j = 0; j < art; j++)
+    for (let i = 0; i < art; i++) {
+      const q = (j + R) * W + i + R;
+      const own = ring[q];
+      const o = j * art + i;
+      // Most pixels lie well inside one biome: the kernel's corners and edges all agree
+      if (
+        ring[q - r] === own &&
+        ring[q + r] === own &&
+        ring[q - r * W] === own &&
+        ring[q + r * W] === own &&
+        ring[q - r * W - r] === own &&
+        ring[q + r * W + r] === own &&
+        ring[q - r * W + r] === own &&
+        ring[q + r * W - r] === own
+      ) {
+        share[o] = 0;
+        continue;
+      }
+      weight.fill(0);
+      for (let a = 0; a < 5; a++)
+        for (let b = 0; b < 5; b++) {
+          const v = ring[q + offs[a] * W + offs[b]];
+          weight[v === NO_BIOME ? BIOME_COUNT : v] += BINOMIAL[a] * BINOMIAL[b];
+        }
+      let best = -1;
+      let most = 0;
+      for (let k = 0; k < BIOME_COUNT; k++)
+        if (k !== own && weight[k] > most) {
+          most = weight[k];
+          best = k;
+        }
+      if (best < 0 || own === NO_BIOME) {
+        share[o] = 0;
+        continue;
+      }
+      second[o] = best;
+      // (at most half: past that the pixel would be the other biome's own)
+      share[o] = Math.min(128, Math.round(most));
+    }
+}
+
 /**
  * The biomes of tile (z, tx, ty) into `out` (art × art, NO_BIOME where there is no colour).
  * `at` gives the satellite colour at a Mercator point, `px` the size of the satellite's pixels in
@@ -240,24 +296,31 @@ export function paintBiomes(
   ty: number,
   art: number,
   relief: Float32Array | null,
-  out: Uint8Array
+  out: Uint8Array,
+  second: Uint8Array | null = null,
+  share: Uint8Array | null = null
 ) {
-  const W = art + 2;
-  if (ring.length < W * W) ring = new Uint8Array(W * W);
   const scale = art * 2 ** z;
   /** Satellite pixels in art pixels: warp their edges once they are big enough to show. */
   const rp = px * scale;
   const warp = rp > 1.5;
+  // Close up the edges between biomes blend over a band a few pixels wide (an ecotone): the ring
+  // reaches that far past the tile
+  const R = warp && second && share ? BLEND_R : 1;
+  const W = art + 2 * R;
+  if (ring.length < W * W) ring = new Uint8Array(W * W);
   const f1 = 0.8 / Math.max(rp, 1);
   // Warped, the pixels are used as they are (no ring needed); zoomed out, the ring feeds the filter
-  const from = warp ? 1 : 0;
-  const to = warp ? W - 1 : W;
+  const from = warp && R === 1 ? 1 : 0;
+  const to = warp && R === 1 ? W - 1 : W;
+  const rw = art + 2;
   for (let j = from; j < to; j++) {
-    const gy = ty * art + j - 1 + 0.5;
+    const gy = ty * art + j - R + 0.5;
     const yc = gy / scale;
     const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * yc))) * 180) / Math.PI;
+    const rj = Math.min(rw - 1, Math.max(0, j - R + 1));
     for (let i = from; i < to; i++) {
-      const gx = tx * art + i - 1 + 0.5;
+      const gx = tx * art + i - R + 0.5;
       let x = gx / scale;
       let y = yc;
       if (warp) {
@@ -269,14 +332,17 @@ export function paintBiomes(
         y += vnoise(gx * f1, gy * f1, 17) * 1.35 * px - jit;
       }
       const lon = x * 360 - 180;
-      const hgt = relief ? relief[j * W + i] : 0;
+      const hgt = relief ? relief[rj * rw + Math.min(rw - 1, Math.max(0, i - R + 1))] : 0;
       ring[j * W + i] = biomeAt(at(x, y), lat, lon, hgt);
     }
   }
   if (warp) {
-    for (let j = 0; j < art; j++) out.set(ring.subarray((j + 1) * W + 1, (j + 1) * W + 1 + art), j * art);
+    for (let j = 0; j < art; j++) out.set(ring.subarray((j + R) * W + R, (j + R) * W + R + art), j * art);
+    if (R > 1) blendBiomes(art, W, R, Math.max(1, Math.min(R, Math.round(rp * 0.3))), second!, share!);
+    else if (share) share.fill(0, 0, art * art);
     return;
   }
+  if (share) share.fill(0, 0, art * art);
   // Zoomed out, each pixel takes the commonest biome around it: broad, calm areas
   for (let j = 0; j < art; j++)
     for (let i = 0; i < art; i++) {

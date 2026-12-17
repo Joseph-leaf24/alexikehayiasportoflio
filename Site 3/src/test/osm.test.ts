@@ -2,13 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { PbfWriter } from "pbf";
 import { parseLayer } from "../map/geometry";
-import { mergeBuildings, OsmStore, osmLevel, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
+import { mergeBuildings, OsmStore, withNeighbours, osmLevel, osmTileFor, OSM_FROM, OSM_MAX } from "../map/osm";
 import {
   LAND,
   OSM_LABEL,
   OSM_LAYERS,
   OSM_ROAD,
   ROAD_BRIDGE,
+  ROAD_LAYER_SHIFT,
   ROAD_ONEWAY,
   ROAD_REVERSE,
   ROOF_MAT,
@@ -182,6 +183,22 @@ describe("Overture buildings", () => {
     expect([...merged.attrs]).toEqual([70, 80]);
     expect([...merged.more!]).toEqual([5, 0]);
   });
+
+  it("borrows the tall buildings near the edge from the neighbouring tiles, after its own", () => {
+    const own = packLayer([{ attr: 60, rank: 0, rings: [[0.1, 0.1, 0.2, 0.1, 0.2, 0.2]] }]);
+    const south = packLayer([
+      // A tower just over the edge, a low house, and a tower far from it
+      { attr: 2000, rank: 0, rings: [[0.4, 0.05, 0.5, 0.05, 0.5, 0.1]], more: 7 },
+      { attr: 60, rank: 0, rings: [[0.4, 0.02, 0.5, 0.02, 0.5, 0.04]] },
+      { attr: 2000, rank: 0, rings: [[0.4, 0.8, 0.5, 0.8, 0.5, 0.9]] },
+    ]);
+    const l = parseLayer(withNeighbours(own, [{ buf: south, dx: 0, dy: 1 }]));
+    expect([...l.attrs]).toEqual([60, 2000]);
+    expect([...l.more!]).toEqual([0, 7]);
+    expect(l.coords[7]).toBeCloseTo(1.05);
+    // Nothing to borrow: the layer as it was
+    expect(withNeighbours(own, [])).toBe(own);
+  });
 });
 
 describe("OpenStreetMap tiles", () => {
@@ -247,7 +264,8 @@ describe("OpenStreetMap tiles", () => {
     expect(bld.featBox[0]).toBeCloseTo(0.5, 6);
     expect(bld.featBox[2]).toBeCloseTo(0.5 + 100 / (4096 * 2), 6);
     const road = parseLayer(layers.road, origin);
-    expect([...road.attrs]).toEqual([OSM_ROAD.Motorway | ROAD_BRIDGE]);
+    // A bridge is a raised deck, one level up unless OSM says otherwise
+    expect([...road.attrs]).toEqual([OSM_ROAD.Motorway | ROAD_BRIDGE | (1 << ROAD_LAYER_SHIFT)]);
     expect(road.featBox[3]).toBeCloseTo(0.5, 6);
   });
 

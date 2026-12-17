@@ -49,6 +49,8 @@ export interface OsmLabel {
   name: string;
   kind: number;
   rank: number;
+  /** A station's type (STATION): which trains stop there. */
+  sub?: number;
 }
 
 export type OsmTile = Record<OsmLayerName, Layer> & {
@@ -66,10 +68,117 @@ export type OsmTile = Record<OsmLayerName, Layer> & {
   built?: Uint8Array;
   /** The average building height (metres) on a HEIGHTS_GRID² grid over the tile, where known. */
   heights?: Uint8Array;
+  /** How many neighbouring tiles lent it their tall buildings (see withNeighbours). */
+  near?: number;
 };
 
-/** How complete a tile is: 0 none, then one more for the full footprints and the built-up area. */
-export const osmLevel = (t: OsmTile | null | undefined) => (t ? 1 + (t.full ? 1 : 0) + (t.built ? 1 : 0) : 0);
+/**
+ * How complete a tile is: 0 none, then one more for the full footprints, the built-up area and
+ * each neighbour whose tall buildings it has.
+ */
+export const osmLevel = (t: OsmTile | null | undefined) =>
+  t ? 1 + (t.full ? 1 : 0) + (t.built ? 1 : 0) + (t.near ?? 0) : 0;
+
+/**
+ * The neighbours whose tall buildings reach into a tile: a tower's raised roof leans north into
+ * the tile above it, and shadows fall to the south-east, from the tiles north and west of it.
+ */
+export const NEAR_TILES: readonly [number, number][] = [
+  [0, 1],
+  [0, -1],
+  [-1, 0],
+  [-1, -1],
+];
+/** Buildings this tall (decimetres) or taller come along, from this far (tile units) past the edge. */
+const NEAR_MIN_DM = 150;
+const NEAR_REACH = 0.25;
+
+/**
+ * A tile's building layer with the tall buildings of its neighbours added after its own (so its
+ * own keep their places), in its tile units: `parts[k].dx` and `.dy` say where each one lies.
+ */
+export function withNeighbours(own: ArrayBuffer, parts: { buf: ArrayBuffer; dx: number; dy: number }[]) {
+  type F = { attr: number; more: number; rings: Float32Array[] };
+  const read = (buf: ArrayBuffer, dx: number, dy: number, keep: (f: F) => boolean, out: F[]) => {
+    const [nf, nr, nfl] = new Uint32Array(buf, 0, 3);
+    const words = 3 + nf * 2 + nr;
+    const u = new Uint32Array(buf, 0, words);
+    const c = new Float32Array(buf, words * 4, nfl);
+    const more = buf.byteLength >= (words + nfl + nf) * 4 ? new Uint32Array(buf, (words + nfl) * 4, nf) : null;
+    let ro = 3 + nf * 2;
+    let co = 0;
+    for (let f = 0; f < nf; f++) {
+      const rings: Float32Array[] = [];
+      for (let r = 0; r < u[4 + f * 2]; r++) {
+        const n = u[ro++] * 2;
+        const ring = c.slice(co, co + n);
+        co += n;
+        if (dx || dy)
+          for (let i = 0; i < n; i += 2) {
+            ring[i] += dx;
+            ring[i + 1] += dy;
+          }
+        rings.push(ring);
+      }
+      const feat = { attr: u[3 + f * 2], more: more ? more[f] : 0, rings };
+      if (keep(feat)) out.push(feat);
+    }
+  };
+  const feats: F[] = [];
+  read(own, 0, 0, () => true, feats);
+  const ownCount = feats.length;
+  for (const p of parts)
+    read(
+      p.buf,
+      p.dx,
+      p.dy,
+      (f) => {
+        if ((f.attr & 0xffff) < NEAR_MIN_DM) return false;
+        // Close enough to the tile for its roof or its shadow to reach in
+        let x0 = Infinity;
+        let y0 = Infinity;
+        let x1 = -Infinity;
+        let y1 = -Infinity;
+        for (const r of f.rings)
+          for (let i = 0; i < r.length; i += 2) {
+            x0 = Math.min(x0, r[i]);
+            x1 = Math.max(x1, r[i]);
+            y0 = Math.min(y0, r[i + 1]);
+            y1 = Math.max(y1, r[i + 1]);
+          }
+        return x1 > -NEAR_REACH && x0 < 1 + NEAR_REACH && y1 > -NEAR_REACH && y0 < 1 + NEAR_REACH;
+      },
+      feats
+    );
+  if (feats.length === ownCount) return own;
+  let nr = 0;
+  let nfl = 0;
+  for (const f of feats) {
+    nr += f.rings.length;
+    for (const r of f.rings) nfl += r.length;
+  }
+  const words = 3 + feats.length * 2 + nr;
+  const out = new ArrayBuffer((words + nfl + feats.length) * 4);
+  const u = new Uint32Array(out, 0, words);
+  const c = new Float32Array(out, words * 4, nfl);
+  const more = new Uint32Array(out, (words + nfl) * 4, feats.length);
+  u.set([feats.length, nr, nfl]);
+  let w = 3;
+  for (const f of feats) {
+    u[w++] = f.attr;
+    u[w++] = f.rings.length;
+  }
+  let co = 0;
+  feats.forEach((f, k) => {
+    more[k] = f.more;
+    for (const r of f.rings) {
+      u[w++] = r.length / 2;
+      c.set(r, co);
+      co += r.length;
+    }
+  });
+  return out;
+}
 
 /**
  * Join the building layers of a tile's four children into one in the parent's tile units
@@ -155,6 +264,8 @@ export class OsmStore {
   private worker: Worker | null = null;
   /** Zoom-13 tiles with their children's footprints merged in. */
   private full = new Map<string, OsmTile>();
+  /** Zoom-14 tiles with their neighbours' tall buildings, and what they were made from. */
+  private near = new Map<string, { base: OsmTile; mask: number; built?: Uint8Array; tile: OsmTile }>();
   private wsfQueue: OsmTile[] = [];
   private wsfBusy = 0;
   private wsfFailures = 0;
@@ -178,7 +289,41 @@ export class OsmStore {
     const t = osmTileFor(z, x, y);
     if (!t) return null;
     const v = this.loaded(t.z, t.x, t.y);
-    return v && t.z === FULL ? (this.merged(v) ?? v) : v;
+    if (!v) return null;
+    if (t.z === FULL) return this.merged(v) ?? v;
+    return t.z === OSM_MAX && z >= OSM_MAX ? this.neighboured(v) : v;
+  }
+
+  /** A zoom-14 tile with the tall buildings of the neighbours that have arrived (withNeighbours). */
+  private neighboured(base: OsmTile) {
+    if (!base.raw) return base;
+    const n = 2 ** base.z;
+    const parts: { buf: ArrayBuffer; dx: number; dy: number }[] = [];
+    let mask = 0;
+    NEAR_TILES.forEach(([dx, dy], i) => {
+      const c = this.loaded(base.z, (((base.x + dx) % n) + n) % n, base.y + dy);
+      if (c?.raw) {
+        parts.push({ buf: c.raw.building, dx, dy });
+        mask |= 1 << i;
+      }
+    });
+    const k = keyOf(base.z, base.x, base.y);
+    const have = this.near.get(k);
+    if (have && have.base === base && have.mask === mask && have.built === base.built) return have.tile;
+    let tile = base;
+    if (mask) {
+      const building = withNeighbours(base.raw.building, parts);
+      if (building !== base.raw.building)
+        tile = {
+          ...base,
+          key: (base.key ?? k) + "n" + mask,
+          near: parts.length,
+          raw: { ...base.raw, building },
+          building: parseLayer(building, { ox: base.x / n, oy: base.y / n, k: 1 / n }),
+        };
+    }
+    this.near.set(k, { base, mask, built: base.built, tile });
+    return tile;
   }
 
   private loaded(z: number, x: number, y: number) {
@@ -247,6 +392,13 @@ export class OsmStore {
     // The four children first: the queue serves the newest first, so the tile itself comes before
     if (t.z === FULL)
       for (let dy = 1; dy >= 0; dy--) for (let dx = 1; dx >= 0; dx--) this.ask(t.z + 1, t.x * 2 + dx, t.y * 2 + dy);
+    // Close in, the neighbours whose towers lean in (their raised roofs, their walls) come too, so
+    // a skyscraper just past the edge of what is loaded is not cut off at the tile's edge
+    if (t.z === OSM_MAX && z >= OSM_MAX) {
+      const n = 2 ** t.z;
+      for (const [dx, dy] of NEAR_TILES)
+        if (t.y + dy >= 0 && t.y + dy < n) this.ask(t.z, (((t.x + dx) % n) + n) % n, t.y + dy);
+    }
     this.ask(t.z, t.x, t.y);
     // The built-up area only for tiles drawn from (not the children lending a zoom-13 tile their
     // footprints), and once each
@@ -430,6 +582,7 @@ export class OsmStore {
         this.tiles.delete(k);
         this.used.delete(k);
         this.full.delete(k);
+        this.near.delete(k);
         this.wantBuilt.delete(k);
       });
   }

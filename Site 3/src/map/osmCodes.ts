@@ -40,6 +40,20 @@ export const LAND = {
   Playground: 30,
   /** Rubbish tips (from their own file: the base map leaves them out). */
   Landfill: 31,
+  /** Low bushes on rough ground (scrub, heath). */
+  Scrub: 32,
+  /** Flower beds in parks, squares and along avenues. */
+  Flowerbed: 33,
+  /** Clipped shrubs and hedges (OSM's shrubbery). */
+  Hedge: 34,
+  /** Long grass and wild flowers (meadow, grassland). */
+  Meadow: 35,
+  /** Running tracks: a tartan oval with its lanes, the infield inside. */
+  Track: 36,
+  /** Salt pans: shallow pools in a grid, white crusts to pink brine. */
+  Saltpan: 37,
+  /** Mud and sand flats the tide uncovers. */
+  Mudflat: 38,
 } as const;
 
 /** Subclasses (of land cover or land use) that get their own pattern: orchards, vines, glass, plots. */
@@ -52,6 +66,15 @@ export const LAND_SUBCLASS: Record<string, number> = {
   allotments: LAND.Allotment,
   golf_course: LAND.Golf,
   playground: LAND.Playground,
+  scrub: LAND.Scrub,
+  heath: LAND.Scrub,
+  flowerbed: LAND.Flowerbed,
+  shrubbery: LAND.Hedge,
+  meadow: LAND.Meadow,
+  grassland: LAND.Meadow,
+  saltern: LAND.Saltpan,
+  salt_pond: LAND.Saltpan,
+  tidalflat: LAND.Mudflat,
 };
 
 /** Road classes as stored in the road buffer (value − 1). The first five match Natural Earth's. */
@@ -79,6 +102,15 @@ export const ROAD_ONEWAY = 1 << 10;
 export const ROAD_REVERSE = 1 << 11;
 /** A path for bicycles (OSM's cycleways): asphalt, red in the Low Countries. */
 export const ROAD_CYCLE = 1 << 12;
+/** A bridge's level (OpenStreetMap's layer, 1 – 7) from this bit: the decks of a stacked interchange. */
+export const ROAD_LAYER_SHIFT = 13;
+export const roadLayer = (attr: number) => (attr >>> ROAD_LAYER_SHIFT) & 7;
+/** A car park's aisle (OSM's service=parking_aisle): bays either side, whatever land it crosses. */
+export const ROAD_AISLE = 1 << 16;
+/** Steps (OSM's path=steps): treads across the way, close up. */
+export const ROAD_STEPS = 1 << 17;
+/** A road being built (OSM's *_construction): bare earth and barriers, no traffic. */
+export const ROAD_BUILD = 1 << 18;
 
 /** Waterway attr. */
 export const WATERWAY = { River: 0, Canal: 1, Stream: 2, Ditch: 3 } as const;
@@ -86,6 +118,18 @@ export const WATERWAY = { River: 0, Canal: 1, Stream: 2, Ditch: 3 } as const;
 /** Rail attr. */
 /** Railway classes; `Subway` is any line in a tunnel (metros underground), not drawn on the map. */
 export const RAIL = { Main: 0, Light: 1, Tram: 2, Siding: 3, Subway: 4 } as const;
+
+/** OpenStreetMap's railway subclasses that are main lines: standard and narrow gauge (most of Africa's), heritage lines. */
+export const MAIN_RAIL = new Set(["rail", "narrow_gauge", "preserved"]);
+
+/** A transit label's type (OsmLabel.sub): railway stations, halts, tram stops, metro stations, the rest. */
+export const STATION = { Rail: 1, Halt: 2, Tram: 3, Metro: 4, Other: 5 } as const;
+export const STATION_CLASS: Record<string, number> = {
+  station: STATION.Rail,
+  halt: STATION.Halt,
+  tram_stop: STATION.Tram,
+  subway: STATION.Metro,
+};
 
 /** Water polygon attr. */
 export const WATER = { Ocean: 1, Lake: 2, Pool: 3 } as const;
@@ -120,7 +164,7 @@ export const LANDUSE: Record<string, number> = {
   railway: LAND.Railway,
   stadium: LAND.Sport,
   pitch: LAND.Sport,
-  track: LAND.Sport,
+  track: LAND.Track,
   playground: LAND.Park,
   theme_park: LAND.Park,
   zoo: LAND.Park,
@@ -160,7 +204,9 @@ export const AERIAL_CLASS: Record<string, number> = {
 export const ropeGap = (cls: number) => (cls === AERIAL.CableCar ? 5 : cls === AERIAL.Drag ? 0 : 2.5);
 
 /** Names of the layers a decoded tile carries. */
-export const OSM_LAYERS = ["water", "land", "building", "road", "rail", "waterway", "aerial"] as const;
+export const OSM_LAYERS = ["water", "land", "building", "road", "rail", "waterway", "aerial", "border"] as const;
+/** Border attr: OSM's admin level (2 countries, 3 – 4 states and provinces), disputed above it. */
+export const BORDER_DISPUTED = 1 << 4;
 export type OsmLayerName = (typeof OSM_LAYERS)[number];
 
 /** Named things streamed with the tiles: points of interest by kind, peaks, streets. */
@@ -187,7 +233,128 @@ export const OSM_LABEL = {
   /** Fire and police stations (unnamed in the map's legend: drawn as plain points). */
   Fire: 17,
   Police: 18,
+  /** A car park (unnamed, never drawn as a name): its lot's service roads are aisles. */
+  Parking: 19,
+  /** A thing on the ground, unnamed and never drawn as a name: its THING code is in `rank`. */
+  Thing: 20,
 } as const;
+
+/**
+ * Small things drawn on the ground close up, from OpenStreetMap's points: street furniture,
+ * barriers, parked bikes, chargers, fuel canopies, monuments, helipads; and the sport a pitch is
+ * marked out for (SPORT_BASE + a SPORT code), which picks the lines drawn on its area.
+ */
+export const THING = {
+  Bin: 0,
+  Recycling: 1,
+  Bollard: 2,
+  Barrier: 3,
+  BikeRack: 4,
+  MotoParking: 5,
+  PostBox: 6,
+  Phone: 7,
+  Water: 8,
+  Toilets: 9,
+  Shelter: 10,
+  Board: 11,
+  Charger: 12,
+  Fuel: 13,
+  Artwork: 14,
+  Monument: 15,
+  Helipad: 16,
+  Bench: 17,
+  Picnic: 18,
+  Bbq: 19,
+  Subway: 20,
+  BikeShare: 21,
+  Taxi: 22,
+  Kiosk: 23,
+  IceCream: 24,
+  Locker: 25,
+} as const;
+export const SPORT_BASE = 64;
+export const SPORT = {
+  Other: 0,
+  Tennis: 1,
+  Basketball: 2,
+  Soccer: 3,
+  Baseball: 4,
+  TableTennis: 5,
+  Volleyball: 6,
+  BeachVolleyball: 7,
+  Boules: 8,
+  Skate: 9,
+  Cricket: 10,
+  AmericanFootball: 11,
+  Athletics: 12,
+  Court: 13,
+  Golf: 14,
+} as const;
+/** OpenMapTiles poi class or subclass to a THING. */
+export const THING_CLASS: Record<string, number> = {
+  waste_basket: THING.Bin,
+  recycling: THING.Recycling,
+  bollard: THING.Bollard,
+  gate: THING.Barrier,
+  lift_gate: THING.Barrier,
+  cycle_barrier: THING.Barrier,
+  bicycle_parking: THING.BikeRack,
+  motorcycle_parking: THING.MotoParking,
+  post_box: THING.PostBox,
+  telephone: THING.Phone,
+  drinking_water: THING.Water,
+  toilets: THING.Toilets,
+  shelter: THING.Shelter,
+  board: THING.Board,
+  map: THING.Board,
+  charging_station: THING.Charger,
+  fuel: THING.Fuel,
+  artwork: THING.Artwork,
+  monument: THING.Monument,
+  memorial: THING.Monument,
+  bench: THING.Bench,
+  picnic_site: THING.Picnic,
+  picnic_table: THING.Picnic,
+  bbq: THING.Bbq,
+  subway_entrance: THING.Subway,
+  bicycle_rental: THING.BikeShare,
+  taxi: THING.Taxi,
+  kiosk: THING.Kiosk,
+  ice_cream: THING.IceCream,
+  parcel_locker: THING.Locker,
+};
+/** A pitch's sport (OSM's sport=*, the first of a list) to a SPORT code. */
+export const SPORT_CLASS: Record<string, number> = {
+  tennis: SPORT.Tennis,
+  basketball: SPORT.Basketball,
+  soccer: SPORT.Soccer,
+  futsal: SPORT.Soccer,
+  field_hockey: SPORT.Soccer,
+  rugby_union: SPORT.Soccer,
+  rugby_league: SPORT.Soccer,
+  baseball: SPORT.Baseball,
+  softball: SPORT.Baseball,
+  table_tennis: SPORT.TableTennis,
+  volleyball: SPORT.Volleyball,
+  beachvolleyball: SPORT.BeachVolleyball,
+  boules: SPORT.Boules,
+  bowls: SPORT.Boules,
+  skateboard: SPORT.Skate,
+  cricket: SPORT.Cricket,
+  american_football: SPORT.AmericanFootball,
+  athletics: SPORT.Athletics,
+  running: SPORT.Athletics,
+  multi: SPORT.Court,
+  netball: SPORT.Court,
+  badminton: SPORT.Court,
+  handball: SPORT.Court,
+  schoolyard_handball: SPORT.Court,
+  american_handball: SPORT.Court,
+  padel: SPORT.Court,
+  pickleball: SPORT.Court,
+  four_square: SPORT.Court,
+  golf: SPORT.Golf,
+};
 
 /** Place classes named as neighbourhoods, and how early each shows (lower first). */
 export const PLACE_RANK: Record<string, number> = {

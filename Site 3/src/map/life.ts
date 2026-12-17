@@ -13,7 +13,20 @@ import { inBuilding, landAt, nearestOnLine, nearestRoad, type OnLine } from "./s
 import { angle, Extras, laneAt, ROUTE_SAMPLES, routesThrough, slerp, unit } from "./extras";
 import { kmPerUnit, latToY, lonToX, visibleTiles, worldPx, wrapDx, yToLat, type View } from "./mercator";
 import type { OsmLabel, OsmStore, OsmTile } from "./osm";
-import { AERIAL, LAND, OSM_LABEL, OSM_ROAD, RAIL, ROAD_ONEWAY, ROAD_REVERSE, ropeGap, WATERWAY } from "./osmCodes";
+import {
+  AERIAL,
+  LAND,
+  OSM_LABEL,
+  OSM_ROAD,
+  RAIL,
+  STATION,
+  ROAD_ONEWAY,
+  ROAD_REVERSE,
+  roadLayer,
+  ROAD_BUILD,
+  ropeGap,
+  WATERWAY,
+} from "./osmCodes";
 import type { FerryLine } from "./ferries";
 import {
   isHidden,
@@ -105,6 +118,10 @@ export interface LifeHost {
   treeAt?(x: number, y: number): boolean;
   /** Whether a raised roof or a wall is drawn there (close up, where buildings stand up). */
   behindBuildingAt?(x: number, y: number): boolean;
+  /** The level of a raised deck drawn at a point (0: none). */
+  deckAt?(x: number, y: number): number;
+  /** Whether an underground station is drawn cut open at a point (its track or platforms). */
+  stationAt?(x: number, y: number): boolean;
   /** The people of the town or city a point lies in (0 in the country). */
   populationAt?(x: number, y: number): number;
 }
@@ -129,6 +146,8 @@ export class Path {
   /** The road class it belongs to (-1 for none), and whether traffic runs one way along it (1 or -1). */
   cls = -1;
   oneway = 0;
+  /** A bridge's level (OpenStreetMap's layer; 0 on the ground). */
+  layer = 0;
   /** Stations along a railway (distances along it), once looked up. */
   stops?: number[];
 
@@ -242,7 +261,11 @@ export class Network {
     tol: number,
     not: Path,
     keep?: (p: Path) => boolean,
-    ok?: (p: Path, dir: 1 | -1) => boolean
+    ok?: (p: Path, dir: 1 | -1) => boolean,
+    /** How straight on it must carry (the cosine of the sharpest turn allowed). */
+    minAlong = 0,
+    /** Only onto a path that begins (or ends) here, not one passing by. */
+    endsOnly = false
   ) {
     const cx = Math.floor(x / this.cell);
     const cy = Math.floor(y / this.cell);
@@ -266,8 +289,10 @@ export class Network {
           if (d > tol) continue;
           const l = Math.sqrt(l2);
           const along = (vx * hx + vy * hy) / l;
+          if (Math.abs(along) < minAlong) continue;
           const dir: 1 | -1 = along >= 0 ? 1 : -1;
           const s = path.cum[i] + t * l;
+          if (endsOnly && s > tol && path.length - s > tol) continue;
           // Room left to run in that direction counts too: no turning into a stub
           const room = dir === 1 ? path.length - s : s;
           if (room < tol * 2 || (ok && !ok(path, dir))) continue;
@@ -416,20 +441,8 @@ function lightFor(j: Junction, a: number, t: number) {
   return mine < half - 3500 ? 0 : mine < half ? 1 : 2;
 }
 
-/** Screen pixels a second at least, so things visibly move however far out you are. */
-const SPEED: Record<Kind, number> = {
-  plane: 34,
-  train: 24,
-  tram: 9,
-  car: 13,
-  ferry: 7,
-  barge: 4,
-  ship: 5,
-  walker: 2,
-  sail: 3,
-  cabin: 3,
-};
-/** Real speeds (metres a second), which take over close up. */
+/** Real speeds (metres a second): everything moves at its true pace at every zoom (an airliner at
+ * about 830 km/h crosses a city in a minute and a country in an hour, as it does). */
 const REAL: Record<Kind, number> = {
   plane: 230,
   train: 33,
@@ -472,21 +485,6 @@ function classPace(mv: { kind: string; path: Path | null }) {
           : 1;
 }
 
-/** A metro train: silver cars striped in one of the line colours, a darker cab. */
-const LINE_COLOURS = ["#c8281e", "#1f4fa0", "#f0c419", "#3a8a5a", "#e8913a", "#6a4c93", "#2f9a9a", "#d94f8a"];
-function metroOf(a3: string, look: number): TrainType {
-  const line = LINE_COLOURS[look % LINE_COLOURS.length];
-  return {
-    id: `metro-${line}`,
-    name: "Metro",
-    operator: "",
-    country: a3,
-    service: "regional",
-    colours: [line, "#cdd2d8", line],
-    cars: 6,
-  };
-}
-
 const onSiding = (p: Path) => p.cls === RAIL.Siding;
 const offSiding = (p: Path) => p.cls !== RAIL.Siding;
 
@@ -500,8 +498,8 @@ function sizeOf(mv: { kind: string; path: Path | null; vt?: number }): [number, 
   return SIZE[mv.kind as Kind];
 }
 
-/** Screen pixels a second for a kind, `mPerCss` metres to the CSS pixel. */
-export const speedFor = (kind: Kind, mPerCss: number) => Math.min(320, Math.max(SPEED[kind], REAL[kind] / mPerCss));
+/** Screen pixels a second for a kind, `mPerCss` metres to the CSS pixel: its real speed. */
+export const speedFor = (kind: Kind, mPerCss: number) => Math.min(320, REAL[kind] / mPerCss);
 
 const LIVERIES = {
   car: ["#e6e1d6", "#2a2c33", "#c8281e", "#1f4fa0", "#8a8f96", "#f0c419", "#5c7a52", "#b8bcc4"],
@@ -563,6 +561,50 @@ function walkerSide(cls: number, z: number, look: number, right: boolean) {
 const SPRITE_PX = 3;
 
 /** Where a train's carriage `d` behind its head is: along its path, or back on the one it came off. */
+/** A metro train: silver cars striped in one of the line colours, a darker cab. */
+const LINE_COLOURS = ["#c8281e", "#1f4fa0", "#f0c419", "#3a8a5a", "#e8913a", "#6a4c93", "#2f9a9a", "#d94f8a"];
+function metroOf(a3: string, look: number): TrainType {
+  const line = LINE_COLOURS[look % LINE_COLOURS.length];
+  return {
+    id: `metro-${line}`,
+    name: "Metro",
+    operator: "",
+    country: a3,
+    service: "regional",
+    colours: [line, "#cdd2d8", line],
+    cars: 6,
+  };
+}
+
+/** How far (m) either side of a station underground a train shows: along its platform (METRO_HALF in render.ts). */
+const PLATFORM_M = 80;
+
+/**
+ * Whether a train's point `d` behind its head is in a tunnel, out of sight: the map draws no track
+ * there, so nor that part of the train (it runs on unseen, and comes out at the far end). At an
+ * underground station it shows, standing at its platform and pulling in and out.
+ */
+/** Whether a train's carriage `d` behind its head is on an underground line. */
+function underground(mv: Mover, d: number) {
+  if (mv.kind !== "train") return false;
+  const b = mv.back;
+  const onIt = b ? mv.dir * (mv.s - b.join) : Infinity;
+  return (b && d > onIt ? b.path : mv.path)?.cls === RAIL.Subway;
+}
+
+function inTunnel(mv: Mover, d: number) {
+  if (!underground(mv, d)) return false;
+  const b = mv.back;
+  const onIt = b ? mv.dir * (mv.s - b.join) : Infinity;
+  const onBack = !!b && d > onIt;
+  const path = onBack ? b.path : mv.path;
+  if (!path) return false;
+  if (!path.stops) return true;
+  const s = onBack ? b.s - b.dir * (d - onIt) : mv.s - mv.dir * d;
+  const reach = PLATFORM_M / (kmPerUnit(yToLat(path.pts[1])) * 1000);
+  return !path.stops.some((st) => Math.abs(st - s) < reach);
+}
+
 function behind(mv: Mover, d: number, p: Pose) {
   const b = mv.back;
   const onIt = b ? mv.dir * (mv.s - b.join) : Infinity;
@@ -1070,7 +1112,7 @@ export class Life {
               if (!behind(mv, (k * (len + 0.8)) / mpu, p)) break;
               d = Math.min(d, Math.hypot(wrapDx(p.x - x), p.y - y) * mpu);
             }
-          if (d > rM) continue;
+          if (d > rM || this.unseen(mv, 0, mv.path.at(mv.s, mv.dir, pose))) continue;
           const under = mv.kind === "train" && mv.path.cls === RAIL.Subway;
           out.push({
             ref: mv,
@@ -2132,9 +2174,9 @@ export class Life {
         if (now > h.until) h.mode = "climb";
         continue;
       }
-      // About 230 km/h cruising, slower near the ground; never slower than a crawl across the screen
+      // About 230 km/h cruising, slower near the ground: its real speed at every zoom
       const ms = h.mode === "descend" || h.mode === "climb" ? 8 : 65;
-      const step = (Math.max(ms / mPerCss, 22) * dt) / 1000 / W;
+      const step = (Math.min(320, ms / mPerCss) * dt) / 1000 / W;
       let want = Math.atan2(h.ty - h.y, wrapDx(h.tx - h.x));
       const dist = Math.hypot(wrapDx(h.tx - h.x), h.ty - h.y);
       if (h.mode === "orbit") {
@@ -2385,15 +2427,21 @@ export class Life {
           )
         : 0;
     out.tram = z >= 13 ? total("tram", () => 0.7, 90, 0.5) : 0;
-    // Close in only a little track shows: at least one train or metro on it, so one comes by to ride
-    const passengerTrack = (p: Path) => p.cls === RAIL.Main || p.cls === RAIL.Light || p.cls === RAIL.Subway;
+    // Close in only a little track shows: at least one train or metro on it, so one comes by to
+    // ride (metros only on lines whose stations are known: they show at those)
+    const passengerTrack = (p: Path) =>
+      p.cls === RAIL.Main || p.cls === RAIL.Light || (p.cls === RAIL.Subway && !!p.stops);
     const minTrains = z >= 15 && tracks.train?.some(passengerTrack) ? 1 : 0;
     // Out where the timetabled trains run on the main lines, fewer others
     out.train =
       z >= 5
         ? Math.round(
-            total("train", (p) => (p.cls === RAIL.Siding ? 1 : p.cls === RAIL.Subway ? 0.8 : 0.12), 120, 0.6) *
-              (this.rail && z < TIMETABLE_MAX ? 0.4 : 1)
+            total(
+              "train",
+              (p) => (p.cls === RAIL.Siding ? 1 : p.cls === RAIL.Subway ? (p.stops ? 0.8 : 0) : 0.12),
+              120,
+              0.6
+            ) * (this.rail && z < TIMETABLE_MAX ? 0.4 : 1)
           )
         : 0;
     out.train = Math.max(out.train, minTrains);
@@ -2455,7 +2503,7 @@ export class Life {
       l.featBox[f * 4 + 1] <= y1 &&
       l.featBox[f * 4 + 3] >= y0 &&
       [0, 1, -1].some((k) => l.featBox[f * 4] + k <= x1 && l.featBox[f * 4 + 2] + k >= x0);
-    const take = (l: Layer, f: number, into: Path[], cls = -1, oneway = 0) => {
+    const take = (l: Layer, f: number, into: Path[], cls = -1, oneway = 0, layer = 0) => {
       for (let r = l.featRing[f]; r < l.featRing[f] + l.featRings[f]; r++) {
         const n = l.ringPoints[r];
         if (n < 2) continue;
@@ -2478,6 +2526,7 @@ export class Life {
         const path = new Path(pts);
         path.cls = cls;
         path.oneway = oneway;
+        path.layer = layer;
         if (path.length > 0) into.push(path);
       }
     };
@@ -2496,7 +2545,8 @@ export class Life {
         }
         for (let f = 0; f < road.attrs.length; f++) {
           const cls = road.attrs[f] & 255;
-          if (!hits(road, f)) continue;
+          // (nothing drives or walks along a road still being built)
+          if (!hits(road, f) || road.attrs[f] & ROAD_BUILD) continue;
           if (cls === OSM_ROAD.Ferry) take(road, f, out.ferry!);
           else if (z >= 12) {
             const busy =
@@ -2508,7 +2558,7 @@ export class Life {
               (cls === OSM_ROAD.Minor && z >= 14);
             const a = road.attrs[f];
             const oneway = a & ROAD_ONEWAY ? (a & ROAD_REVERSE ? -1 : 1) : 0;
-            if (busy) take(road, f, out.car!, cls, oneway);
+            if (busy) take(road, f, out.car!, cls, oneway, roadLayer(a));
             // People on the footpaths and the pavements of every town street (not motorways, nor
             // one half of a dual main road, whose inner side is its middle)
             const dual = oneway !== 0 && (cls === OSM_ROAD.Primary || cls === OSM_ROAD.Secondary);
@@ -2519,7 +2569,7 @@ export class Life {
               cls !== OSM_ROAD.Trunk &&
               cls !== OSM_ROAD.Track
             )
-              take(road, f, out.walker!, cls);
+              take(road, f, out.walker!, cls, 0, roadLayer(road.attrs[f]));
           }
         }
         const aerial = t.aerial;
@@ -2532,10 +2582,17 @@ export class Life {
               take(waterway, f, out.barge!, waterway.attrs[f]);
       }
     }
-    if (z >= 13 && out.train!.length)
-      this.findStops(out.train!, osmTiles, [OSM_LABEL.Transit], 60, (c) => keepLight(c) || c === RAIL.Subway);
+    if (z >= 13 && out.train!.length) {
+      // Main-line trains call at railway stations and halts, metros at metro stations (one out in
+      // the open, or a light railway, at either), never at a tram stop or a ferry pier
+      const T = [OSM_LABEL.Transit];
+      this.findStops(out.train!, osmTiles, T, 60, (c) => c === RAIL.Main, [STATION.Rail, STATION.Halt]);
+      this.findStops(out.train!, osmTiles, T, 60, (c) => c === RAIL.Light, [STATION.Rail, STATION.Halt, STATION.Metro]);
+      this.findStops(out.train!, osmTiles, T, 60, (c) => c === RAIL.Subway, [STATION.Metro, STATION.Rail]);
+    }
     // Trams stop at their stops, buses at theirs
-    if (z >= 14 && out.tram?.length) this.findStops(out.tram, osmTiles, [OSM_LABEL.Transit, OSM_LABEL.BusStop], 30);
+    if (z >= 14 && out.tram?.length)
+      this.findStops(out.tram, osmTiles, [OSM_LABEL.Transit, OSM_LABEL.BusStop], 30, undefined, [STATION.Tram]);
     if (z >= 15 && out.car?.length) this.findStops(out.car, osmTiles, [OSM_LABEL.BusStop], 20);
     if (!out.train!.length || !out.ferry!.length) {
       // Further out (or before the streets arrive): Natural Earth's railways and ferry routes
@@ -2913,6 +2970,8 @@ export class Life {
     }
     if (!tracks?.length) return null;
     const path = pick(tracks);
+    // (a metro on a line whose stations are not known would never show)
+    if (kind === "train" && path.cls === RAIL.Subway && !path.stops) return null;
     const minLen = (kind === "train" ? 30 : 10) / W;
     if (path.length < minLen) return null;
     // A spot on it inside the box (a street may run on far beyond it: a few tries along it)
@@ -2987,9 +3046,20 @@ export class Life {
    * The stops along each path (distances along it): the labels of `kinds` within `nearM` metres
    * of it (stations by the railways, stops by the tram lines, bus stops by the streets).
    */
-  private findStops(paths: Path[], tiles: OsmTile[], kinds: number[], nearM: number, only?: (cls: number) => boolean) {
+  private findStops(
+    paths: Path[],
+    tiles: OsmTile[],
+    kinds: number[],
+    nearM: number,
+    only?: (cls: number) => boolean,
+    /** The station types (STATION) stopped at, of the transit labels. */
+    subs?: number[]
+  ) {
     const stations: OsmLabel[] = [];
-    for (const t of tiles) for (const l of t.labels ?? []) if (kinds.includes(l.kind)) stations.push(l);
+    for (const t of tiles)
+      for (const l of t.labels ?? [])
+        if (kinds.includes(l.kind) && (!subs || l.kind !== OSM_LABEL.Transit || subs.includes(l.sub ?? 0)))
+          stations.push(l);
     for (const path of paths) {
       if (only && !only(path.cls)) continue;
       const pts = path.pts;
@@ -3036,17 +3106,24 @@ export class Life {
     const path = mv.path!;
     // Brakes over this far (m), stands this long (ms) plus up to as long again
     const [brake, dwell] = mv.kind === "train" ? [300, 12000] : mv.kind === "tram" ? [80, 9000] : [40, 7000];
+    const mPer = kmPerUnit(yToLat(path.pts[1])) * 1000;
+    // The middle of the train draws up at the station, not its nose: the head goes on half its
+    // length (as far as the track goes)
+    const carM = mv.kind === "tram" ? 10.8 : mv.kind === "train" ? 26.8 : 0;
+    const half = (mv.size * carM) / 2 / mPer;
     let ahead = Infinity;
     let stop = -1;
+    let to = 0;
     for (const st of path.stops!) {
-      const d = (st - mv.s) * mv.dir;
+      const target = Math.max(0, Math.min(path.length, st + mv.dir * half));
+      const d = (target - mv.s) * mv.dir;
       if (d >= 0 && d < ahead && st !== mv.served) {
         ahead = d;
         stop = st;
+        to = target;
       }
     }
     if (stop < 0) return false;
-    const mPer = kmPerUnit(yToLat(path.pts[1])) * 1000;
     const dm = ahead * mPer;
     if (dm > brake) return false;
     const slow = step * Math.max(0.08, Math.sqrt(dm / brake));
@@ -3054,7 +3131,7 @@ export class Life {
       mv.s += slow * mv.dir;
       return true;
     }
-    mv.s = stop;
+    mv.s = to;
     mv.served = stop;
     mv.stunUntil = performance.now() + dwell * (1 + Math.random());
     return true;
@@ -3358,8 +3435,19 @@ export class Life {
           const keep = mv.kind === "train" ? (mv.path.cls === RAIL.Siding ? onSiding : offSiding) : undefined;
           // Never the wrong way down a one-way road
           const ok = mv.kind === "car" ? oneWayOk : undefined;
+          const net = this.nets[mv.kind];
+          const tol = joinTol(W, at.y);
+          // A train or tram goes on along the track that starts where its own ends (a few metres,
+          // the data's grain), nearly straight on; only failing that one a little further off,
+          // still no sharper than points allow: never across onto a line alongside, nor round a
+          // right angle onto one that crosses it
+          const rails = mv.kind === "train" || mv.kind === "tram";
+          const exact = Math.min(tol, 3 / (kmPerUnit(yToLat(at.y)) * 1000));
           const next =
-            this.nets[mv.kind]?.continueFrom(at.x, at.y, at.dx, at.dy, joinTol(W, at.y), mv.path, keep, ok) ?? null;
+            (rails
+              ? (net?.continueFrom(at.x, at.y, at.dx, at.dy, exact, mv.path, keep, ok, 0.82) ??
+                net?.continueFrom(at.x, at.y, at.dx, at.dy, tol, mv.path, keep, ok, 0.94, true))
+              : net?.continueFrom(at.x, at.y, at.dx, at.dy, tol, mv.path, keep, ok)) ?? null;
           if (!next && !seen(at.x, at.y) && mv.kind !== "cabin" && mv.path.cls !== RAIL.Siding) {
             // Out of sight where the streets and tracks gathered end: it has gone on its way
             mv.age = Infinity;
@@ -3514,16 +3602,7 @@ export class Life {
     sky?.drawWater(ctx, this.skyFrame);
     this.drawPlants(v, W, u, sx, sy, px, mPerCss);
     flush();
-    // Metros under the city are drawn faint, as if seen through the streets
-    let ghost = false;
-    const solid = () => {
-      if (!ghost) return;
-      flush();
-      ctx.globalAlpha = 1;
-      ghost = false;
-    };
     for (const kind of order) {
-      solid();
       // The timetabled ferries with the other boats, the timetabled trains over the local ones
       if (kind === "walker") this.drawFerries(v, W, u, sx, sy, px, dev);
       if (kind === "plane") {
@@ -3552,7 +3631,6 @@ export class Life {
       }
       for (const mv of this.movers) {
         if (mv.kind !== kind) continue;
-        solid();
         const at = mv.path ? mv.path.at(mv.s, mv.dir, this.pose) : { x: mv.x, y: mv.y, dx: mv.hx, dy: mv.hy };
         // A ferry keeps to the water (its line may cut across the drawn shore, away from its quays)
         if (kind === "ferry" && !this.toWater(at, 10 / W)) continue;
@@ -3576,14 +3654,11 @@ export class Life {
         // Under a tree's crown a pedestrian is out of sight, and behind a building a car on the street
         if (kind === "walker" && this.underTree(fxs / dpr, fys / dpr, v, W)) continue;
         if (kind === "car" && this.behind(fxs / dpr, fys / dpr, v, W)) continue;
+        // Under a raised deck (a flyover above its road) it is out of sight too
+        if (mv.path && this.underDeck(fxs / dpr, fys / dpr, v, W, mv.path.layer)) continue;
         const dark = host.darkAt(at.x, at.y) > 0.5;
-        if (kind === "train" && mv.path?.cls === RAIL.Subway) {
-          flush();
-          ctx.globalAlpha = 0.3;
-          ghost = true;
-        }
         // At night everything but the street traffic gets its dark outline
-        const outline = dark && kind !== "car" && kind !== "walker" && !ghost;
+        const outline = dark && kind !== "car" && kind !== "walker";
         // Close up, drawn to its real size and turned to its exact heading
         const L = dev(sizeOf(mv)[0]);
         // (boats keep their little hand-drawn sprite until they are big enough to show their decks)
@@ -4057,6 +4132,11 @@ export class Life {
   }
 
   /** Whether CSS pixel (X, Y) of the view is behind a raised roof or a wall. */
+  private underDeck(X: number, Y: number, v: View, W: number, layer: number) {
+    if (!this.host.deckAt || v.zoom < 15) return false;
+    return this.host.deckAt(v.cx + (X - v.width / 2) / W, v.cy + (Y - v.height / 2) / W) > layer;
+  }
+
   private behind(X: number, Y: number, v: View, W: number) {
     if (!this.host.behindBuildingAt || v.zoom < 15) return false;
     return this.host.behindBuildingAt(v.cx + (X - v.width / 2) / W, v.cy + (Y - v.height / 2) / W);
@@ -4095,6 +4175,14 @@ export class Life {
         const d = (back + len / 2) * perM;
         back += len + 0.8;
         if (!behind(mv, d, p)) break;
+        if (this.unseen(mv, d, p)) continue;
+        // An underground carriage shows only whole, both its ends in the station cut open
+        if (underground(mv, d)) {
+          const e: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
+          const half = (len / 2) * perM;
+          const ends = [d - half, d + half];
+          if (ends.some((de) => !behind(mv, Math.max(0, de), e) || this.unseen(mv, Math.max(0, de), e))) continue;
+        }
         const cx = X + wrapDx(p.x - at.x) * k2d;
         const cy = Y + (p.y - at.y) * k2d;
         const sp =
@@ -4176,7 +4264,7 @@ export class Life {
   ) {
     const carM = mv.kind === "tram" ? 10 : mv.train?.service === "freight" ? 18 : 26;
     this.drawConsist(
-      (d, p) => behind(mv, d, p),
+      (d, p) => (behind(mv, d, p) ? !this.unseen(mv, d, p) || null : false),
       mv.train,
       mv.kind,
       mv.size,
@@ -4192,10 +4280,20 @@ export class Life {
       zoom,
       false
     );
-    if (dark) {
+    if (dark && !this.unseen(mv, 0, head)) {
       const [fx, fy] = dir8(head.dx, head.dy);
       px(sx(head.x) + fx * u, sy(head.y) + fy * u, "#fff8d6", true);
     }
+  }
+
+  /**
+   * Whether a carriage (`d` behind the head, at `p`) is out of sight: an underground train shows
+   * only along a platform, and only where the map draws that station cut open (not under the
+   * buildings above it, nor too far out for the platforms to be drawn).
+   */
+  private unseen(mv: Mover, d: number, p: Pose) {
+    if (!underground(mv, d)) return false;
+    return inTunnel(mv, d) || !(this.host.stationAt?.(p.x, p.y) ?? false);
   }
 
   private snapPose: OnLine = { x: 0, y: 0, dx: 1, dy: 0 };
@@ -4279,7 +4377,8 @@ export class Life {
    * placed on a drawn track.
    */
   private drawConsist(
-    sample: (d: number, p: Pose) => boolean,
+    /** The pose `d` back from the head: false past the end, null where it is out of sight. */
+    sample: (d: number, p: Pose) => boolean | null,
     t: TrainType | undefined,
     kind: Kind,
     cars: number,
@@ -4312,11 +4411,22 @@ export class Life {
     const p: Pose = { x: 0, y: 0, dx: 1, dy: 0 };
     let lastX = NaN;
     let lastY = NaN;
+    let prevX = NaN;
+    let prevY = NaN;
     for (let q = 0; q < n; q++) {
-      if (!sample(q * gap, p)) break;
-      if (snap && this.snapRail(p, max, zoom) < 0) {
-        if (q === 0) return false;
-        break;
+      const ok = sample(q * gap, p);
+      if (ok === false) break;
+      if (ok === null) continue;
+      if (snap) {
+        if (this.snapRail(p, max, zoom) < 0) {
+          if (q === 0) return false;
+          break;
+        }
+        // Each pixel goes to the nearest railway drawn: one that leaps from the last (to another
+        // line alongside, or across a junction) ends the train there, rather than zigzag between
+        if (!Number.isNaN(prevX) && Math.hypot(wrapDx(p.x - prevX), p.y - prevY) > 3 * gap) break;
+        prevX = p.x;
+        prevY = p.y;
       }
       const X = sx(p.x);
       const Y = sy(p.y);

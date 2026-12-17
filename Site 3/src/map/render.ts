@@ -26,8 +26,16 @@ import {
   OSM_LABEL,
   OSM_ROAD,
   RAIL,
+  STATION,
+  ROAD_AISLE,
   ROAD_BRIDGE,
+  ROAD_BUILD,
+  ROAD_STEPS,
+  SPORT,
+  SPORT_BASE,
+  THING,
   ROAD_CYCLE,
+  roadLayer,
   ROAD_ONEWAY,
   ROAD_RAMP,
   ROAD_REVERSE,
@@ -40,7 +48,7 @@ import {
   ROOF_SHAPE,
   ropeGap,
 } from "./osmCodes";
-import { CITY_GLOW, CITY_LIGHTS, LIGHTS, STYLES, darken, mix, night, rgba, type StyleName } from "./palette";
+import { CITY_GLOW, CITY_LIGHTS, LIGHTS, STYLES, darken, mix, mixOklab, night, rgba, type StyleName } from "./palette";
 import { coniferShare, palmShare, sandAt, townColours, TOWN_REGIONS, waterTowersAt } from "./regional";
 import { hash } from "./hash";
 import { FOAM, crest, seaColour, seaGlint } from "./sea";
@@ -98,13 +106,17 @@ const BUFFERS = [
   "stree",
   "poleShadow",
   "brg",
+  "face",
+  "deckShade",
   "boat",
   "plane",
   "wagon",
   "cyc",
   "cable",
+  "metro",
   "furn",
   "trim",
+  "thing",
 ] as const;
 type Scratch = Record<(typeof BUFFERS)[number], Uint8Array> & {
   size: number;
@@ -171,6 +183,22 @@ const PYLON = rgba("#6c7078");
 const BALLAST = [rgba("#8c8378"), rgba("#7c746a"), rgba("#9a9187")];
 const SLEEPER = rgba("#5b4636");
 const STEEL = rgba("#c9ccd2");
+/**
+ * An underground station cut open (values of the metro buffer): its walls, the platform tiles,
+ * the yellow line along the edge, the dark track bed and the rails.
+ */
+const M_WALL = 1;
+const M_PLATFORM = 2;
+const M_EDGE = 3;
+const M_BED = 4;
+const M_RAIL = 5;
+const METRO_COLOUR = [0, rgba("#24221f"), rgba("#d6d2c8"), rgba("#e8c547"), 0, rgba("#b4bac2")];
+/** The track bed down in an underground station: ballast in its shadow. */
+const METRO_BED = BALLAST.map((c) => darken(c, 0.55));
+/** Half a platform's length (m): the metros show along it (PLATFORM_M in life.ts). */
+const METRO_HALF = 80;
+/** From this tile zoom underground stations are drawn cut open (and their metros seen). */
+export const METRO_ZOOM = 16;
 const TRAM_RAIL = rgba("#8a8d93");
 const DIRT = [rgba("#7d6e52"), rgba("#8f7f60")];
 /** The red asphalt of Dutch and Belgian cycle paths. */
@@ -307,6 +335,9 @@ const CROSS = rgba("#d8c27a");
 const PLATFORM_EDGE = rgba("#e8c547");
 /** A bridge's concrete parapet. */
 const PARAPET = rgba("#c4beb3");
+/** A raised deck's side (its slab edge, in shade on the south) and the piers under it. */
+const DECK_SLAB = rgba("#6f6c66");
+const DECK_PIER = rgba("#8d8a83");
 /** A hospital helipad's red H; school yards; cliff rock (dark, pale streak); containers. */
 const HOSPITAL_H = rgba("#e0453a");
 const SCHOOLYARD = rgba("#8f8b85");
@@ -455,6 +486,184 @@ const POOL_NIGHT = rgba("#2a9fb8");
 const TRAMPOLINE = rgba("#2f7d9a");
 const GRAVE = [rgba("#a9a8a4"), rgba("#8f8e8a")];
 const COURT = [rgba("#c46a3f"), rgba("#4f7fa8")];
+/** Flower beds: soil and the flowers' colours; a meadow's pale swathes and wild flowers. */
+const FLOWER_SOIL = rgba("#5e4630");
+const FLOWERS = ["#d8324a", "#f0c419", "#e88ab8", "#f4f0ea", "#8a5ac8", "#e8702a"].map((h) => rgba(h));
+const MEADOW_PALE = rgba("#d8d49a");
+const MEADOW_FLOWERS = ["#f4f0ea", "#f0d84a", "#b88ad8"].map((h) => rgba(h));
+/** Salt pans: a dyke, then the pools' colours. */
+const SALT = ["#a8987c", "#ece8e0", "#e0c8c8", "#c8dcd8", "#d8a8a8", "#f2f0ec"].map((h) => rgba(h));
+/** Tidal mud: open mud, damp, a wet channel. */
+const MUD = ["#8a8270", "#7a7262", "#5f6a6e"].map((h) => rgba(h));
+/** A running track's tartan, and the colours a pitch's buffer value (5 – 14) paints in its area. */
+const TARTAN = rgba("#b5523e");
+const SPORT_FILL: number[] = [];
+SPORT_FILL[5] = rgba("#b98a5a"); // a ball field's clay
+SPORT_FILL[6] = TARTAN;
+SPORT_FILL[7] = rgba("#a3a19c"); // concrete or asphalt court
+SPORT_FILL[8] = rgba("#e0cc94"); // sand
+SPORT_FILL[9] = rgba("#3f7a5a"); // green hard court
+SPORT_FILL[10] = rgba("#6fb84e"); // putting green
+SPORT_FILL[11] = rgba("#2f6aa0"); // table-tennis table
+SPORT_FILL[12] = rgba("#c8b48a"); // boules gravel
+SPORT_FILL[13] = rgba("#7c7a76"); // a ramp's shade, a lane's board
+SPORT_FILL[14] = rgba("#c9b583"); // cricket strip
+
+/**
+ * Things on the ground close up (the `thing` buffer holds one of these, 1-based): street
+ * furniture, barriers, racks of bikes, chargers, fuel canopies, statues, helipads, roadworks.
+ */
+const TH = {
+  Shadow: 1,
+  Bin: 2,
+  RecGreen: 3,
+  RecBlue: 4,
+  RecYellow: 5,
+  Bollard: 6,
+  BarRed: 7,
+  BarWhite: 8,
+  BikeA: 9,
+  BikeB: 10,
+  BikeC: 11,
+  MotoA: 12,
+  MotoB: 13,
+  PostRed: 14,
+  PostYellow: 15,
+  PostBlue: 16,
+  PostGreen: 17,
+  PhoneRed: 18,
+  PhoneGrey: 19,
+  Stone: 20,
+  Water: 21,
+  KioskRoof: 22,
+  GlassRoof: 23,
+  Frame: 24,
+  Board: 25,
+  EvPaint: 26,
+  EvPost: 27,
+  Canopy: 28,
+  CanopyEdge: 29,
+  Plinth: 30,
+  Bronze: 31,
+  Obelisk: 32,
+  PadDark: 33,
+  PadWhite: 34,
+  PadYellow: 35,
+  Wood: 36,
+  Table: 37,
+  Grill: 38,
+  Dirt: 39,
+  DirtDark: 40,
+  Cone: 41,
+  Tread: 42,
+  Stair: 43,
+  ShareA: 44,
+  ShareB: 45,
+  ShareC: 46,
+  TaxiPaint: 47,
+  Awning: 48,
+  AwningPink: 49,
+  Locker: 50,
+  SignPost: 51,
+} as const;
+const TH_COLOUR: number[] = [
+  0,
+  0,
+  "#2f4a3a",
+  "#3f7a3a",
+  "#2f5a9a",
+  "#d8b23a",
+  "#3a3a3e",
+  "#c8402e",
+  "#ecebe6",
+  "#2a2d33",
+  "#8a8f96",
+  "#b0503a",
+  "#2e3a58",
+  "#9a2e2e",
+  "#c8281e",
+  "#f0c419",
+  "#24508c",
+  "#2f6a3a",
+  "#b8241c",
+  "#9aa2aa",
+  "#d8d2c6",
+  "#4a9ac8",
+  "#6a7a6a",
+  "#9fb8c8",
+  "#3a3f46",
+  "#2a3a5a",
+  "#3aa86a",
+  "#e8ece8",
+  "#eceae4",
+  "#c43a2e",
+  "#b8b0a2",
+  "#5a4a32",
+  "#e0dace",
+  "#4a4d52",
+  "#f2f2ee",
+  "#e8c547",
+  "#8a5a3a",
+  "#9a6a40",
+  "#2a2a2a",
+  "#9a7a56",
+  "#82664a",
+  "#e87a2a",
+  "#8a857c",
+  "#3a3632",
+  "#2a9aa6",
+  "#7ab03a",
+  "#e0782a",
+  "#e8c020",
+  "#c8503a",
+  "#ee9ab4",
+  "#c9a43a",
+  "#2c4f7a",
+].map((h) => (typeof h === "string" ? rgba(h) : 0));
+/** Things that may stand on a road (barriers, bollards, treads, roadworks, canopies, paint). */
+const TH_ON_ROAD = new Set<number>([
+  TH.Bollard,
+  TH.BarRed,
+  TH.BarWhite,
+  TH.EvPaint,
+  TH.EvPost,
+  TH.Canopy,
+  TH.CanopyEdge,
+  TH.Dirt,
+  TH.DirtDark,
+  TH.Cone,
+  TH.Tread,
+  TH.PadDark,
+  TH.PadWhite,
+  TH.PadYellow,
+  TH.TaxiPaint,
+  // (bike-share docks often take a parking lane)
+  TH.ShareA,
+  TH.ShareB,
+  TH.ShareC,
+]);
+/** A post box's colour where the tile is: blue in the US, yellow across most of Europe, green in Ireland and China, red elsewhere. */
+function postBoxColour(lon: number, lat: number) {
+  if (lon > -170 && lon < -50 && lat > 15 && lat < 49) return TH.PostBlue;
+  if (lon > -10.7 && lon < -5.9 && lat > 51.3 && lat < 55.5 && !(lon > -8.2 && lat > 54)) return TH.PostGreen;
+  if (lon > -8.7 && lon < 1.8 && lat > 49.9 && lat < 60.9) return TH.PostRed;
+  if (lon > -10 && lon < 32 && lat > 35 && lat < 71) return TH.PostYellow;
+  if (lon > 124 && lon < 146 && lat > 30 && lat < 46) return TH.PostRed;
+  if (lon > 73 && lon < 135 && lat > 18 && lat < 54) return TH.PostGreen;
+  return TH.PostRed;
+}
+/** Things with a roof or a top (cars and people pass under them, and they stand up from the ground). */
+const TH_TALL = new Set<number>([
+  TH.KioskRoof,
+  TH.Awning,
+  TH.AwningPink,
+  TH.GlassRoof,
+  TH.Frame,
+  TH.Canopy,
+  TH.CanopyEdge,
+  TH.PhoneRed,
+  TH.PhoneGrey,
+]);
 /** Street furniture, length along the street and depth (metres), and colours: bin, bench, postbox, bus shelter, kiosk. */
 const FURN_SIZE: [number, number][] = [
   [0.7, 0.7],
@@ -524,6 +733,17 @@ const ROOF_MAT_COLOUR = [
   rgba("#b59a5a"),
   rgba("#7a5a3c"),
 ];
+/** Dark tinted glass: what a facade OSM calls black (or near it) looks like in daylight. */
+const DARK_FACADE = rgba("#3b4552");
+/**
+ * A building's own facade colour (RGB565 from OSM). Black and near-black towers are dark glass
+ * or stone, which daylight shows as charcoal blue-grey; drawn as tagged they read as holes.
+ */
+function facade565(v: number) {
+  const c = from565(v);
+  const L = 0.3 * (c & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * ((c >> 16) & 255);
+  return L >= 64 ? c : mix(c, DARK_FACADE, 1 - L / 64);
+}
 /** How long shadows are for their height (the sun about 50° up). */
 const SHADOW = 0.6;
 /**
@@ -571,8 +791,15 @@ function shoreScratch(n: number) {
 }
 
 let biomes = new Uint8Array(0);
+/** Each pixel's neighbouring biome and its share of the blend (0 – 128 of 256), close up. */
+let biomes2 = new Uint8Array(0);
+let biomeShare = new Uint8Array(0);
 function biomeScratch(art: number) {
-  if (biomes.length !== art * art) biomes = new Uint8Array(art * art);
+  if (biomes.length !== art * art) {
+    biomes = new Uint8Array(art * art);
+    biomes2 = new Uint8Array(art * art);
+    biomeShare = new Uint8Array(art * art);
+  }
   return biomes;
 }
 
@@ -586,6 +813,8 @@ const OFF_MAP = 6;
 
 const LINE_REGION = 1;
 const LINE_RIVER = 2;
+/** A country's border, from OpenStreetMap (closer in than Natural Earth's outlines are true). */
+const LINE_BORDER = 3;
 
 /** Settlement pixels: paved ground, the rows of a 3×3 house (roof light, roof, wall, door), parks. */
 const T_PAVED = 1;
@@ -690,6 +919,8 @@ export const FEAT = {
   Tree: 11,
   Hedge: 12,
   Ice: 13,
+  /** An underground station drawn cut open (its track and platforms). */
+  Station: 14,
 } as const;
 const feat = (kind: number, halfPx = 0) => kind | (Math.max(0, Math.min(4095, halfPx)) << 4);
 /** House height in half art pixels before the extra storeys of big towns. */
@@ -957,8 +1188,28 @@ export function renderTile(
   const cym = (ty + 0.5) / 2 ** z;
   const s = getScratch(S);
   const { id, lake, ice, urban, line, water, town, depth, road, rail, tall, osmWater, lu, bld, bh, off } = s;
-  const { walk, mark, lamp, car, shadowH, pitch, stree, poleShadow, brg, boat, plane, wagon, cyc, cable, furn, trim } =
-    s;
+  const {
+    walk,
+    mark,
+    lamp,
+    car,
+    shadowH,
+    pitch,
+    stree,
+    poleShadow,
+    brg,
+    face,
+    deckShade,
+    boat,
+    plane,
+    wagon,
+    cyc,
+    cable,
+    metro,
+    furn,
+    trim,
+    thing,
+  } = s;
   /** Metres per art pixel at the tile's centre (real widths close up, building heights). */
   const mPerPx = (kmPerUnit(yToLat((ty + 0.5) / 2 ** z)) * 1000) / (art * 2 ** z);
   /** Pixels for a length in metres, at least `min`. */
@@ -1185,8 +1436,209 @@ export function renderTile(
    * A pitch's lines along its long axis: the touchline, and for a football-sized pitch the halfway
    * line, centre circle, penalty and goal areas (real measurements), into `pitch`.
    */
+  /** The sport points of the tile (x, y in pixels, SPORT code), gathered when first needed. */
+  let sportPts: number[] | null = null;
+  /** Whether pixel (x, y) is inside feature `f`'s outer ring (even-odd). */
+  const inOutline = (layer: Layer, f: number, x: number, y: number) => {
+    const r = layer.featRing[f];
+    const n = layer.ringPoints[r];
+    const o = layer.ringOffset[r];
+    const X = (i: number) => (layer.ox + layer.coords[o + i * 2] * layer.k) * g.scale - g.ox;
+    const Y = (i: number) => (layer.oy + layer.coords[o + i * 2 + 1] * layer.k) * g.scale - g.oy;
+    let inside = false;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const yi = Y(i);
+      const yj = Y(j);
+      if (yi > y !== yj > y && x < ((X(j) - X(i)) * (y - yi)) / (yj - yi) + X(i)) inside = !inside;
+    }
+    return inside;
+  };
+  /**
+   * Which sports ground each sport point belongs to: the smallest whose outline holds it. A park's
+   * big playing field (North Meadow) holds the points of the ball fields and pitches mapped
+   * inside it, each with an outline of its own: they mark themselves out, not the meadow.
+   */
+  let sportOwner: Int32Array | null = null;
+  const sportsIn = (layer: Layer, f: number) => {
+    if (!sportPts) {
+      sportPts = [];
+      for (const l of opts.osm?.labels ?? [])
+        if (l.kind === OSM_LABEL.Thing && l.rank >= SPORT_BASE)
+          sportPts.push(l.x * g.scale - g.ox, l.y * g.scale - g.oy, l.rank - SPORT_BASE);
+    }
+    if (!sportOwner) {
+      sportOwner = new Int32Array(sportPts.length / 3).fill(-1);
+      const best = new Float64Array(sportOwner.length).fill(Infinity);
+      for (let e = 0; e < layer.attrs.length; e++) {
+        if ((layer.attrs[e] & 255) !== LAND.Sport || layer.attrs[e] >> 8 || !featureHits(layer, e, g)) continue;
+        const fe = featureFrame(layer, e, g);
+        const size = fe.half * fe.width;
+        for (let k = 0; k < sportOwner.length; k++) {
+          const x = sportPts[k * 3];
+          const y = sportPts[k * 3 + 1];
+          if (size >= best[k] || Math.hypot(x - fe.cx, y - fe.cy) > fe.half + fe.width) continue;
+          if (inOutline(layer, e, x, y)) {
+            best[k] = size;
+            sportOwner[k] = e;
+          }
+        }
+      }
+    }
+    const found: number[] = [];
+    for (let k = 0; k < sportOwner.length; k++)
+      if (sportOwner[k] === f) found.push(sportPts[k * 3], sportPts[k * 3 + 1], sportPts[k * 3 + 2]);
+    return found;
+  };
+  /** Scratch for a running track's band (made when first needed). */
+  let trackTmp: Uint8Array | null = null;
+  /**
+   * A running track: the tartan band between the outline and its innermost lane, the lanes' white
+   * lines (the outline drawn smaller towards its middle, one lane at a time), the infield inside.
+   */
+  const drawTrack = (layer: Layer, f: number) => {
+    const fr = featureFrame(layer, f, g);
+    const m = 1 / mPerPx;
+    const lane = 1.22 * m;
+    const lanes = fr.width > 30 * m ? 6 : 4;
+    if (fr.width < lanes * lane * 1.6 || fr.half < lanes * lane * 1.6) return;
+    const r = layer.featRing[f];
+    const n = layer.ringPoints[r];
+    const o = layer.ringOffset[r];
+    const ring = (d: number) => {
+      const out: number[] = [];
+      const ka = (fr.half - d) / fr.half;
+      const kb = (fr.width - d) / fr.width;
+      for (let i = 0; i < n; i++) {
+        const dx = (layer.ox + layer.coords[o + i * 2] * layer.k) * g.scale - g.ox - fr.cx;
+        const dy = (layer.oy + layer.coords[o + i * 2 + 1] * layer.k) * g.scale - g.oy - fr.cy;
+        const a = (dx * fr.ax + dy * fr.ay) * ka;
+        const b = (-dx * fr.ay + dy * fr.ax) * kb;
+        out.push(fr.cx + fr.ax * a - fr.ay * b, fr.cy + fr.ay * a + fr.ax * b);
+      }
+      return out;
+    };
+    const outer = ring(0);
+    let x0 = S;
+    let y0 = S;
+    let x1 = 0;
+    let y1 = 0;
+    for (let i = 0; i < outer.length; i += 2) {
+      x0 = Math.min(x0, outer[i]);
+      x1 = Math.max(x1, outer[i]);
+      y0 = Math.min(y0, outer[i + 1]);
+      y1 = Math.max(y1, outer[i + 1]);
+    }
+    const i0 = Math.max(0, Math.floor(x0));
+    const i1 = Math.min(S - 1, Math.ceil(x1));
+    const j0 = Math.max(0, Math.floor(y0));
+    const j1 = Math.min(S - 1, Math.ceil(y1));
+    if (i0 > i1 || j0 > j1) return;
+    trackTmp ??= new Uint8Array(S * S);
+    const tmp = trackTmp;
+    for (let j = j0; j <= j1; j++) tmp.fill(0, j * S + i0, j * S + i1 + 1);
+    fillRing(tmp, S, 1, outer);
+    fillRing(tmp, S, 2, ring(lanes * lane));
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0, q = j * S + i0; i <= i1; i++, q++) {
+        if (tmp[q] === 1 && pitch[q] !== 1) pitch[q] = 6;
+        // The infield is a sports ground (its own pitch, if it has one, keeps its lines)
+        else if (tmp[q] === 2 && lu[q] === LAND.Track) lu[q] = LAND.Sport;
+      }
+    for (let k = 1; k <= lanes; k++) {
+      const pts = ring(k * lane);
+      for (let i = 0; i < pts.length; i += 2) {
+        const nx = (i + 2) % pts.length;
+        segment(pitch, S, 1, pts[i], pts[i + 1], pts[nx], pts[nx + 1]);
+      }
+    }
+  };
+  /**
+   * A pitch's markings and surface, for its sport (OSM's point inside it says which), else
+   * guessed from its size: tennis courts in a row, basketball and five-a-side courts, a football
+   * or American football field, a baseball diamond, a cricket strip, volleyball, boules, a skate
+   * park, a putting green, a track.
+   */
+  /** Half length and half width (metres) of each sport's ground, for fields marked at their points. */
+  const SPORT_SIZE: Record<number, [number, number]> = {
+    [SPORT.Tennis]: [17.5, 8.5],
+    [SPORT.Basketball]: [15, 8.5],
+    [SPORT.Soccer]: [50, 32],
+    [SPORT.TableTennis]: [3, 2],
+    [SPORT.Volleyball]: [10, 5.5],
+    [SPORT.BeachVolleyball]: [10, 5.5],
+    [SPORT.Boules]: [8, 4],
+    [SPORT.Skate]: [15, 10],
+    [SPORT.Cricket]: [60, 55],
+    [SPORT.AmericanFootball]: [56, 26],
+    [SPORT.Court]: [15, 8.5],
+    [SPORT.Golf]: [8, 6],
+  };
   const drawPitch = (layer: Layer, f: number) => {
     const fr = featureFrame(layer, f, g);
+    const pts = sportsIn(layer, f);
+    let balls = 0;
+    for (let k = 2; k < pts.length; k += 3) if (pts[k] === SPORT.Baseball) balls++;
+    if (pts.length <= 3 || balls === 1) {
+      // One field (a ball field's outline often takes in the football pitch over its outfield)
+      markPitch(fr, balls === 1 ? SPORT.Baseball : pts.length ? pts[2] : -1, layer, f, hash(f, 41));
+      return;
+    }
+    // Several fields joined into one area (the tiles merge touching pitches): each marked out at
+    // its own point at its sport's size; ball fields with home plate out at the edge, their
+    // outfields towards the middle, as they are laid out on a big meadow
+    const m = 1 / mPerPx;
+    /** Big fields already marked (x, y, half width): two seldom overlap, so a second is left out. */
+    const big: number[] = [];
+    for (let k = 0; k < pts.length; k += 3) {
+      const x = pts[k];
+      const y = pts[k + 1];
+      const sp = pts[k + 2];
+      const seed = hash(Math.round(x * 64), Math.round(y * 64));
+      if (sp === SPORT.Baseball) {
+        let ux = fr.cx - x;
+        let uy = fr.cy - y;
+        const ul = Math.hypot(ux, uy);
+        if (ul < 1) {
+          ux = fr.ax;
+          uy = fr.ay;
+        } else {
+          ux /= ul;
+          uy /= ul;
+        }
+        const reach = 70 * m;
+        diamondAt(x - ux * reach * 0.45, y - uy * reach * 0.45, ux, uy, reach, reach);
+        continue;
+      }
+      const size = SPORT_SIZE[sp];
+      if (!size) continue;
+      if (size[1] > 20) {
+        let clash = false;
+        for (let b = 0; b < big.length; b += 3)
+          if (Math.hypot(big[b] - x, big[b + 1] - y) < (big[b + 2] + size[1]) * m * 0.9) clash = true;
+        // (nor over a ball field: the point of one inside it)
+        for (let b = 0; b < pts.length; b += 3) {
+          if (pts[b + 2] !== SPORT.Baseball) continue;
+          const dx = pts[b] - x;
+          const dy = pts[b + 1] - y;
+          if (Math.abs(dx * fr.ax + dy * fr.ay) < size[0] * m && Math.abs(-dx * fr.ay + dy * fr.ax) < size[1] * m)
+            clash = true;
+        }
+        if (clash) continue;
+        big.push(x, y, size[1]);
+      }
+      const local: Frame = {
+        cx: x,
+        cy: y,
+        ax: fr.ax,
+        ay: fr.ay,
+        half: size[0] * m + 1.5 * m,
+        width: size[1] * m + 1.5 * m,
+        area: 0,
+      };
+      markPitch(local, sp, layer, f, seed);
+    }
+  };
+  const markPitch = (fr: Frame, given: number, layer: Layer, f: number, seed: number) => {
     const m = 1 / mPerPx;
     const L = fr.half - 1.5 * m;
     const Wd = fr.width - 1.5 * m;
@@ -1195,58 +1647,552 @@ export function renderTile(
       fr.cx + fr.ax * a - fr.ay * b,
       fr.cy + fr.ay * a + fr.ax * b,
     ];
-    const line = (a0: number, b0: number, a1: number, b1: number) => {
+    const line = (a0: number, b0: number, a1: number, b1: number, v = 1) => {
       const [x0, y0] = at(a0, b0);
       const [x1, y1] = at(a1, b1);
-      segment(pitch, S, 1, x0, y0, x1, y1);
+      segment(pitch, S, v, x0, y0, x1, y1);
     };
-    const rect = (a0: number, b0: number, a1: number, b1: number) => {
-      line(a0, b0, a1, b0);
-      line(a1, b0, a1, b1);
-      line(a1, b1, a0, b1);
-      line(a0, b1, a0, b0);
+    const rect = (a0: number, b0: number, a1: number, b1: number, v = 1) => {
+      line(a0, b0, a1, b0, v);
+      line(a1, b0, a1, b1, v);
+      line(a1, b1, a0, b1, v);
+      line(a0, b1, a0, b0, v);
     };
-    rect(-L, -Wd, L, Wd);
+    const box = (a0: number, b0: number, a1: number, b1: number, v: number) => {
+      const [p0x, p0y] = at(a0, b0);
+      const [p1x, p1y] = at(a1, b0);
+      const [p2x, p2y] = at(a1, b1);
+      const [p3x, p3y] = at(a0, b1);
+      fillPolygon(pitch, S, v, [p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y]);
+    };
+    const arc = (ca: number, cb: number, R: number, t0 = 0, t1 = Math.PI * 2, v = 1) => {
+      const k = Math.max(8, Math.ceil(R / 2));
+      for (let i = 0; i < k; i++) {
+        const a0 = t0 + ((t1 - t0) * i) / k;
+        const a1 = t0 + ((t1 - t0) * (i + 1)) / k;
+        line(ca + Math.cos(a0) * R, cb + Math.sin(a0) * R, ca + Math.cos(a1) * R, cb + Math.sin(a1) * R, v);
+      }
+    };
     const lengthM = (2 * L) / m;
     const widthM = (2 * Wd) / m;
-    const football = lengthM > 55 && lengthM < 130 && widthM > 35 && widthM < 95 && lengthM / widthM > 1.2;
-    if (!football) {
-      // A tennis court: a clay or hard surface, the singles lines, the net and the service boxes
+    const h = seed;
+    let sport = given;
+    if (sport <= SPORT.Other) {
+      // No sport given: a football pitch or a tennis court by its size, else just its outline
+      const football = lengthM > 55 && lengthM < 130 && widthM > 35 && widthM < 95 && lengthM / widthM > 1.2;
       const tennis = lengthM > 18 && lengthM < 30 && widthM > 8 && widthM < 20;
-      if (!tennis) return;
-      const [p0x, p0y] = at(-L, -Wd);
-      const [p1x, p1y] = at(L, -Wd);
-      const [p2x, p2y] = at(L, Wd);
-      const [p3x, p3y] = at(-L, Wd);
-      fillPolygon(pitch, S, hash(f, 41) & 1 ? 2 : 3, [p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y]);
-      rect(-L, -Wd, L, Wd);
-      const inset = Math.min(1.37 * m, Wd * 0.2);
-      line(-L, -Wd + inset, L, -Wd + inset);
-      line(-L, Wd - inset, L, Wd - inset);
-      line(0, -Wd, 0, Wd);
-      const service = Math.min(6.4 * m, L * 0.55);
-      line(-service, -Wd + inset, -service, Wd - inset);
-      line(service, -Wd + inset, service, Wd - inset);
-      line(-service, 0, service, 0);
+      sport = football ? SPORT.Soccer : tennis ? SPORT.Tennis : -1;
+    }
+    if (sport === SPORT.Athletics) {
+      if (fr.area) drawTrack(layer, f);
       return;
     }
-    line(0, -Wd, 0, Wd);
-    const R = 9.15 * m;
-    for (let k = 0; k < 32; k++) {
-      const a0 = (k / 32) * Math.PI * 2;
-      const a1 = ((k + 1) / 32) * Math.PI * 2;
-      line(Math.cos(a0) * R, Math.sin(a0) * R, Math.cos(a1) * R, Math.sin(a1) * R);
+    if (sport === SPORT.Baseball) return diamond(layer, f, fr);
+    if (sport === SPORT.Tennis) {
+      // Tennis courts side by side, each 34.7 × 17 m with its run-off, laid out whichever way more fit
+      box(-fr.half, -fr.width, fr.half, fr.width, [2, 3, 9][h % 3]);
+      const along = Math.floor(lengthM / 33) * Math.floor(widthM / 16);
+      const across = Math.floor(widthM / 33) * Math.floor(lengthM / 16);
+      const swap = across > along;
+      const spanU = swap ? Wd : L;
+      const spanV = swap ? L : Wd;
+      const nu = Math.max(1, Math.floor((2 * spanU) / m / 33));
+      const nv = Math.max(1, Math.floor((2 * spanV) / m / 16));
+      const cl = (2 * spanU) / nu;
+      const cw = (2 * spanV) / nv;
+      const hl = Math.min(11.885 * m, cl / 2 - 0.5 * m);
+      const hw = Math.min(5.485 * m, cw / 2 - 0.5 * m);
+      if (hl < 3 || hw < 2) return;
+      const ln = (u0: number, v0: number, u1: number, v1: number) =>
+        swap ? line(v0, u0, v1, u1) : line(u0, v0, u1, v1);
+      for (let iu = 0; iu < nu; iu++)
+        for (let iv = 0; iv < nv; iv++) {
+          const cu = -spanU + cl * (iu + 0.5);
+          const cv = -spanV + cw * (iv + 0.5);
+          ln(cu - hl, cv - hw, cu + hl, cv - hw);
+          ln(cu + hl, cv - hw, cu + hl, cv + hw);
+          ln(cu + hl, cv + hw, cu - hl, cv + hw);
+          ln(cu - hl, cv + hw, cu - hl, cv - hw);
+          const inset = Math.min(1.37 * m, hw * 0.2);
+          ln(cu - hl, cv - hw + inset, cu + hl, cv - hw + inset);
+          ln(cu - hl, cv + hw - inset, cu + hl, cv + hw - inset);
+          ln(cu, cv - hw, cu, cv + hw);
+          const service = Math.min(6.4 * m, hl * 0.55);
+          ln(cu - service, cv - hw + inset, cu - service, cv + hw - inset);
+          ln(cu + service, cv - hw + inset, cu + service, cv + hw - inset);
+          ln(cu - service, cv, cu + service, cv);
+        }
+      return;
     }
+    if (sport === SPORT.TableTennis) {
+      // Concrete tables on a paved patch, a white edge and the net across
+      box(-fr.half, -fr.width, fr.half, fr.width, 7);
+      const ha = 1.37 * m;
+      const hb = 0.76 * m;
+      box(-ha, -hb, ha, hb, 11);
+      rect(-ha, -hb, ha, hb);
+      line(0, -hb - 0.2 * m, 0, hb + 0.2 * m);
+      return;
+    }
+    if (sport === SPORT.Golf) {
+      box(-fr.half, -fr.width, fr.half, fr.width, 10);
+      line(-0.3 * m, 0, 0.3 * m, 0);
+      return;
+    }
+    if (sport === SPORT.Cricket) {
+      // The square in the middle of the oval: a worn strip with its creases
+      const ha = Math.min(10.06 * m, L * 0.3);
+      const hb = Math.min(1.52 * m, Wd * 0.2);
+      box(-ha - 1.2 * m, -hb, ha + 1.2 * m, hb, 14);
+      for (const e of [-1, 1]) {
+        line(e * ha, -hb, e * ha, hb);
+        line(e * (ha - 1.22 * m), -hb - 0.6 * m, e * (ha - 1.22 * m), hb + 0.6 * m);
+      }
+      return;
+    }
+    const s = Math.min(1, lengthM / 28.5, widthM / 15.5);
+    if (sport === SPORT.Basketball || sport === SPORT.Court) {
+      box(-fr.half, -fr.width, fr.half, fr.width, [7, 3, 9][h % 3]);
+      const hl = Math.min(L, 14 * s * m);
+      const hw = Math.min(Wd, 7.5 * s * m);
+      rect(-hl, -hw, hl, hw);
+      line(0, -hw, 0, hw);
+      arc(0, 0, 1.8 * s * m);
+      for (const e of [-1, 1]) {
+        const end = e * hl;
+        if (sport === SPORT.Basketball) {
+          // The key, its free-throw circle and the three-point line
+          const key = 5.8 * s * m;
+          box(end, -2.45 * s * m, end - e * key, 2.45 * s * m, h & 4 ? 2 : 3);
+          rect(end, -2.45 * s * m, end - e * key, 2.45 * s * m);
+          arc(end - e * key, 0, 1.8 * s * m);
+          const hoop = end - e * 1.575 * s * m;
+          const R = 6.75 * s * m;
+          const t = Math.asin(Math.min(1, (6.6 * s * m) / R));
+          if (e > 0) arc(hoop, 0, R, Math.PI - t, Math.PI + t);
+          else arc(hoop, 0, R, -t, t);
+          line(end, -6.6 * s * m, hoop - e * Math.cos(t) * R, -6.6 * s * m);
+          line(end, 6.6 * s * m, hoop - e * Math.cos(t) * R, 6.6 * s * m);
+        } else if (e > 0) arc(end, 0, 6 * s * m, Math.PI / 2, (Math.PI * 3) / 2);
+        else arc(end, 0, 6 * s * m, -Math.PI / 2, Math.PI / 2);
+      }
+      return;
+    }
+    if (sport === SPORT.Volleyball || sport === SPORT.BeachVolleyball) {
+      box(-fr.half, -fr.width, fr.half, fr.width, sport === SPORT.BeachVolleyball ? 8 : 7);
+      const hl = Math.min(L, 9 * m);
+      const hw = Math.min(Wd, 4.5 * m);
+      rect(-hl, -hw, hl, hw);
+      line(0, -hw - 0.5 * m, 0, hw + 0.5 * m, 13);
+      if (sport === SPORT.Volleyball) {
+        line(-3 * m, -hw, -3 * m, hw);
+        line(3 * m, -hw, 3 * m, hw);
+      }
+      return;
+    }
+    if (sport === SPORT.Boules) {
+      // Gravel lanes, boards between them
+      box(-fr.half, -fr.width, fr.half, fr.width, 12);
+      for (let b = -Wd + 4 * m; b < Wd; b += 4 * m) line(-L, b, L, b, 13);
+      rect(-L, -Wd, L, Wd, 13);
+      return;
+    }
+    if (sport === SPORT.Skate) {
+      // Concrete with quarter pipes along its ends and a box in the middle, their shaded faces
+      box(-fr.half, -fr.width, fr.half, fr.width, 7);
+      const deep = Math.min(3 * m, L * 0.2);
+      box(-L, -Wd, -L + deep, Wd, 13);
+      if (h & 1) box(L - deep, -Wd, L, Wd, 13);
+      box(-L * 0.2, -Wd * 0.25, L * 0.2, Wd * 0.25, 13);
+      return;
+    }
+    if (sport === SPORT.AmericanFootball) {
+      // Yard lines every five yards between the end zones
+      const hl = Math.min(L, 54.86 * m);
+      const hw = Math.min(Wd, 24.38 * m);
+      const zone = Math.min(9.14 * m, hl * 0.1);
+      rect(-hl, -hw, hl, hw);
+      box(-hl, -hw, -hl + zone, hw, 15);
+      box(hl - zone, -hw, hl, hw, 15);
+      const step = ((2 * hl - 2 * zone) / 100) * 5;
+      for (let a = -hl + zone; a <= hl - zone + 0.5; a += step) line(a, -hw, a, hw);
+      return;
+    }
+    if (sport !== SPORT.Soccer) {
+      // (a park's whole playing field gets no outline: only the pitches marked on it)
+      if (lengthM < 130) rect(-L, -Wd, L, Wd);
+      return;
+    }
+    // Football: the halfway line and centre circle, both penalty areas and goal areas
+    rect(-L, -Wd, L, Wd);
+    line(0, -Wd, 0, Wd);
+    arc(0, 0, Math.min(9.15 * m, Wd * 0.3));
     for (const end of [-1, 1]) {
       const goal = end * L;
       const pen = Math.min(20.15 * m, Wd * 0.9);
-      rect(goal, -pen, goal - end * 16.5 * m, pen);
-      const box = Math.min(9.15 * m, Wd * 0.5);
-      rect(goal, -box, goal - end * 5.5 * m, box);
+      rect(goal, -pen, goal - end * Math.min(16.5 * m, L * 0.3), pen);
+      const gb = Math.min(9.15 * m, Wd * 0.5);
+      rect(goal, -gb, goal - end * Math.min(5.5 * m, L * 0.12), gb);
+    }
+  };
+  /**
+   * A baseball or softball diamond: home plate at the corner where two long edges meet near a
+   * right angle, the infield's clay fan, the grass square inside the base paths, the mound,
+   * bases and the foul lines out along both edges.
+   */
+  const diamond = (layer: Layer, f: number, fr: Frame) => {
+    const r = layer.featRing[f];
+    const n = layer.ringPoints[r];
+    const o = layer.ringOffset[r];
+    const X = (i: number) => (layer.ox + layer.coords[o + ((i + n) % n) * 2] * layer.k) * g.scale - g.ox;
+    const Y = (i: number) => (layer.oy + layer.coords[o + ((i + n) % n) * 2 + 1] * layer.k) * g.scale - g.oy;
+    let hx = fr.cx - fr.ax * fr.half;
+    let hy = fr.cy - fr.ay * fr.half;
+    let ux = fr.ax;
+    let uy = fr.ay;
+    let reach = fr.half * 2;
+    let best = 0;
+    for (let i = 0; i < n; i++) {
+      const ax = X(i - 1) - X(i);
+      const ay = Y(i - 1) - Y(i);
+      const bx = X(i + 1) - X(i);
+      const by = Y(i + 1) - Y(i);
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      if (la < 1 || lb < 1) continue;
+      const cos = (ax * bx + ay * by) / (la * lb);
+      const score = Math.min(la, lb);
+      if (Math.abs(cos) < 0.35 && score > best) {
+        best = score;
+        hx = X(i);
+        hy = Y(i);
+        const ex = ax / la + bx / lb;
+        const ey = ay / la + by / lb;
+        const el = Math.hypot(ex, ey) || 1;
+        ux = ex / el;
+        uy = ey / el;
+        reach = score;
+      }
+    }
+    // OSM's outline of a ball field is mostly its infield: about 50 m across for baseball, 40 for
+    // softball. A bigger outline is the whole field, home plate to the fence
+    const m = 1 / mPerPx;
+    const across = (2 * Math.max(fr.half, fr.width)) / m;
+    const sc = across < 70 ? Math.max(0.6, Math.min(1, across / 50)) : Math.max(0.6, Math.min(1, reach / m / 95));
+    diamondAt(hx, hy, ux, uy, sc * 95 * m, sc * 95 * m);
+  };
+  /** A diamond with home plate at (hx, hy), the field opening along (ux, uy), foul lines `far` long. */
+  const diamondAt = (hx: number, hy: number, ux: number, uy: number, reach: number, far: number) => {
+    const m = 1 / mPerPx;
+    // Little-league fields are smaller: everything scaled to the field's reach
+    const sc = Math.max(0.6, Math.min(1, reach / m / 95));
+    const B = 27.43 * sc * m;
+    const Rin = 28.95 * sc * m;
+    const mound = 18.44 * sc * m;
+    const R = Math.ceil(mound + Rin + 2);
+    for (let j = Math.max(0, Math.floor(hy - R)); j <= Math.min(S - 1, hy + R); j++)
+      for (let i = Math.max(0, Math.floor(hx - R)); i <= Math.min(S - 1, hx + R); i++) {
+        const dx = i + 0.5 - hx;
+        const dy = j + 0.5 - hy;
+        const u = dx * ux + dy * uy;
+        const v = -dx * uy + dy * ux;
+        const q = j * S + i;
+        const d = Math.hypot(u, v);
+        // In the rotated frame of the base paths: first base along one foul line, third along the other
+        const pp = (u + v) * Math.SQRT1_2;
+        const qq = (u - v) * Math.SQRT1_2;
+        if (u < 0 || Math.abs(v) > u + 1) continue;
+        const grass = pp > 1.2 * m && qq > 1.2 * m && pp < B - 1.2 * m && qq < B - 1.2 * m;
+        const onMound = Math.hypot(u - mound, v) < 2.74 * sc * m;
+        // (the infield's grass edge is an arc round the mound, not home plate)
+        const infield = Math.hypot(u - mound, v) < Rin;
+        if (d < 3.96 * sc * m || onMound || (infield && !grass)) pitch[q] = 5;
+        else if (grass) pitch[q] = 0;
+      }
+    // The foul lines, out to the fence
+    for (const sgn of [-1, 1]) {
+      const fx = (ux - sgn * uy) * Math.SQRT1_2;
+      const fy = (uy + sgn * ux) * Math.SQRT1_2;
+      segment(pitch, S, 1, hx, hy, hx + fx * far, hy + fy * far);
+    }
+    // Home plate and the three bases
+    for (const [bp, bq] of [
+      [0, 0],
+      [B, 0],
+      [B, B],
+      [0, B],
+    ]) {
+      const u = (bp + bq) * Math.SQRT1_2;
+      const v = (bp - bq) * Math.SQRT1_2;
+      plot(pitch, S, hx + ux * u - uy * v, hy + uy * u + ux * v, 1);
+    }
+  };
+  /** A helipad at (x, y): a dark disc ringed white (yellow on a roof), a white H, on the pixels `on` allows. */
+  const drawPad = (x: number, y: number, roof: boolean, on: (q: number) => boolean) => {
+    const mm = 1 / mPerPx;
+    const R = 10 * mm;
+    for (let j = Math.max(0, Math.floor(y - R)); j <= Math.min(S - 1, y + R); j++)
+      for (let i = Math.max(0, Math.floor(x - R)); i <= Math.min(S - 1, x + R); i++) {
+        const u = (i + 0.5 - x) / mm;
+        const v = (j + 0.5 - y) / mm;
+        const d = Math.hypot(u, v);
+        const q = j * S + i;
+        if (d > 10 || osmWater[q] || !on(q)) continue;
+        const h =
+          Math.abs(v) <= 2.5 && (Math.abs(Math.abs(u) - 1.4) <= 0.45 || (Math.abs(u) <= 1.4 && Math.abs(v) <= 0.45));
+        thing[q] = h ? TH.PadWhite : d > 8.6 && d <= 9.6 ? (roof ? TH.PadYellow : TH.PadWhite) : TH.PadDark;
+      }
+  };
+  /**
+   * Things on the ground close up, from OpenStreetMap's points: bins and recycling banks,
+   * bollards and barriers, bikes and scooters in their racks, post boxes and phone boxes in the
+   * country's colours, drinking fountains, toilets, shelters, boards, chargers with their green
+   * bays, fuel canopies, statues and monuments with their shadows, benches, picnic tables,
+   * helipads (on roofs too, lifted with the roof).
+   */
+  const placeThings = (tile: OsmTile) => {
+    const lonT = ((tx + 0.5) / 2 ** z) * 360 - 180;
+    const latT = yToLat((ty + 0.5) / 2 ** z);
+    const postBox = postBoxColour(lonT, latT);
+    const phone = lonT > -8.7 && lonT < 1.8 && latT > 49.9 && latT < 60.9 ? TH.PhoneRed : TH.PhoneGrey;
+    const mm = 1 / mPerPx;
+    const tiny = z >= 18;
+    const free = (q: number, v: number, roof: boolean) =>
+      !osmWater[q] && (roof || !bld[q]) && (!road[q] || TH_ON_ROAD.has(v));
+    /** A box `a` × `b` metres (a pixel at least) centred on (cx, cy), of thing `v`. */
+    const stamp = (cx: number, cy: number, a: number, b: number, v: number, over = true) => {
+      const ha = Math.max(0.5, (a * mm) / 2);
+      const hb = Math.max(0.5, (b * mm) / 2);
+      for (let j = Math.max(0, Math.floor(cy - hb)); j < Math.min(S, cy + hb); j++)
+        for (let i = Math.max(0, Math.floor(cx - ha)); i < Math.min(S, cx + ha); i++) {
+          const q = j * S + i;
+          if (free(q, v, false) && (over || !thing[q])) thing[q] = v;
+        }
+    };
+    /** Its shadow, `len` metres to the south-east (the sun in the north-west), under other things. */
+    const shade = (cx: number, cy: number, a: number, b: number, len: number) =>
+      stamp(cx + len * mm * 0.7, cy + len * mm * 0.7, a, b, TH.Shadow, false);
+    const disc = (cx: number, cy: number, r: number, v: number) => {
+      const R = Math.max(0.5, r * mm);
+      for (let j = Math.max(0, Math.floor(cy - R)); j <= Math.min(S - 1, cy + R); j++)
+        for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(S - 1, cx + R); i++) {
+          const q = j * S + i;
+          if ((i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2 <= R * R && free(q, v, false)) thing[q] = v;
+        }
+    };
+    /** Whether the road near (x, y) runs east–west rather than north–south (the way it reaches further). */
+    const roadAcross = (x: number, y: number) => {
+      const r = Math.max(2, Math.round(3 * mm));
+      let along = 0;
+      let down = 0;
+      for (let k = -r; k <= r; k++) {
+        const i = Math.floor(x + k);
+        const j = Math.floor(y + k);
+        if (i >= 0 && i < S && y >= 0 && y < S && road[Math.floor(y) * S + i]) along++;
+        if (j >= 0 && j < S && x >= 0 && x < S && road[j * S + Math.floor(x)]) down++;
+      }
+      return along >= down;
+    };
+    /** A barrier across the road: red and white, half a metre each. */
+    const barrier = (x: number, y: number) => {
+      const ew = roadAcross(x, y);
+      const ux = ew ? 0 : 1;
+      const uy = ew ? 1 : 0;
+      const half = 2.2 * mm;
+      for (let k = -half; k <= half; k += 0.5) {
+        const v = Math.floor((k + half) / (0.5 * mm)) & 1 ? TH.BarWhite : TH.BarRed;
+        const i = Math.floor(x + ux * k);
+        const j = Math.floor(y + uy * k);
+        if (i >= 0 && j >= 0 && i < S && j < S && free(j * S + i, v, false)) thing[j * S + i] = v;
+      }
+    };
+    /** A helipad on the ground, or on a roof when roofs are not raised (raised ones: see the lift). */
+    const helipad = (x: number, y: number) => {
+      const i0 = Math.floor(x);
+      const j0 = Math.floor(y);
+      const roof = i0 >= 0 && j0 >= 0 && i0 < S && j0 < S && bld[j0 * S + i0] !== 0;
+      if (roof && z >= LIFT_ZOOM) return;
+      drawPad(x, y, roof, (q) => (roof ? bld[q] !== 0 : !bld[q]));
+    };
+    /** An outline `a` × `b` metres round (cx, cy), one pixel wide. */
+    const frame = (cx: number, cy: number, a: number, b: number, v: number) => {
+      const ha = Math.max(1, (a * mm) / 2);
+      const hb = Math.max(1, (b * mm) / 2);
+      const i0 = Math.round(cx - ha);
+      const i1 = Math.round(cx + ha) - 1;
+      const j0 = Math.round(cy - hb);
+      const j1 = Math.round(cy + hb) - 1;
+      for (let j = Math.max(0, j0); j <= Math.min(S - 1, j1); j++)
+        for (let i = Math.max(0, i0); i <= Math.min(S - 1, i1); i++)
+          if ((i === i0 || i === i1 || j === j0 || j === j1) && free(j * S + i, v, false)) thing[j * S + i] = v;
+    };
+    // A city's shared bikes are all one scheme's colour
+    const share = [TH.ShareA, TH.ShareB, TH.ShareC][hash(Math.round(lonT * 2), Math.round(latT * 2)) % 3];
+    for (const l of tile.labels) {
+      if (l.kind !== OSM_LABEL.Thing || l.rank >= SPORT_BASE) continue;
+      const x = l.x * g.scale - g.ox;
+      const y = l.y * g.scale - g.oy;
+      // (a fuel canopy or a helipad a little outside the grid still reaches into it)
+      if (x < -16 * mm || y < -16 * mm || x > S + 16 * mm || y > S + 16 * mm) continue;
+      const hv = hash(Math.round(l.x * 1e7), Math.round(l.y * 1e7));
+      switch (l.rank) {
+        case THING.Bin:
+          if (tiny) {
+            shade(x, y, 0.6, 0.6, 0.6);
+            stamp(x, y, 0.6, 0.6, TH.Bin);
+          }
+          break;
+        case THING.Recycling:
+          shade(x, y, 5, 1.4, 1.2);
+          for (let k = 0; k < 3; k++)
+            stamp(x + (k - 1) * 1.75 * mm, y, 1.5, 1.4, [TH.RecGreen, TH.RecBlue, TH.RecYellow][(k + hv) % 3]);
+          break;
+        case THING.Bollard:
+          if (tiny) stamp(x, y, 0.3, 0.3, TH.Bollard);
+          break;
+        case THING.Barrier:
+          barrier(x, y);
+          break;
+        case THING.BikeRack:
+          if (tiny)
+            for (let k = 0; k < 6; k++)
+              if ((hv >> k) % 5 !== 0)
+                stamp(x + (k - 2.5) * 0.75 * mm, y, 0.45, 1.8, [TH.BikeA, TH.BikeB, TH.BikeC][(hv >> (k * 2)) % 3]);
+          break;
+        case THING.MotoParking:
+          for (let k = 0; k < 4; k++)
+            if ((hv >> k) % 3 !== 0)
+              stamp(x + (k - 1.5) * 1.2 * mm, y, 0.8, 2, (hv >> (k + 8)) & 1 ? TH.MotoA : TH.MotoB);
+          break;
+        case THING.PostBox:
+          if (tiny) stamp(x, y, 0.6, 0.6, postBox);
+          break;
+        case THING.Phone:
+          shade(x, y, 1, 1, 2);
+          stamp(x, y, 1, 1, phone);
+          break;
+        case THING.Water:
+          if (tiny) {
+            disc(x, y, 0.5, TH.Stone);
+            disc(x, y, 0.2, TH.Water);
+          }
+          break;
+        case THING.Toilets:
+          shade(x, y, 2.6, 2.2, 2.5);
+          stamp(x, y, 2.6, 2.2, TH.KioskRoof);
+          break;
+        case THING.Shelter:
+          shade(x, y, 3.6, 1.4, 2.2);
+          stamp(x, y, 3.8, 1.6, TH.Frame);
+          stamp(x, y, 3.2, 1.1, TH.GlassRoof);
+          break;
+        case THING.Board:
+          if (tiny) stamp(x, y, 1.4, 0.35, TH.Board);
+          break;
+        case THING.Charger:
+          stamp(x - 1.6 * mm, y, 2.5, 5, TH.EvPaint);
+          stamp(x + 1.6 * mm, y, 2.5, 5, TH.EvPaint);
+          stamp(x, y, 0.6, 0.6, TH.EvPost);
+          break;
+        case THING.Fuel:
+          shade(x, y, 16, 10, 2.5);
+          stamp(x, y, 16, 10, TH.CanopyEdge);
+          stamp(x, y, 14.6, 8.6, TH.Canopy);
+          break;
+        case THING.Artwork:
+          shade(x, y, 1.2, 1.2, 2);
+          stamp(x, y, 1.6, 1.6, TH.Plinth);
+          stamp(x, y, 0.8, 0.8, TH.Bronze);
+          break;
+        case THING.Monument:
+          for (let k = 1; k <= 8; k++) stamp(x + k * 0.7 * mm, y + k * 0.7 * mm, 1.2, 1.2, TH.Shadow, false);
+          stamp(x, y, 3.5, 3.5, TH.Plinth);
+          stamp(x, y, 1.2, 1.2, TH.Obelisk);
+          break;
+        case THING.Helipad:
+          helipad(x, y);
+          break;
+        case THING.Bench:
+          if (tiny) stamp(x, y, 1.8, 0.6, TH.Wood);
+          break;
+        case THING.Picnic:
+          if (tiny) {
+            stamp(x, y, 2, 0.8, TH.Table);
+            stamp(x, y - 0.75 * mm, 2, 0.3, TH.Wood);
+            stamp(x, y + 0.75 * mm, 2, 0.3, TH.Wood);
+          }
+          break;
+        case THING.Bbq:
+          if (tiny) stamp(x, y, 0.7, 0.7, TH.Grill);
+          break;
+        case THING.Subway: {
+          // A stairwell down, with its railing and a sign on a post at the top
+          const ew = hv & 1;
+          const a = ew ? 5 : 2.2;
+          const b = ew ? 2.2 : 5;
+          stamp(x, y, a + 0.6, b + 0.6, TH.Frame);
+          const n = Math.max(2, Math.round(5 * mm));
+          for (let k = 0; k < n; k++) {
+            const t = (k + 0.5) / n - 0.5;
+            stamp(
+              x + (ew ? t * 5 * mm : 0),
+              y + (ew ? 0 : t * 5 * mm),
+              ew ? 5 / n : 1.8,
+              ew ? 1.8 : 5 / n,
+              k & 1 ? TH.Stair : TH.Tread
+            );
+          }
+          const sx = x + (ew ? -3.2 * mm : 1.6 * mm);
+          const sy = y + (ew ? -1.6 * mm : -3.2 * mm);
+          shade(sx, sy, 0.5, 0.5, 2.5);
+          stamp(sx, sy, 0.7, 0.7, TH.SignPost);
+          break;
+        }
+        case THING.BikeShare: {
+          // A docking rail with its bikes side by side, a few bays empty
+          const ew = roadAcross(x, y);
+          const n = 8;
+          stamp(x, y, ew ? n * 0.8 : 0.4, ew ? 0.4 : n * 0.8, TH.Bollard);
+          if (tiny)
+            for (let k = 0; k < n; k++)
+              if ((hv >> k) % 4 !== 0) {
+                const t = (k - (n - 1) / 2) * 0.8 * mm;
+                stamp(x + (ew ? t : 0.9 * mm), y + (ew ? 0.9 * mm : t), ew ? 0.45 : 1.8, ew ? 1.8 : 0.45, share);
+              }
+          break;
+        }
+        case THING.Taxi: {
+          // A rank painted along the kerb: a long yellow box
+          const ew = roadAcross(x, y);
+          frame(x, y, ew ? 15 : 2.4, ew ? 2.4 : 15, TH.TaxiPaint);
+          break;
+        }
+        case THING.Kiosk:
+        case THING.IceCream: {
+          // A booth under a striped awning
+          shade(x, y, 2.6, 2.2, 2);
+          const v = l.rank === THING.Kiosk ? TH.Awning : TH.AwningPink;
+          const n = Math.max(1, Math.round(2.6 * mm));
+          for (let k = 0; k < n; k++)
+            stamp(x + ((k + 0.5) / n - 0.5) * 2.6 * mm, y, 2.6 / n, 2.2, k & 1 ? TH.BarWhite : v);
+          break;
+        }
+        case THING.Locker:
+          if (tiny) {
+            shade(x, y, 3, 0.7, 1.6);
+            stamp(x, y, 3, 0.7, TH.Locker);
+          }
+          break;
+      }
     }
   };
   const osm = opts.osm ?? null;
   const hasOsmWater = !!osm && z >= 7 && osm.water.attrs.length > 0;
+  // A vector tile with streets, buildings or land use but no water is all land: Natural Earth's
+  // coarse lakes and coast (Mälaren's reaches through central Stockholm) must not flood it
+  const osmDry =
+    !!osm && z >= 7 && !hasOsmWater && osm.land.attrs.length + osm.road.attrs.length + osm.building.attrs.length > 0;
+  const osmCoast = hasOsmWater || osmDry;
 
   // Land, by country
   const cl = data.layer("countries", lod, cxm, cym);
@@ -1322,7 +2268,10 @@ export function renderTile(
   // moment ago would otherwise turn to fields under its streets
   const ul = z >= 8 && z <= TOWN_ZOOM && !osm?.built ? data.layer("urban", lod, cxm, cym) : undefined;
   if (ul) for (let f = 0; f < ul.attrs.length; f++) if (featureHits(ul, f, g)) fillFeature(ul, f, g, urban, 1);
-  const rl = z >= 6 ? data.layer("regions", lod, cxm, cym) : undefined;
+  // Close in the borders are OpenStreetMap's own (true to the street, Baarle's enclaves and all);
+  // Natural Earth's outlines are a few hundred metres out there, so they only draw further out
+  const osmBorders = !!osm && z >= 8;
+  const rl = z >= 6 && !osmBorders ? data.layer("regions", lod, cxm, cym) : undefined;
   if (rl)
     for (let f = 0; f < rl.attrs.length; f++)
       if (rl.attrs[f] / 10 <= z + 1 && featureHits(rl, f, g)) strokeFeature(rl, f, g, line, LINE_REGION);
@@ -1333,6 +2282,12 @@ export function renderTile(
       const wide = rv.attrs[f] >> 8;
       if (minZ <= z + 1 && featureHits(rv, f, g)) strokeFeature(rv, f, g, line, LINE_RIVER, wide && z >= 7 ? 2 : 1);
     }
+  if (osmBorders)
+    each(osm.border, g, (f, attr) => {
+      const level = attr & 15;
+      if (level <= 2) strokeFeature(osm.border, f, g, line, LINE_BORDER, z >= 15 ? 2 : 1);
+      else if (z >= 6) strokeFeature(osm.border, f, g, line, LINE_REGION);
+    });
   const rw = z >= 6 && !osm ? data.layer("rails", lod, cxm, cym) : undefined;
   if (rw)
     for (let f = 0; f < rw.attrs.length; f++)
@@ -1419,6 +2374,7 @@ export function renderTile(
         }
       }
       if (code === LAND.Sport && !(attr >> 8) && z >= 16 && terrain) drawPitch(osm.land, f);
+      if (code === LAND.Track && !(attr >> 8) && z >= 16 && terrain) drawTrack(osm.land, f);
       if (code === LAND.Pier && !(attr >> 8) && z >= 16 && terrain) mooring(osm.land, f);
       if (code === LAND.Plaza && !(attr >> 8) && z >= 17 && terrain) squares.push(f);
     });
@@ -1432,6 +2388,25 @@ export function renderTile(
         // keeps the river whole (and gives a lake no more than a pixel round its edge)
         if (z < 13 && attr === WATER.Lake) strokeFeature(osm.water, f, g, osmWater, attr);
       });
+    // The vector tile stops a few metres past its own edge, short of the margin close up: there its
+    // land cover and water run on as they reach the edge, or every forest, field, glacier and lake
+    // cut at the edge would be outlined along it (a straight line across the map)
+    const on = 2 ** osm.z;
+    const edgeAt = (v: number) => Math.min(S - 1, Math.max(0, v));
+    const i0 = edgeAt(Math.ceil((osm.x / on) * g.scale - g.ox));
+    const i1 = edgeAt(Math.ceil(((osm.x + 1) / on) * g.scale - g.ox) - 1);
+    const j0 = edgeAt(Math.ceil((osm.y / on) * g.scale - g.oy));
+    const j1 = edgeAt(Math.ceil(((osm.y + 1) / on) * g.scale - g.oy) - 1);
+    if (i0 > 0 || j0 > 0 || i1 < S - 1 || j1 < S - 1)
+      for (const b of hasOsmWater ? [lu, osmWater] : [lu]) {
+        for (let j = 0; j < S; j++) {
+          const r = j * S;
+          if (i0 > 0) b.fill(b[r + i0], r, r + i0);
+          if (i1 < S - 1) b.fill(b[r + i1], r + i1 + 1, r + S);
+        }
+        for (let j = 0; j < j0; j++) b.copyWithin(j * S, j0 * S, j0 * S + S);
+        for (let j = j1 + 1; j < S; j++) b.copyWithin(j * S, j1 * S, j1 * S + S);
+      }
     for (const f of squares) squareDecor(osm.land, f);
     each(osm.waterway, g, (f, attr) => {
       const from = attr === WATERWAY.River ? 0 : attr === WATERWAY.Canal ? 10 : attr === WATERWAY.Stream ? 12 : 15;
@@ -1510,20 +2485,129 @@ export function renderTile(
         });
       }
     });
+    // Underground stations, cut open close up: platforms either side of the track (with their
+    // yellow edge lines) and walls round them, along the line for METRO_HALF each way of the stop.
+    // Seen through the open ground above only (streets, squares): a building over it hides it
+    if (z >= METRO_ZOOM && osm.rail.attrs.includes(RAIL.Subway)) {
+      const reach = (METRO_HALF + 10) / mPerPx;
+      const stops: { x: number; y: number; near: number }[] = [];
+      for (const l of osm.labels) {
+        if (l.kind !== OSM_LABEL.Transit || (l.sub !== STATION.Metro && l.sub !== STATION.Rail)) continue;
+        const x = l.x * g.scale - g.ox;
+        const y = l.y * g.scale - g.oy;
+        if (x > -reach && y > -reach && x < S + reach && y < S + reach) stops.push({ x, y, near: Infinity });
+      }
+      const step = Math.min(1, 2 / mPerPx);
+      const subway = (fn: (x: number, y: number, tx: number, ty: number) => void) =>
+        each(osm.rail, g, (f, attr) => {
+          if (attr === RAIL.Subway) walkFeature(osm.rail, f, g, step, fn, reach);
+        });
+      // Only stations on the line (as the trains find their stops: within 60 m)
+      if (stops.length)
+        subway((x, y) => {
+          for (const st of stops) st.near = Math.min(st.near, Math.hypot(x - st.x, y - st.y));
+        });
+      const on = stops.filter((st) => st.near * mPerPx <= 60);
+      if (on.length) {
+        const half = METRO_HALF / mPerPx;
+        // Across the line (m from its middle): bed, edge line, platform, wall
+        const bed = 2.1;
+        const edge = 2.7;
+        const plat = 7.5;
+        const wall = 8.6;
+        const put = (x: number, y: number, v: number) => {
+          const i = Math.floor(x);
+          const j = Math.floor(y);
+          if (i >= 0 && j >= 0 && i < S && j < S && metro[j * S + i] < v) metro[j * S + i] = v;
+        };
+        subway((x, y, tx, ty) => {
+          let inside = false;
+          for (const st of on) if (Math.hypot(x - st.x, y - st.y) <= half) inside = true;
+          if (!inside) return;
+          for (let o = -wall; o <= wall; o += Math.min(0.5, mPerPx / 2)) {
+            const a = Math.abs(o);
+            const v = a <= bed ? M_BED : a <= edge ? M_EDGE : a <= plat ? M_PLATFORM : M_WALL;
+            put(x - (ty * o) / mPerPx, y + (tx * o) / mPerPx, v);
+          }
+          // The two rails, when there is room for them
+          const gauge = TRACK.gauge / 2 / mPerPx;
+          if (gauge >= 1) {
+            put(x - ty * gauge, y + tx * gauge, M_RAIL);
+            put(x + ty * gauge, y - tx * gauge, M_RAIL);
+          }
+        });
+      }
+    }
+    /** Whether a point (tile pixels) is in town: built-up land, or land used as towns use it. */
+    const townAt = (x: number, y: number) => {
+      const i = Math.floor(x);
+      const j = Math.floor(y);
+      if (i < 0 || j < 0 || i >= S || j >= S) return true;
+      const q = j * S + i;
+      const u = lu[q];
+      return (
+        urban[q] > 0 ||
+        u === LAND.Residential ||
+        u === LAND.Commercial ||
+        u === LAND.Industrial ||
+        u === LAND.Civic ||
+        u === LAND.Plaza ||
+        u === LAND.Sport ||
+        u === LAND.Cemetery
+      );
+    };
+    const tileLat = yToLat((g.oy + S / 2) / g.scale);
+    const temperate = Math.abs(tileLat) > 35 && Math.abs(tileLat) < 60;
     each(osm.road, g, (f, attr) => {
       const cls = attr & 255;
       if (z < (ROAD_FROM[cls] ?? 0)) return;
       const ramp = (attr & ROAD_RAMP) !== 0;
       const base = osmRoadWidth(cls, z, ramp);
       let w = close && ROAD_M[cls] ? Math.max(base, px(ROAD_M[cls] * (ramp ? 0.65 : 1))) : base;
+      if (attr & ROAD_BUILD) {
+        // A road being built: graded earth between rows of orange and white barriers close up;
+        // further out a plain line of its class
+        if (!close || !terrain) {
+          strokeFeature(osm.road, f, g, road, cls + 1, w);
+          return;
+        }
+        strokeFeature(osm.road, f, g, thing, TH.Dirt, w);
+        if (z >= 17) {
+          const gap = Math.max(2, 2.5 / mPerPx);
+          walkFeature(osm.road, f, g, gap, (x, y, tx, ty, d) => {
+            const k = Math.round(d / gap);
+            const o = w / 2 - 0.5;
+            for (const sgn of [-1, 1])
+              plot(thing, S, x - ty * o * sgn, y + tx * o * sgn, k & 1 ? TH.Cone : TH.BarWhite);
+            // Ruts of the machines down the middle
+            if (w > 6)
+              for (const sgn of [-1, 1]) plot(thing, S, x - ty * w * 0.18 * sgn, y + tx * w * 0.18 * sgn, TH.DirtDark);
+          });
+        }
+        return;
+      }
       // Town side streets close up: a parking strip either side of the carriageway
       if (z >= 17 && terrain && (cls === ROAD.Minor || cls === ROAD.Tertiary)) w += 2 * px(PARK_M);
       strokeFeature(osm.road, f, g, road, cls + 1, w);
       if (close && attr & ROAD_CYCLE) strokeFeature(osm.road, f, g, cyc, 1, w);
+      if (attr & ROAD_STEPS && terrain && z >= 18) {
+        // Steps: a riser across the way every tread
+        const tread = Math.max(2, 0.6 / mPerPx);
+        const hw = w / 2;
+        walkFeature(osm.road, f, g, tread, (x, y, tx, ty) =>
+          segment(thing, S, TH.Tread, x - ty * hw, y + tx * hw, x + ty * hw, y - tx * hw)
+        );
+      }
       if (close && terrain && attr & ROAD_BRIDGE) {
-        // A bridge: its parapets either side (1) around the deck (2), for its shadow and edges
-        strokeFeature(osm.road, f, g, brg, 1, w + 2);
-        strokeFeature(osm.road, f, g, brg, 2, w);
+        // A bridge: its parapets either side (odd) around the deck (even), by its level, so a
+        // higher flyover's deck and edges lie over a lower one's
+        const L = Math.max(1, roadLayer(attr));
+        strokeFeature(osm.road, f, g, brg, L * 2 - 1, w + 2);
+        strokeFeature(osm.road, f, g, brg, L * 2, w);
+        // Whatever was painted on the roads beneath (lane lines, kerbside cars, lamp pools) is
+        // hidden by the deck; its own markings go on next
+        for (const under of [mark, car, lamp, poleShadow, cyc]) strokeFeature(osm.road, f, g, under, 0, w + 2);
+        if (attr & ROAD_CYCLE) strokeFeature(osm.road, f, g, cyc, 1, w);
       }
       if (
         z >= 18 &&
@@ -1551,7 +2635,19 @@ export function renderTile(
       if (!terrain || z < 13) return;
       const town = cls === ROAD.Primary || cls === ROAD.Secondary || cls === ROAD.Tertiary || cls === ROAD.Minor;
       const side = px(2.2);
-      if (town && z >= 16) strokeFeature(osm.road, f, g, walk, 1, w + side * 2); // pavements
+      // A street in town has pavements, lamps and street trees; a lane through the fields has none
+      // of them (now and then a row of trees along its verges instead)
+      let townShare = 1;
+      if (town && z >= 15) {
+        let n = 0;
+        let inTown = 0;
+        walkFeature(osm.road, f, g, 25 / mPerPx, (x, y) => {
+          n++;
+          if (townAt(x, y)) inTown++;
+        });
+        townShare = n ? inTown / n : 1;
+      }
+      if (town && z >= 16 && townShare >= 0.5) strokeFeature(osm.road, f, g, walk, 1, w + side * 2); // pavements
       // Street lamps along town streets (and park paths close up): on the pavement close up,
       // at the kerb further out, so at night the street grid glows as it does from the air
       const lit = town || (cls === ROAD.Path && z >= 17);
@@ -1567,6 +2663,7 @@ export function renderTile(
           g,
           every,
           (x, y, tx, ty, d) => {
+            if (cls !== ROAD.Path && !townAt(x, y)) return;
             const o = cls === ROAD.Path ? w / 2 + 1 : z >= 16 ? (w / 2 + side * 0.6) * ((d / every) & 1 ? 1 : -1) : 0;
             const lx = x - ty * o;
             const ly = y + tx * o;
@@ -1596,7 +2693,7 @@ export function renderTile(
           },
           lampPad
         );
-      if (town && z >= 18) {
+      if (town && z >= 18 && townShare >= 0.5) {
         // Street furniture at the pavement's outer edge: bins, benches, postboxes, bus shelters and
         // kiosks, a few metres apart, on either side
         const o = w / 2 + side * 0.85;
@@ -1626,7 +2723,33 @@ export function renderTile(
           4
         );
       }
-      if (town && z >= 17 && (hash(f + 13, 7) & 3) !== 0) {
+      // Country lanes in the temperate farmland lined with trees (poplars, oaks, planes), as in the
+      // Low Countries and France: on some lanes, a tree every 9 m either side, out on the verge
+      const avenue = town && z >= 16 && townShare < 0.5 && temperate && hash(f, 59) % 5 < 2;
+      if (avenue) {
+        const every = 9 / mPerPx;
+        const r = 3 / mPerPx;
+        walkFeature(
+          osm.road,
+          f,
+          g,
+          every,
+          (x, y, tx, ty) => {
+            if (townAt(x, y)) return;
+            for (const k of [1, -1]) {
+              const th = hash(Math.floor((g.ox + x) / every) * 2 + k, Math.floor((g.oy + y) / every) + 61);
+              if ((th & 15) === 0) continue; // a gap where one has fallen
+              const o = k * (w / 2 + 2 / mPerPx);
+              const ci = Math.floor(x - ty * o);
+              const cj = Math.floor(y + tx * o);
+              if (ci >= 0 && cj >= 0 && ci < S && cj < S && (road[cj * S + ci] || osmWater[cj * S + ci])) continue;
+              plantTree(x - ty * o, y + tx * o, r * (0.8 + ((th >>> 4) & 7) / 25));
+            }
+          },
+          Math.ceil(r * 2 + w / 2 + 4 / mPerPx)
+        );
+      }
+      if (town && z >= 17 && townShare >= 0.5 && (hash(f + 13, 7) & 3) !== 0) {
         // A row of trees along each pavement (most streets), every ten metres or so
         const side = px(2.2);
         const every = 10 / mPerPx;
@@ -1721,7 +2844,7 @@ export function renderTile(
           lu,
           road,
           rail,
-          wet: (q) => osmWater[q] > 0 || lake[q] > 0 || (!hasOsmWater && id[q] === 0),
+          wet: (q) => osmWater[q] > 0 || (!osmDry && (lake[q] > 0 || (!hasOsmWater && id[q] === 0))),
           bld,
           roads: osm.road,
           heightAt: osm.heights
@@ -1778,12 +2901,17 @@ export function renderTile(
       castShadows(casterH, W, reach, S, perDm, shadowH);
     }
     if (z >= 17 && terrain) {
+      // What a raised deck already carries (its own lane lines): the passes below paint the
+      // streets and car parks under it, which the deck hides
+      const deckPx: number[] = [];
+      for (let p = 0; p < S * S; p++) if (brg[p]) deckPx.push(p, mark[p], car[p]);
       // Zebra crossings where footpaths cross a street (a short run over the road), and cars
       // parked along the kerbs of side streets
       const vehicular = (v: number) => v > 0 && v - 1 !== ROAD.Path && v - 1 !== ROAD.Track && v - 1 !== ROAD.Ferry;
       const bar = 0.5 / mPerPx;
       const half = 1.5 / mPerPx;
       each(osm.road, g, (f, attr) => {
+        if (attr & ROAD_BUILD) return;
         if ((attr & 255) !== ROAD.Path || z < 18) return;
         let run: number[] = [];
         const finish = () => {
@@ -1815,6 +2943,7 @@ export function renderTile(
       // line where a main road meets a bigger one, set back to the bigger road's edge
       if (z >= 18)
         each(osm.road, g, (f, attr) => {
+          if (attr & ROAD_BUILD) return;
           const cls = attr & 255;
           const mine = ROAD_LEVEL[cls] ?? -1;
           if (mine < 0 || mine > 3 || !ROAD_M[cls]) return;
@@ -1832,14 +2961,31 @@ export function renderTile(
                 return i < 0 || j < 0 || i >= S || j >= S ? -1 : road[j * S + i] - 1;
               };
               const other = at(0);
-              if (other < 0 || (ROAD_LEVEL[other] ?? -1) <= mine) continue;
+              const theirs = other < 0 ? -1 : (ROAD_LEVEL[other] ?? -1);
+              // A crossing street in town, tertiary to primary: a painted crossing over this one
+              const crossing = mine >= 1 && theirs >= 2 && theirs <= 4 && townAt(ex, ey);
+              if (other < 0 || (theirs <= mine && !crossing)) continue;
               // Back along it to where its own carriageway starts again
               let t = 0;
               while (t > -cw * 4 && at(t) === other) t--;
               if (at(t) !== cls) continue;
-              const lx = ex + ux * (t + 0.5);
-              const ly = ey + uy * (t + 0.5);
               const half = cw / 2 - 1;
+              let back = 0;
+              if (crossing) {
+                // Bars along the street (a zebra or ladder crossing), 3 m deep, half a metre each
+                const deep = 3 / mPerPx;
+                const bar = Math.max(1, Math.round(0.5 / mPerPx));
+                for (let k = -half; k <= half; k++) {
+                  if (Math.floor((k + half) / bar) & 1) continue;
+                  for (let d = 1; d <= deep + 1; d++)
+                    plot(mark, S, ex + ux * (t - d) - uy * k, ey + uy * (t - d) + ux * k, 1);
+                }
+                back = deep + 2;
+              }
+              if (theirs <= mine) continue;
+              // The give-way or stop line behind the crossing, if there is one
+              const lx = ex + ux * (t + 0.5 - back);
+              const ly = ey + uy * (t + 0.5 - back);
               for (let k = -half; k <= half; k++)
                 if (solid || ((k + half) & 3) < 2) plot(mark, S, lx - uy * k, ly + ux * k, 1);
             }
@@ -1848,6 +2994,7 @@ export function renderTile(
       // stands on another street's carriageway where streets meet or cross
       const lanesOf = new Uint8Array(S * S);
       each(osm.road, g, (f, attr) => {
+        if (attr & ROAD_BUILD) return;
         const cls = attr & 255;
         if (vehicular(cls + 1) && ROAD_M[cls]) strokeFeature(osm.road, f, g, lanesOf, (f % 251) + 1, px(ROAD_M[cls]));
       });
@@ -1857,6 +3004,7 @@ export function renderTile(
         if (l.kind === OSM_LABEL.BusStop) stops.push(l.x * g.scale - g.ox, l.y * g.scale - g.oy);
       const clearM = 12 / mPerPx;
       each(osm.road, g, (f, attr) => {
+        if (attr & ROAD_BUILD) return;
         const cls = attr & 255;
         if (cls !== ROAD.Minor && cls !== ROAD.Tertiary) return;
         const w = px(ROAD_M[cls]);
@@ -1879,6 +3027,8 @@ export function renderTile(
         };
         walkFeature(osm.road, f, g, step, (x, y, tx, ty, d) => {
           if (d < back || (len !== Infinity && d > len - back)) return;
+          // (out in the fields nobody parks along the lane)
+          if (!townAt(x, y)) return;
           for (let k = 0; k < stops.length; k += 2)
             if (Math.abs(stops[k] - x) < clearM && Math.abs(stops[k + 1] - y) < clearM) return;
           for (const sideK of [1, -1]) {
@@ -1933,19 +3083,43 @@ export function renderTile(
       // aisles (the lot near an aisle is plain asphalt, not the stand-in grid of rows)
       const lotLand = (q: number) => {
         const u = lu[q];
-        return (u === LAND.Commercial || u === LAND.Industrial || u === LAND.Civic) && !bld[q] && !road[q];
+        // (a stadium's grounds too, off its pitches: the lots round it)
+        return (
+          (u === LAND.Commercial || u === LAND.Industrial || u === LAND.Civic || (u === LAND.Sport && !pitch[q])) &&
+          !bld[q] &&
+          !road[q]
+        );
+      };
+      // A mapped parking aisle has its bays on whatever land it crosses (a stadium's or a park's lot)
+      const freeLand = (q: number) => !bld[q] && !road[q] && !rail[q] && !osmWater[q];
+      // So does a service road near a mapped car park (its middle, within about 150 m)
+      const parks: number[] = [];
+      const parkR = 150 / mPerPx;
+      for (const l of osm.labels)
+        if (l.kind === OSM_LABEL.Parking) {
+          const px0 = l.x * g.scale - g.ox;
+          const py0 = l.y * g.scale - g.oy;
+          if (px0 > -parkR && py0 > -parkR && px0 < S + parkR && py0 < S + parkR) parks.push(px0, py0);
+        }
+      const nearPark = (x: number, y: number) => {
+        for (let k = 0; k < parks.length; k += 2)
+          if ((parks[k] - x) ** 2 + (parks[k + 1] - y) ** 2 < parkR * parkR) return true;
+        return false;
       };
       each(osm.road, g, (f, attr) => {
+        if (attr & ROAD_BUILD) return;
         if ((attr & 255) !== ROAD.Service || attr & ROAD_BRIDGE) return;
+        const aisle = (attr & ROAD_AISLE) !== 0;
         const w = px(ROAD_M[ROAD.Service]);
         const bayW = 2.5 / mPerPx;
         const depth = 5 / mPerPx;
         const L = 2.2 / mPerPx;
         const B = 0.85 / mPerPx;
+        let lotHere = aisle;
         const lotAt = (x: number, y: number) => {
           const i = Math.floor(x);
           const j = Math.floor(y);
-          return i >= 0 && j >= 0 && i < S && j < S && lotLand(j * S + i);
+          return i >= 0 && j >= 0 && i < S && j < S && (lotHere ? freeLand : lotLand)(j * S + i);
         };
         walkFeature(
           osm.road,
@@ -1953,6 +3127,7 @@ export function renderTile(
           g,
           bayW,
           (x, y, tx, ty) => {
+            lotHere = aisle || (parks.length > 0 && nearPark(x, y));
             for (const sideK of [1, -1]) {
               // Across the bay (away from the aisle) and along the aisle
               const nx = -ty * sideK;
@@ -2046,13 +3221,21 @@ export function renderTile(
                 }
             }
         }
+      for (let k = 0; k < deckPx.length; k += 3) {
+        const p = deckPx[k];
+        mark[p] = deckPx[k + 1];
+        car[p] = deckPx[k + 2];
+        lotPave[p] = 0;
+        trim[p] = 0;
+      }
     }
+    if (z >= 17 && terrain) placeThings(osm);
   }
 
   // Land OpenStreetMap adds past Natural Earth's coast, given the tile's main country: no border is
   // drawn along its edge (that would trace the old coastline through the next country)
-  const guessed = hasOsmWater ? new Uint8Array(S * S) : null;
-  if (hasOsmWater) {
+  const guessed = osmCoast ? new Uint8Array(S * S) : null;
+  if (osmCoast) {
     // OpenStreetMap's coastline is far finer than Natural Earth's: it decides land and water
     let main = 0;
     let most = 0;
@@ -2072,7 +3255,7 @@ export function renderTile(
       const pj = (p / S) | 0;
       // So does the margin across 180°, where the vector tiles have nothing
       const rim = pi === 0 || pj === 0 || pi === S - 1 || pj === S - 1 || g.ox + pi < 0 || g.ox + pi >= g.scale;
-      water[p] = w || (rim && !id[p]) ? 1 : 0;
+      water[p] = w || (rim && !id[p] && hasOsmWater) ? 1 : 0;
       lake[p] = w >= WATER.Lake ? 1 : 0;
       if (!w && !id[p]) {
         id[p] = main;
@@ -2223,6 +3406,39 @@ export function renderTile(
   };
   /** How far (pixels) a bridge's shadow falls, about four metres to the south-east. */
   const bridgeShade = close && terrain ? Math.max(1, Math.min(M - 1, Math.round(4 / mPerPx))) : 0;
+  /** A deck's level (0: not on one). */
+  const deckLevel = (p: number) => (brg[p] + 1) >> 1;
+  // Raised decks, seen as the buildings are: south of each its slab edge and piers down to the
+  // ground (about 6 m a level), and its shadow to the south-east, longer the higher it stands
+  let decks = false;
+  if (bridgeShade) {
+    const perLift = (6 * LIFT) / mPerPx;
+    const perShade = 5 / mPerPx;
+    const slab = Math.max(1, Math.round(1.6 / mPerPx));
+    const pierEvery = Math.max(4, Math.round(32 / mPerPx));
+    const pierW = Math.max(1, Math.round(1.8 / mPerPx));
+    const lim = M - 1;
+    for (let j = 1; j < S - 1; j++)
+      for (let i = 1; i < S - 1; i++) {
+        const q = j * S + i;
+        if (!brg[q]) continue;
+        decks = true;
+        const L = deckLevel(q);
+        const d = Math.min(lim, Math.round(L * perShade));
+        if (d > 0 && i + d < S && j + d < S && deckShade[q + d * (S + 1)] < L) deckShade[q + d * (S + 1)] = L;
+        // The side shows only below the deck's southern edge, down to the ground or a deck as high
+        if (deckLevel(q + S) >= L) continue;
+        const hgt = Math.min(lim, Math.round(L * perLift));
+        const gxq = tx * art + i - M;
+        const pier = ((gxq % pierEvery) + pierEvery) % pierEvery < pierW;
+        for (let k = 1; k <= hgt && j + k < S; k++) {
+          const p = q + k * S;
+          if (deckLevel(p) >= L) break;
+          if (k <= slab) face[p] = 1;
+          else if (pier && face[p] !== 1) face[p] = 2;
+        }
+      }
+  }
   /** Whether a pixel is within a hundred metres or so of water (a quay), looking all four ways. */
   const portside = (p: number) => {
     const k = Math.min(M, Math.max(1, Math.round(110 / mPerPx)));
@@ -2366,7 +3582,7 @@ export function renderTile(
     const eave = bld[p + 1] !== id || bld[p - 1] !== id || bld[p + S] !== id || bld[p - S] !== id;
     // Its own colour where OSM gives one (brick, plaster), shown on the shaded south and east edges
     const own = id <= nOsm ? osm!.building.attrs[id - 1] >>> 16 : 0;
-    const wall = own ? from565(own) : look.wallTones[(hb >>> 5) % look.wallTones.length];
+    const wall = own ? facade565(own) : look.wallTones[(hb >>> 5) % look.wallTones.length];
     const southEast = bld[p + 1] !== id || bld[p + S] !== id;
     // Round buildings (tanks, silos, gasholders): a pale cylinder lit from the north-west
     const ellipse = Math.PI * fr.half * fr.width;
@@ -2776,12 +3992,35 @@ export function renderTile(
       }
     }
     const hidden = [lake, ice, line, water, town, road, rail, osmWater, walk, mark, lamp, car, pitch, stree];
-    hidden.push(poleShadow, brg, boat, plane, wagon, cyc, furn, trim);
+    hidden.push(poleShadow, brg, face, deckShade, boat, plane, wagon, cyc, furn, trim);
+    // Cleared a run of covered pixels at a time (a typed-array fill per layer), not pixel by pixel
+    const runs: number[] = [];
     for (let o = 0; o < N; o++) {
       if (!cover[o]) continue;
-      if (rise[o] && o + rise[o] * S < N) lu[o] = lu[o + rise[o] * S];
-      for (const b of hidden) b[o] = 0;
+      const from = o;
+      for (; o < N && cover[o]; o++) {
+        const src = rise[o] && o + rise[o] * S < N ? o + rise[o] * S : o;
+        lu[o] = lu[src];
+        // A roof keeps what stands on it (a helipad), raised with it; a wall has nothing on it
+        thing[o] = cover[o] === 2 ? 0 : thing[src];
+      }
+      runs.push(from, o);
     }
+    for (const b of hidden) for (let k = 0; k < runs.length; k += 2) b.fill(0, runs[k], runs[k + 1]);
+    // Helipads on the roofs, drawn on the raised roof from wherever its building stands (in this
+    // tile or south of it, where a tower's roof reaches up into this one)
+    if (osm)
+      for (const l of osm.labels) {
+        if (l.kind !== OSM_LABEL.Thing || l.rank !== THING.Helipad) continue;
+        const x = l.x * g.scale - g.ox;
+        const y = l.y * g.scale - g.oy;
+        const i = Math.floor(x);
+        const j = Math.floor(y);
+        if (i < 0 || j < 0 || i >= S || j >= W) continue;
+        const id = wId[j * W + i];
+        if (!id) continue;
+        drawPad(x, y - Math.floor(wH[j * W + i] * perDm), true, (q) => nbld[q] === id);
+      }
     bld.set(nbld);
     bh.set(nbh);
   }
@@ -2812,7 +4051,7 @@ export function renderTile(
     let wall = tower
       ? CURTAIN[hb % CURTAIN.length]
       : own
-        ? from565(own)
+        ? facade565(own)
         : block || works
           ? mix(CONCRETE[hb % CONCRETE.length], look.wallTones[(hb >>> 5) % look.wallTones.length], look.blockTone)
           : look.wallTones[(hb >>> 5) % look.wallTones.length];
@@ -2853,10 +4092,11 @@ export function renderTile(
         c = WINDOW[0];
         n = lit ? LIGHTS.dim : night(c);
       } else if (works && gx & 1) c = darken(wall, 0.9);
-    } else if ((h & 7) === 0 && u > 0) {
-      // Further out the floors are too thin to draw: a scatter of windows, lit at night
-      c = darken(wall, 0.82);
-      if ((h & 31) === 0) n = LIGHTS.window;
+    } else if (u > 0) {
+      // Further out the floors are too thin to draw: a scatter of windows by day; at night every
+      // other row and column a window, lit as its floor is, so a tower still reads as a lit block
+      if ((h & 7) === 0) c = darken(wall, 0.82);
+      if (!works && !(u & 1) && col !== 0 && lit) n = cell & 2048 ? LIGHTS.window : LIGHTS.mid;
     }
     // The corners: the west one catching the light, the east one deeper in shade; the parapet's
     // lit lip along the top; the wall's foot darkened where it meets the ground
@@ -2870,7 +4110,7 @@ export function renderTile(
 
   // The painted land: one biome per pixel from the satellite colour, climate and height
   const bio = colour && terrain ? biomeScratch(art) : null;
-  if (bio) paintBiomes(colour!.at, colour!.px, z, tx, ty, art, relief, bio);
+  if (bio) paintBiomes(colour!.at, colour!.px, z, tx, ty, art, relief, bio, biomes2, biomeShare);
   /** Terraces for the hills (0: none, close up). */
   const tStep = bio && relief ? terraceStep(z) : 0;
   // Each water pixel's distance to land (Chebyshev, capped at 4): two passes over the buffer
@@ -2934,7 +4174,7 @@ export function renderTile(
           // A moored boat
           c = BOAT[boat[p] - 1];
           n = (hash(gx, gy) & 7) === 0 ? LIGHTS.window : night(c);
-        } else if (!offMap && brg[p] === 1 && !rv) {
+        } else if (!offMap && brg[p] & 1 && !rv) {
           c = PARAPET;
           f = FEAT.Road;
         } else if (!offMap && osm && rcode >= 0 && rcode !== ROAD.Ferry && z >= 10) {
@@ -2991,8 +4231,9 @@ export function renderTile(
         const coast = !covered && (water[p - 1] || water[p + 1] || water[p - S] || water[p + S]);
         const r = id[p + 1];
         const d = id[p + S];
-        const border =
-          !guessed?.[p] && ((r && r !== id[p] && !guessed?.[p + 1]) || (d && d !== id[p] && !guessed?.[p + S]));
+        const border = osmBorders
+          ? line[p] === LINE_BORDER
+          : !guessed?.[p] && ((r && r !== id[p] && !guessed?.[p + 1]) || (d && d !== id[p] && !guessed?.[p + S]));
         const b = bayer(gx, gy) - 0.5;
         const tcell = terrainAt(t, (lon - t.west) * t.res + b * jitter, row + b * jitter);
         const cls = (tcell / 3) | 0;
@@ -3004,11 +4245,20 @@ export function renderTile(
         // higher terraces; `paint` is 0 where the old terrain classes paint the land instead
         const bv = bio ? bio[j * art + i] : NO_BIOME;
         const tr = tStep ? terraceAt(relief!, art, i, j, tStep) : 1;
-        const paint = bv !== NO_BIOME ? biomeColour(bv, tr >> 2) : 0;
+        let paint = bv !== NO_BIOME ? biomeColour(bv, tr >> 2) : 0;
+        // At an ecotone the colour is the Oklab blend of the two biomes' colours by the second's
+        // share, snapped to quarter steps by ordered dithering, so the land stays a few crisp tones
+        // (trees keep their own biome's shades: the memo below is by biome)
+        const paint0 = paint;
+        const bs = paint && bio ? biomeShare[j * art + i] : 0;
+        if (bs) {
+          const level = Math.floor((bs / 256) * 4 + bayer(gx, gy));
+          if (level > 0) paint = mixOklab(paint, biomeColour(biomes2[j * art + i], tr >> 2), level, 4);
+        }
         const lb = paint || st.land[cell];
         const landDark = paint ? darken(lb, 0.84) : st.landDark[cell];
-        let treeDark = paint ? darken(lb, 0.58) : st.treeDark;
-        let treeLight = paint ? darken(lb, 0.75) : st.treeLight;
+        let treeDark = paint ? darken(paint0, 0.58) : st.treeDark;
+        let treeLight = paint ? darken(paint0, 0.75) : st.treeLight;
         const h = hash(gx, gy);
         if (terrain) {
           // Spruce and pine in the north and the mountains, oak and beech below: one or the other
@@ -3115,7 +4365,7 @@ export function renderTile(
               : mix(darken(lb, 0.72), 0xff8a96a0, 0.25);
         } else if (coast) c = st.coast;
         else if (border && (z < 9 || !rv)) c = st.border;
-        else if (brg[p] === 1 && !rv) {
+        else if (brg[p] & 1 && !rv) {
           // A bridge's parapet
           c = PARAPET;
           f = FEAT.Road;
@@ -3354,9 +4604,18 @@ export function renderTile(
           }
           // Grow lights: glasshouses glow orange through the night
           if (glass) n = (h & 3) === 0 ? LIGHTS.mid : mix(night(c), LIGHTS.dim, 0.45);
-        } else if (use) {
+        } else if (use || lotPave[p]) {
           const lc = st.landUse[use];
-          if (trees && (use === LAND.Wood || use === LAND.Park)) {
+          if (lotPave[p] && !bld[p] && !rv) {
+            // A bay along a real aisle (laid out with the roads), on any land: asphalt, its paint
+            // and its car
+            f = FEAT.Paved;
+            c = (h & 31) === 0 ? darken(ASPHALT[2], 0.92) : ASPHALT[2];
+            if (car[p]) {
+              c = car[p] === CAR_GLASS ? GLASS : PARKED[car[p] - 1];
+              f = feat(FEAT.Roof, 1);
+            } else if (mark[p]) c = PAINT;
+          } else if (trees && (use === LAND.Wood || use === LAND.Park)) {
             // Close up, every tree its own crown: a closed canopy in woods, scattered over a lawn in parks
             const dense = use === LAND.Wood;
             const ground = dense ? darken(lb, 0.6) : paint ? mix(lb, lc, 0.45) : lc;
@@ -3493,28 +4752,35 @@ export function renderTile(
               c = crown(treeDark, treeLight, h);
               f = feat(FEAT.Tree, 4);
             } else if (ly < Math.max(1, plotH * 0.25) && lx > 0 && lx < plotW - 1)
-              c = GRAVE[(hash(Math.floor(gx / plotW), row) >> 3) % 2];
+              c = GRAVE[(hash(Math.floor(gx / plotW), row) >>> 3) % 2];
             else if (ly < plotH * 0.8 && lx > 0 && lx < plotW - 1 && (hash(Math.floor(gx / plotW) + 5, row) & 3) === 0)
               c = darken(ground, 0.85); // a planted grave
             else c = t === 2 ? darken(ground, 0.75) : ground;
           } else if (use === LAND.Cemetery) {
             c = gx % 3 === 0 && gy % 2 === 0 ? st.roofFlat[1] : paint ? mix(lb, lc, 0.5) : lc;
-          } else if (use === LAND.Sport) {
+          } else if (use === LAND.Sport || use === LAND.Track) {
             const edge = lu[p - 1] !== use || lu[p + 1] !== use || lu[p - S] !== use || lu[p + S] !== use;
-            // Close up: mown stripes and the pitch's own lines; further out just its edge
+            // Close up: mown stripes, the pitch's own lines and surface; further out just its edge
             const stripe = z >= 17 && Math.floor(gy / Math.max(2, 5 / mRef)) & 1;
+            const pv = pitch[p];
             c =
-              pitch[p] === 1
+              pv === 1
                 ? PAINT
-                : pitch[p] === 2
+                : pv === 2
                   ? COURT[0]
-                  : pitch[p] === 3
+                  : pv === 3
                     ? COURT[1]
-                    : edge && z >= 14 && z < 16
-                      ? 0xffffffff
-                      : stripe
-                        ? darken(lc, 0.93)
-                        : lc;
+                    : pv === 15
+                      ? darken(lc, 0.84)
+                      : pv >= 5 && SPORT_FILL[pv]
+                        ? SPORT_FILL[pv]
+                        : use === LAND.Track
+                          ? TARTAN
+                          : edge && z >= 14 && z < 16
+                            ? 0xffffffff
+                            : stripe
+                              ? darken(lc, 0.93)
+                              : lc;
           } else if (use === LAND.Wetland) {
             c = (h & 7) === 0 ? st.river : paint ? mix(lb, lc, 0.5) : lc;
           } else if (use === LAND.Military) {
@@ -3675,6 +4941,49 @@ export function renderTile(
           } else if (use === LAND.Pier || use === LAND.Bridge) {
             c = deckAt(use, p, gx, gy);
             f = FEAT.Paved;
+          } else if (use === LAND.Scrub && terrain) {
+            // Bushes on rough ground, each with its shadow
+            const ground = paint ? mix(lb, lc, 0.5) : lc;
+            const t =
+              z >= 16 ? treeAt(gx, gy, 3.2 / mRef, 0.42, 0.7 / mRef, 1.5 / mRef, 31) : canopyAt(gx, gy, 0.3, 31);
+            if (t === 1) {
+              c = crown(mix(treeDark, ground, 0.3), mix(treeLight, ground, 0.3), h);
+              f = feat(FEAT.Tree, 1);
+            } else c = t === 2 ? darken(ground, 0.8) : (h & 15) === 0 ? darken(ground, 0.9) : ground;
+          } else if (use === LAND.Flowerbed && terrain) {
+            // Dark soil planted with flowers in drifts of one colour
+            const drift = FLOWERS[(hash(Math.floor(gx / 6), Math.floor(gy / 4)) >>> 4) % FLOWERS.length];
+            const k = hash(gx >> 1, gy >> 1);
+            c =
+              z >= 16
+                ? ((gx + gy) & 1) === 0 && (k & 3) !== 0
+                  ? drift
+                  : k & 1
+                    ? mix(treeLight, FLOWER_SOIL, 0.35)
+                    : FLOWER_SOIL
+                : mix(drift, lc, 0.55);
+          } else if (use === LAND.Hedge && terrain) {
+            // Clipped shrubs: dense leaves, shaded on their south-east side
+            const shadeEdge = lu[p + S] !== use || lu[p + 1] !== use;
+            c = shadeEdge ? darken(treeDark, 0.8) : (h & 3) === 0 ? treeDark : mix(treeDark, treeLight, 0.45);
+            f = feat(FEAT.Hedge, 1);
+          } else if (use === LAND.Meadow && terrain) {
+            // Long grass in soft swathes, wild flowers here and there close up
+            const ground = paint ? mix(lb, lc, 0.4) : lc;
+            const sw = vnoise(gx * 0.05, gy * 0.05, 41);
+            c = sw > 0.25 ? mix(ground, MEADOW_PALE, 0.25) : sw < -0.3 ? darken(ground, 0.92) : ground;
+            if (z >= 16 && (h & 63) === 0) c = MEADOW_FLOWERS[(h >>> 6) % MEADOW_FLOWERS.length];
+          } else if (use === LAND.Saltpan && terrain) {
+            // Salt pans: a grid of shallow pools behind low dykes, from white crust to pink brine
+            const cell = Math.max(4, Math.round(22 / mRef));
+            const dk = Math.max(1, Math.round(1.6 / mRef));
+            const dyke = gx % cell < dk || gy % cell < dk;
+            c = dyke ? SALT[0] : SALT[1 + (hash(Math.floor(gx / cell), Math.floor(gy / cell)) % (SALT.length - 1))];
+            if (!dyke && (h & 31) === 0) c = mix(c, 0xffffffff, 0.3);
+          } else if (use === LAND.Mudflat && terrain) {
+            // Mud the tide leaves: wet sheen and the channels it drains by
+            const ch = vnoise(gx * 0.08, gy * 0.03, 47) + vnoise(gx * 0.21, gy * 0.21, 53) * 0.4;
+            c = ch < -0.35 ? MUD[2] : ch < -0.2 ? MUD[1] : (h & 31) === 0 ? mix(MUD[0], 0xffffffff, 0.25) : MUD[0];
           } else if (use === LAND.Sand && terrain) {
             // Beaches and dunes: pale sand with a darker grain here and there
             const sand = sandAt(lat);
@@ -4052,6 +5361,26 @@ export function renderTile(
             if (n && c !== was && n === night(was)) n = 0;
           }
         }
+        // Things on the ground (street furniture, racks, canopies, roadworks) and helipads on roofs
+        const tg = thing[p];
+        if (tg && (!bld[p] || tg === TH.PadDark || tg === TH.PadWhite || tg === TH.PadYellow)) {
+          if (tg === TH.Shadow) c = darken(c, 0.72);
+          else {
+            c = TH_COLOUR[tg];
+            n =
+              tg === TH.Canopy
+                ? LIGHTS.bright
+                : tg === TH.PhoneRed || tg === TH.PhoneGrey
+                  ? LIGHTS.lamp
+                  : tg === TH.Board || tg === TH.SignPost || tg === TH.Awning || tg === TH.AwningPink
+                    ? LIGHTS.window
+                    : tg === TH.EvPost
+                      ? LIGHTS.core
+                      : 0;
+            if (TH_TALL.has(tg)) f = feat(FEAT.Roof, 1);
+            else if ((f & 15) === FEAT.Ground || (f & 15) === FEAT.Tree) f = FEAT.Paved;
+          }
+        }
         // Street trees overhang the pavement and the kerbside lane
         if (stree[p] && !bld[p]) {
           const v = stree[p];
@@ -4075,8 +5404,8 @@ export function renderTile(
         if (terrain && z >= 10 && (f & 15) === FEAT.Ground) c = sward(c, gx, gy, h, z >= 14);
         // Shadows of buildings, cast to the south-east by a sun in the north-west
         if (shadowH[p] > bh[p]) c = darken(c, bh[p] ? 0.8 : 0.66);
-        // Bridges cast a shadow on the road, rail or ground beneath them
-        if (bridgeShade && !brg[p] && brg[p - bridgeShade * (S + 1)]) c = darken(c, 0.72);
+        // Raised decks cast a shadow on the road, rail, ground or lower deck beneath them
+        if (decks && deckShade[p] > deckLevel(p)) c = darken(c, 0.72);
         const kind = f & 15;
         const natural = kind === FEAT.Ground || kind === FEAT.Tree || kind === FEAT.Hedge;
         // Mountains from the real heights: snow that lies all year above the climate's snow line,
@@ -4144,15 +5473,31 @@ export function renderTile(
           }
         }
       }
-      // A bridge's shadow on the water (on land it was cast above)
-      if (bridgeShade && water[p] && !brg[p] && brg[p - bridgeShade * (S + 1)]) c = darken(c, 0.75);
+      if (decks) {
+        // A raised deck's slab edge and piers in front of whatever lies below; its shadow on the
+        // water (on land it was cast above)
+        const own = deckLevel(p);
+        if (face[p] && !own) {
+          c = face[p] === 1 ? DECK_SLAB : DECK_PIER;
+          n = 0;
+        } else if (water[p] && deckShade[p] > own) c = darken(c, 0.75);
+      }
       // A lift's rope and pylons over whatever lies below, land or water
       const cv = cable[p];
       if (cv) c = cv === 2 ? PYLON : mix(c, ROPE, 0.7);
+      // An underground station cut open, through the open ground above it (lit at night)
+      const mv = metro[p];
+      if (mv && !bld[p] && !brg[p] && !(cover && cover[p])) {
+        c = mv === M_BED ? METRO_BED[hash(gx, gy) % 3] : METRO_COLOUR[mv];
+        if (mv === M_PLATFORM && ((gx ^ gy) & 1) === 0) c = darken(c, 0.94);
+        n = mv === M_PLATFORM || mv === M_EDGE ? mix(night(c), LAMPLIGHT, 0.35) : night(c);
+        f = FEAT.Station;
+      }
       const o = j * art + i;
       day[o] = c;
       if (nightOut) nightOut[o] = n || night(c);
-      if (featOut) featOut[o] = f;
+      // (a raised deck's road keeps its level, so the traffic beneath it hides under it)
+      if (featOut) featOut[o] = brg[p] && (f & 15) === FEAT.Road ? feat(FEAT.Road, deckLevel(p)) : f;
     }
   }
 }

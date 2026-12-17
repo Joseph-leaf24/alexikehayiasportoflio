@@ -70,10 +70,12 @@ describe("street-level geometry", () => {
 });
 
 describe("speeds", () => {
-  it("move visibly far out and at their real pace close up", () => {
-    // Far out a car keeps a few pixels a second; at 0.1 m to the pixel, 11 m/s
-    expect(speedFor("car", 500)).toBe(13);
+  it("are the real pace at every zoom", () => {
+    // Far out a car barely creeps (11 m/s at 500 m to the pixel); at 0.1 m to the pixel, 11 m/s
+    expect(speedFor("car", 500)).toBeCloseTo(11 / 500, 9);
     expect(speedFor("car", 0.1)).toBeCloseTo(110, 6);
     expect(speedFor("plane", 0.01)).toBe(320);
+    // An airliner at zoom 5 (about 4.9 km to the CSS pixel) moves under 0.05 px a second
+    expect(speedFor("plane", 4900)).toBeLessThan(0.05);
   });
 });

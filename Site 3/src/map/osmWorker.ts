@@ -22,9 +22,21 @@ import {
   LANDUSE,
   PARKLIKE,
   RAIL,
+  MAIN_RAIL,
+  STATION,
+  STATION_CLASS,
   ROAD_BRIDGE,
   ROAD_CLASS,
+  ROAD_AISLE,
+  BORDER_DISPUTED,
+  ROAD_BUILD,
+  ROAD_STEPS,
+  SPORT_BASE,
+  SPORT_CLASS,
+  THING,
+  THING_CLASS,
   ROAD_CYCLE,
+  ROAD_LAYER_SHIFT,
   ROAD_ONEWAY,
   ROAD_RAMP,
   ROAD_REVERSE,
@@ -259,6 +271,8 @@ export function decodeTile(
 ): { layers: Record<OsmLayerName, ArrayBuffer>; labels: OsmLabelRec[] } {
   const tile = new VectorTile(new PbfReader(new Uint8Array(data)));
   const L = tile.layers;
+  /** Things on the ground (see THING), passed on with the labels. */
+  const things: OsmLabelRec[] = [];
   const out: Record<OsmLayerName, Feat[]> = {
     water: [],
     land: [],
@@ -267,6 +281,7 @@ export function decodeTile(
     rail: [],
     waterway: [],
     aerial: [],
+    border: [],
   };
 
   eachFeature(L.water, (p, type, rings) => {
@@ -290,13 +305,32 @@ export function decodeTile(
       for (const poly of splitPolygons(rings))
         out.land.push({ attr: code, rank: code === LAND.Residential ? 1 : 2, rings: poly });
   });
-  eachFeature(L.aeroway, (p, type, rings) => {
-    const cls = String(p.class);
-    const code = cls === "runway" ? LAND.Runway : cls === "taxiway" ? LAND.Taxiway : cls === "apron" ? LAND.Apron : 0;
-    if (!code) return;
-    // Runway and taxiway centrelines arrive as lines; the renderer strokes them (high bit)
-    out.land.push({ attr: code | (type === 2 ? 1 << 8 : 0), rank: 3 + code, rings });
-  });
+  eachFeature(
+    L.aeroway,
+    (p, type, rings) => {
+      const cls = String(p.class);
+      const code = cls === "runway" ? LAND.Runway : cls === "taxiway" ? LAND.Taxiway : cls === "apron" ? LAND.Apron : 0;
+      if (cls === "helipad" && rings[0]?.length) {
+        // A helipad (on the ground or a roof) at its point, or the middle of its outline
+        const r = rings[0];
+        let x0 = Infinity,
+          y0 = Infinity,
+          x1 = -Infinity,
+          y1 = -Infinity;
+        for (let i = 0; i < r.length; i += 2) {
+          x0 = Math.min(x0, r[i]);
+          x1 = Math.max(x1, r[i]);
+          y0 = Math.min(y0, r[i + 1]);
+          y1 = Math.max(y1, r[i + 1]);
+        }
+        things.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, name: "", kind: OSM_LABEL.Thing, rank: THING.Helipad });
+      }
+      if (!code || type === 1) return;
+      // Runway and taxiway centrelines arrive as lines; the renderer strokes them (high bit)
+      out.land.push({ attr: code | (type === 2 ? 1 << 8 : 0), rank: 3 + code, rings });
+    },
+    true
+  );
 
   // Overture's buildings when its tile came (OSM's own among them, in more detail), else OSM's
   const overture = extra !== null && overtureBuildings(extra, out.building, heights);
@@ -359,23 +393,40 @@ export function decodeTile(
           ? RAIL.Siding
           : sub === "tram"
             ? RAIL.Tram
-            : sub === "rail"
+            : MAIN_RAIL.has(sub)
               ? RAIL.Main
               : RAIL.Light;
       out.rail.push({ attr, rank: -attr, rings });
       return;
     }
-    const code = ROAD_CLASS[cls];
+    // A road being built is drawn as its class would be, as bare earth and barriers
+    const building = cls.endsWith("_construction");
+    const code = ROAD_CLASS[building ? cls.slice(0, -13) : cls];
     if (code === undefined) return;
     const oneway = Number(p.oneway ?? 0);
+    // A bridge's level: the flyovers of an interchange stack one above another
+    const bridge = brunnel === "bridge";
+    const layer = bridge ? Math.max(1, Math.min(7, Math.round(Number(p.layer ?? 1)) || 1)) : 0;
     const attr =
       code |
       (p.ramp ? ROAD_RAMP : 0) |
-      (brunnel === "bridge" ? ROAD_BRIDGE : 0) |
+      (bridge ? ROAD_BRIDGE : 0) |
+      (layer << ROAD_LAYER_SHIFT) |
+      (cls === "service" && p.service === "parking_aisle" ? ROAD_AISLE : 0) |
       (oneway ? ROAD_ONEWAY : 0) |
       (oneway < 0 ? ROAD_REVERSE : 0) |
-      (cls === "path" && p.subclass === "cycleway" ? ROAD_CYCLE : 0);
-    out.road.push({ attr, rank: ROAD_RANK[code] * 2 + (brunnel === "bridge" ? 1 : 0), rings });
+      (cls === "path" && p.subclass === "cycleway" ? ROAD_CYCLE : 0) |
+      (cls === "path" && p.subclass === "steps" ? ROAD_STEPS : 0) |
+      (building ? ROAD_BUILD : 0);
+    // Level by level, so a bridge is drawn over whatever it crosses, then big roads over small ones
+    out.road.push({ attr, rank: layer * 100 + ROAD_RANK[code], rings });
+  });
+
+  // Borders of countries, states and provinces as OSM has them, on land (not out to sea)
+  eachFeature(L.boundary, (p, type, rings) => {
+    const level = Number(p.admin_level ?? 99);
+    if (type !== 2 || level > 4 || Number(p.maritime ?? 0)) return;
+    out.border.push({ attr: level | (Number(p.disputed ?? 0) ? BORDER_DISPUTED : 0), rank: -level, rings });
   });
 
   eachFeature(L.waterway, (p, type, rings) => {
@@ -416,14 +467,33 @@ export function decodeTile(
     (p, type, rings) => {
       const cls = String(p.class ?? "");
       const name = nameOf(p);
+      if (type === 1 && cls === "parking" && p.subclass !== "bicycle_parking" && rings[0]) {
+        labels.push({ x: rings[0][0], y: rings[0][1], name: "", kind: OSM_LABEL.Parking, rank: 99 });
+        return;
+      }
+      // Things on the ground, named or not: furniture, barriers, racks, chargers, the sport of a pitch
+      if (type === 1 && rings[0]) {
+        const sub = String(p.subclass ?? "");
+        const sport = cls === "pitch" || cls === "stadium" || cls === "sports_centre" ? sub.split(";")[0] : cls;
+        const t =
+          cls === "pitch" || SPORT_CLASS[cls] !== undefined
+            ? SPORT_BASE + (SPORT_CLASS[sport] ?? 0)
+            : (THING_CLASS[sub] ?? THING_CLASS[cls]);
+        if (t !== undefined) things.push({ x: rings[0][0], y: rings[0][1], name: "", kind: OSM_LABEL.Thing, rank: t });
+      }
       if (type !== 1 || !name || POI_SKIP.has(cls) || !rings[0]) return;
+      const kind =
+        cls === "bus" ? OSM_LABEL.BusStop : (POI_KIND[cls] ?? POI_KIND[String(p.subclass ?? "")] ?? OSM_LABEL.Poi);
       labels.push({
         x: rings[0][0],
         y: rings[0][1],
         name,
-        kind:
-          cls === "bus" ? OSM_LABEL.BusStop : (POI_KIND[cls] ?? POI_KIND[String(p.subclass ?? "")] ?? OSM_LABEL.Poi),
+        kind,
         rank: Number(p.rank ?? 50),
+        // Which trains stop at a station: a tram stop is no station for an express
+        ...(kind === OSM_LABEL.Transit
+          ? { sub: cls === "railway" ? (STATION_CLASS[String(p.subclass ?? "")] ?? STATION.Other) : STATION.Other }
+          : {}),
       });
     },
     true
@@ -538,6 +608,7 @@ export function decodeTile(
       walked += seg;
     }
   });
+  for (const t of things) labels.push(t);
   return { layers: packed, labels };
 }
 

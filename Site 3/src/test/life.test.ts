@@ -31,6 +31,25 @@ describe("moving along tracks", () => {
     expect(net.continueFrom(20, 0.1, 1, 0, 0.5, b)).toBeNull();
   });
 
+  it("keeps a train on its own track: no turning onto a crossing line", () => {
+    const a = new Path(new Float64Array([0, 0, 10, 0]));
+    // A line crossing where a ends, and one alongside a little off
+    const cross = new Path(new Float64Array([10, -5, 10, 5]));
+    const beside = new Path(new Float64Array([9.5, 0.4, 20, 0.4]));
+    // Any way on at all: with only the crossing line there, round the corner onto it
+    expect(new Network([a, cross], 2).continueFrom(10, 0, 1, 0, 0.5, a)?.path).toBe(cross);
+    expect(new Network([a, cross], 2).continueFrom(10, 0, 1, 0, 0.5, a, undefined, undefined, 0.94)).toBeNull();
+    const net = new Network([a, cross, beside], 2);
+    // Nearly straight on only: the line alongside, the crossing one never
+    expect(net.continueFrom(10, 0, 1, 0, 0.5, a, undefined, undefined, 0.94)?.path).toBe(beside);
+    expect(net.continueFrom(10, 0, 1, 0, 0.1, a, undefined, undefined, 0.82)).toBeNull();
+    // A track running past alongside (not starting here) is not taken in place of one that ends
+    const passing = new Path(new Float64Array([0, 0.4, 20, 0.4]));
+    const net2 = new Network([a, passing], 2);
+    expect(net2.continueFrom(10, 0, 1, 0, 0.5, a, undefined, undefined, 0.94, true)).toBeNull();
+    expect(net.continueFrom(10, 0, 1, 0, 0.5, a, undefined, undefined, 0.94, true)?.path).toBe(beside);
+  });
+
   it("draws sprites in eight directions", () => {
     expect(dir8(1, 0)).toEqual([1, 0]);
     expect(dir8(0.7, 0.7)).toEqual([1, 1]);

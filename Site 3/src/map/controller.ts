@@ -35,12 +35,12 @@ import {
 } from "./mercator";
 import { LABELS_DARK, LABELS_LIGHT, STYLES, css, night, type LabelTheme, type StyleName } from "./palette";
 import { OSM_LABEL } from "./osmCodes";
-import { FEAT, LIFT_ZOOM, TOWN_ZOOM, bayer, renderTile, townRadiusKm } from "./render";
+import { FEAT, LIFT_ZOOM, METRO_ZOOM, TOWN_ZOOM, bayer, renderTile, townRadiusKm } from "./render";
 import { DETAIL_FROM, type ColourStore } from "./colour";
 import { BIOME_NAMES, NO_BIOME, biomeAt } from "./biome";
 import type { Elevation } from "./dem";
 import { osmLevel, type OsmLabel, type OsmStore, type OsmTile } from "./osm";
-import { LANDFILL_ZOOM, landfillsFor, parseLandfills, type Landfills } from "./landfills";
+import { LANDFILL_ZOOM, landfillAt, landfillsFor, parseLandfills, type Landfills } from "./landfills";
 import { inflate } from "./terrain";
 import type { TilePool, TileJob } from "./tilePool";
 import type { MapData, PlaceStore } from "./store";
@@ -500,6 +500,7 @@ export class MapController {
     const BUILT: Record<number, string> = {
       [FEAT.Road]: "Street",
       [FEAT.Rail]: "Railway",
+      [FEAT.Station]: "Underground station",
       [FEAT.Paved]: "Paving",
       [FEAT.Roof]: "Building",
       [FEAT.Facade]: "Building",
@@ -507,6 +508,8 @@ export class MapController {
       [FEAT.Urban]: "Built-up area",
     };
     if (drawn >= 0 && BUILT[drawn]) biome = BUILT[drawn];
+    else if (water === false && this.landfills && this.view.zoom >= LANDFILL_ZOOM && landfillAt(this.landfills, x, y))
+      biome = "Landfill";
     else if (water === false && this.colour?.info) {
       const at = this.colour.sampler(this.view.zoom >= DETAIL_FROM);
       const b = at ? biomeAt(at(x, y), yToLat(y), xToLon(x), Math.max(0, metres ?? 0)) : NO_BIOME;
@@ -584,6 +587,11 @@ export class MapController {
    * Whether the drawn map shows a building's raised roof or wall at a Mercator point, close up where
    * buildings stand up: who is there is behind it, out of sight.
    */
+  stationAt(x: number, y: number): boolean {
+    if (this.tileZoom < METRO_ZOOM) return false;
+    return this.drawnKindAt(x, y) === FEAT.Station;
+  }
+
   behindBuildingAt(x: number, y: number): boolean {
     if (this.tileZoom < LIFT_ZOOM) return false;
     x -= Math.floor(x);
@@ -598,6 +606,23 @@ export class MapController {
     const j = Math.min(art - 1, Math.floor((y * n - ty) * art));
     const k = e.feat[j * art + i] & 15;
     return k === FEAT.Facade || k === FEAT.Roof;
+  }
+
+  /** The level of the raised deck the drawn map shows at a Mercator point (0: none, or not drawn). */
+  deckAt(x: number, y: number): number {
+    if (this.tileZoom < 15) return 0;
+    x -= Math.floor(x);
+    const tz = this.tileZoom;
+    const art = this.data.meta.art;
+    const n = 2 ** tz;
+    const tx = Math.floor(x * n);
+    const ty = Math.floor(y * n);
+    const e = this.tiles.get(this.tileKey(tz, tx, ty));
+    if (!e?.feat || e.lod < 0) return 0;
+    const i = Math.min(art - 1, Math.floor((x * n - tx) * art));
+    const j = Math.min(art - 1, Math.floor((y * n - ty) * art));
+    const v = e.feat[j * art + i];
+    return (v & 15) === FEAT.Road ? v >> 4 : 0;
   }
 
   /** Everything drawing tile (z, x, y) at `lod` needs, as the workers take it. */
@@ -709,7 +734,7 @@ export class MapController {
 
   /** The elevation zoom a tile's job was drawn with (-1 without relief). */
   protected demOf(job: TileJob) {
-    return job.relief ? this.elevation!.loadedZoom(job.z, job.x, job.y) : -1;
+    return job.relief ? this.elevation!.reliefStamp(job.z, job.x, job.y) : -1;
   }
 
   /** Draw a tile here on the page (when there are no workers), straight into the cache. */
@@ -802,7 +827,7 @@ export class MapController {
       e.colour !== this.colourLevel(z, x, y, true) ||
       e.winter !== this.winter() ||
       e.month !== this.month() ||
-      (e.dem >= 0 && e.dem !== this.elevation!.loadedZoom(z, x, y))
+      (e.dem >= 0 && e.dem !== this.elevation!.reliefStamp(z, x, y))
     );
   }
 
@@ -931,6 +956,10 @@ export class MapController {
    * drawn now and again in a moment. Only while a parent stands in for it, and for OSM_WAIT at most.
    */
   private holdForOsm(key: string, entry: TileEntry | undefined, z: number, x: number, y: number) {
+    // A drawn tile whose streets have left the OSM cache (and are on their way back) keeps its
+    // picture: drawn again now it would lose its roads and buildings until they arrive
+    if (entry?.shown && entry.osm > 0 && this.osm?.waiting(z, x, y) && osmLevel(this.osm.get(z, x, y)) < entry.osm)
+      return true;
     if ((entry && entry.shown) || !this.osm?.waiting(z, x, y)) {
       this.osmWait.delete(key);
       return false;
@@ -1156,8 +1185,9 @@ export class MapController {
         else if (l.kind === OSM_LABEL.Neighbourhood) areas.push(l);
         else if (l.kind === OSM_LABEL.Park) parks.push(l);
         else if (l.kind === OSM_LABEL.Water) waters.push(l);
-        // Road numbers are shields (below zoom 16), never markers
-        else if (l.kind !== OSM_LABEL.RoadRef) pois.push(l);
+        // Road numbers are shields (below zoom 16), never markers; car parks are only for the lots
+        else if (l.kind !== OSM_LABEL.RoadRef && l.kind !== OSM_LABEL.Parking && l.kind !== OSM_LABEL.Thing)
+          pois.push(l);
       }
     const style = (color: keyof LabelTheme, l: OsmLabel) => {
       const th = this.labelTheme(l.x, l.y);

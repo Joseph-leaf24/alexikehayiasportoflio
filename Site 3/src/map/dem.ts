@@ -132,24 +132,54 @@ export class Elevation {
     return null;
   }
 
-  private static sampleTile(t: Float32Array, z: number, x: number, y: number) {
+  private sampleTile(t: Float32Array, z: number, x: number, y: number) {
     const n = 2 ** z;
-    const fx = (x * n - Math.floor(x * n)) * 256 - 0.5;
-    const fy = (y * n - Math.floor(y * n)) * 256 - 0.5;
-    const cx = Math.min(254, Math.max(0, Math.floor(fx)));
-    const cy = Math.min(254, Math.max(0, Math.floor(fy)));
-    const tx = Math.min(1, Math.max(0, fx - cx));
-    const ty = Math.min(1, Math.max(0, fy - cy));
+    const X = Math.floor(x * n);
+    const Y = Math.floor(y * n);
+    const fx = (x * n - X) * 256 - 0.5;
+    const fy = (y * n - Y) * 256 - 0.5;
+    const cx = Math.floor(fx);
+    const cy = Math.floor(fy);
+    const tx = fx - cx;
+    const ty = fy - cy;
     // Catmull-Rom across 4 × 4 samples: the slope runs on smoothly from one sample to the next.
     // Straight lines between them (bilinear) break the slope at every sample, and zoomed in past
     // the elevation data the hill shading turns those breaks into straight wedges and rays
     const wx = catmull(tx);
     const wy = catmull(ty);
     let h = 0;
+    if (cx >= 1 && cy >= 1 && cx <= 253 && cy <= 253) {
+      for (let b = 0; b < 4; b++) {
+        const row = (cy + b - 1) * 256;
+        let r = 0;
+        for (let a = 0; a < 4; a++) r += t[row + cx + a - 1] * wx[a];
+        h += r * wy[b];
+      }
+      return h;
+    }
+    // At the tile's edge the samples past it come from the tile next to it (else the slope flattens
+    // along every edge and the hill shading draws the tiles' outlines across the mountains), or
+    // from its own edge while that one has not arrived
     for (let b = 0; b < 4; b++) {
-      const row = Math.min(255, Math.max(0, cy + b - 1)) * 256;
+      const sy = cy + b - 1;
       let r = 0;
-      for (let a = 0; a < 4; a++) r += t[row + Math.min(255, Math.max(0, cx + a - 1))] * wx[a];
+      for (let a = 0; a < 4; a++) {
+        const sx = cx + a - 1;
+        let src = t;
+        let i = Math.min(255, Math.max(0, sx));
+        let j = Math.min(255, Math.max(0, sy));
+        if (i !== sx || j !== sy) {
+          const ny = Y + Math.floor(sy / 256);
+          const o =
+            ny >= 0 && ny < n ? this.tiles.get(keyOf(z, (((X + Math.floor(sx / 256)) % n) + n) % n, ny)) : undefined;
+          if (o instanceof Float32Array) {
+            src = o;
+            i = ((sx % 256) + 256) % 256;
+            j = ((sy % 256) + 256) % 256;
+          }
+        }
+        r += src[j * 256 + i] * wx[a];
+      }
       h += r * wy[b];
     }
     return h;
@@ -158,7 +188,7 @@ export class Elevation {
   /** Best height known at a Mercator point, for detail up to zoom `z`. */
   heightAt(x: number, y: number, z = STREAM_MAX) {
     const t = z >= STREAM_FROM ? this.tileFor(x, y, z) : null;
-    return t ? Elevation.sampleTile(t[0], t[1], x, y) : this.baseAt(x, y);
+    return t ? this.sampleTile(t[0], t[1], x, y) : this.baseAt(x, y);
   }
 
   /** The elevation zoom a map tile at zoom z would like (0: the bundled grid is enough). */
@@ -171,6 +201,30 @@ export class Elevation {
     const n = 2 ** z;
     const t = z >= STREAM_FROM ? this.tileFor((x + 0.5) / n, (y + 0.5) / n, z) : null;
     return t ? t[1] : 0;
+  }
+
+  /**
+   * The loaded zoom, and which elevation tiles beside it (those the map tile touches) have
+   * arrived: the hill shading at its edge takes their heights, so the map tile is drawn again then.
+   */
+  reliefStamp(z: number, x: number, y: number) {
+    const n = 2 ** z;
+    const t = z >= STREAM_FROM ? this.tileFor((x + 0.5) / n, (y + 0.5) / n, z) : null;
+    if (!t) return 0;
+    const dz = t[1];
+    const s = 2 ** (z - dz);
+    const m = 2 ** dz;
+    const X = Math.floor(x / s);
+    const Y = Math.floor(y / s);
+    let bits = 0;
+    const side = (bit: number, dx: number, dy: number) => {
+      if (this.tiles.get(keyOf(dz, (((X + dx) % m) + m) % m, Y + dy)) instanceof Float32Array) bits |= bit;
+    };
+    if (x % s === 0) side(1, -1, 0);
+    if (x % s === s - 1) side(2, 1, 0);
+    if (y % s === 0) side(4, 0, -1);
+    if (y % s === s - 1) side(8, 0, 1);
+    return dz * 16 + bits;
   }
 
   /**
@@ -201,7 +255,7 @@ export class Elevation {
               lastBox = [bx / dn, by / dn, (bx + 1) / dn, (by + 1) / dn];
             }
           }
-          h = last ? Elevation.sampleTile(last[0], last[1], mx, my) : this.baseAt(mx, my);
+          h = last ? this.sampleTile(last[0], last[1], mx, my) : this.baseAt(mx, my);
         }
         out[(j + 1) * (N + 2) + i + 1] = h;
       }
